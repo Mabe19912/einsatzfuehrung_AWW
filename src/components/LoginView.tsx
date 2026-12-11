@@ -277,7 +277,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Benutzername
+                    Benutzername oder E-Mail-Adresse
                   </label>
                   <input
                     type="text"
@@ -285,7 +285,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     autoComplete="username"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    placeholder="z. B. martin.behrens"
+                    placeholder="z. B. martin.behrens oder Ihre E-Mail"
                     className={inputClass}
                   />
                 </div>

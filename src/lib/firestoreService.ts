@@ -163,17 +163,41 @@ export async function ensureMartinBehrensAdmin(
   }
 }
 
+const ALL_LOOKUP_BRIGADES: BrigadeId[] = [
+  'staebelow',
+  'amt',
+  'kritzmow',
+  'elmenhorst',
+  'lambrechtshagen',
+  'papendorf',
+  'poelchow',
+  'ziesendorf',
+];
+
 export async function resolveLoginEmail(
   brigadeId: BrigadeId,
   username: string
 ): Promise<string | null> {
   const cleanUser = normalizeUsername(username);
   if (cleanUser.length < 3) return null;
-  const lookupId = makeUsernameLookupId(brigadeId, cleanUser);
-  const snap = await getDoc(doc(db, 'usernames', lookupId));
-  if (!snap.exists()) return null;
-  const data = snap.data() as { email?: string };
-  return data.email || null;
+
+  const primaryId = makeUsernameLookupId(brigadeId, cleanUser);
+  const primarySnap = await getDoc(doc(db, 'usernames', primaryId));
+  if (primarySnap.exists()) {
+    const data = primarySnap.data() as { email?: string };
+    if (data.email) return data.email;
+  }
+
+  // Fallback: handle users whose brigade was reassigned (e.g. Amt -> FF Stäbelow)
+  for (const fallbackBrigade of ALL_LOOKUP_BRIGADES) {
+    if (fallbackBrigade === brigadeId) continue;
+    const altSnap = await getDoc(doc(db, 'usernames', makeUsernameLookupId(fallbackBrigade, cleanUser)));
+    if (altSnap.exists()) {
+      const data = altSnap.data() as { email?: string };
+      if (data.email) return data.email;
+    }
+  }
+  return null;
 }
 
 export async function loginWithUsernameAndPassword(
