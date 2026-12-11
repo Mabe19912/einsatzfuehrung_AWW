@@ -21,7 +21,14 @@ export type LocalBrigadeId = Exclude<BrigadeId, 'amt'>;
 
 export type WorkScope = 'amt' | 'brigade';
 
-export type UserRole = 'amtswehrfuehrer' | 'wehrfuehrer' | 'einsatzkraft';
+export type UserRole =
+  | 'amtswehrfuehrer'
+  | 'gemeindewehrfuehrer'
+  | 'stv_gemeindewehrfuehrer'
+  | 'ortswehrfuehrer'
+  | 'stv_ortswehrfuehrer'
+  | 'wehrfuehrer'
+  | 'einsatzkraft';
 
 export type UserStatus = 'active' | 'disabled';
 

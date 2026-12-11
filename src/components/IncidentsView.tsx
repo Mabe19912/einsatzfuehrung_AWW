@@ -19,6 +19,7 @@ import {
   LOCAL_BRIGADES,
   VEHICLE_TYPE_GROUPS,
   getBrigadeById,
+  isBrigadeLeaderRole,
 } from '../data/warnowWest';
 import {
   createIncident,
@@ -280,7 +281,8 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
       if (editing) {
         const isLeader =
           isAdmin ||
-          (currentUser.role === 'wehrfuehrer' && currentUser.brigadeId === editing.brigadeId);
+          (isBrigadeLeaderRole(currentUser.role) &&
+            currentUser.brigadeId === editing.brigadeId);
         if (isLeader) {
           await updateIncident(editing.id, {
             keyword,
@@ -664,7 +666,8 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
             {filtered.map((inc) => {
               const isLeader =
                 isAdmin ||
-                (currentUser.role === 'wehrfuehrer' && currentUser.brigadeId === inc.brigadeId);
+                (isBrigadeLeaderRole(currentUser.role) &&
+                  currentUser.brigadeId === inc.brigadeId);
               const canEdit = isLeader || inc.status !== 'abgeschlossen';
               const linkedMarkers = markersByIncident[inc.id] || [];
               const linkedDrawings = drawingsByIncident[inc.id] || [];

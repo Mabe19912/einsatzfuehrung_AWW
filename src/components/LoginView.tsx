@@ -5,7 +5,6 @@ import {
   KeyRound,
   LogIn,
   Mail,
-  Shield,
   UserPlus,
 } from 'lucide-react';
 import {
@@ -179,10 +178,12 @@ export const LoginView: React.FC<LoginViewProps> = ({
       <div className="lg:col-span-5 xl:col-span-5 flex flex-col justify-between bg-[#0b1224] border-r border-slate-800/90 px-6 py-8 sm:px-10 sm:py-10">
         <div>
           {/* Brand Wordmark */}
-          <div className="flex items-center gap-3 mb-8">
-            <div className="w-10 h-10 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
-              <Shield className="w-5 h-5" />
-            </div>
+          <div className="flex items-center gap-3.5 mb-8">
+            <img
+              src="/assets/aistudio/image_ee9bb865-Photoroom_4ee64540.png"
+              alt="Wappen Amt Warnow-West"
+              className="w-11 h-12 object-contain shrink-0 drop-shadow"
+            />
             <div>
               <div className="text-lg font-bold tracking-tight text-white">
                 {APP_BRAND_NAME}
@@ -405,7 +406,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-300 mb-1">
-                      Dienstgrad
+                      Dienstgrad / Funktion
                     </label>
                     <select
                       value={rank}
@@ -578,23 +579,30 @@ export const LoginView: React.FC<LoginViewProps> = ({
       {/* Right Column: Live Weather Kritzmow + Traffic Amt Warnow-West + Brigades Overview */}
       <div className="lg:col-span-7 xl:col-span-7 bg-[#050914] text-slate-100 p-6 sm:p-10 lg:p-12 flex flex-col justify-between gap-8">
         <div className="space-y-7 max-w-3xl">
-          <div className="space-y-3">
-            <div className="inline-flex items-center gap-2 text-xs font-semibold text-sky-400">
-              <span>{APP_BRAND_NAME}</span>
-              <span aria-hidden="true">·</span>
-              <span>Landkreis Rostock</span>
-              <span aria-hidden="true">·</span>
-              <span>Mecklenburg-Vorpommern</span>
+          <div className="flex flex-col sm:flex-row sm:items-center gap-5">
+            <img
+              src="/assets/aistudio/image_ee9bb865-Photoroom_4ee64540.png"
+              alt="Wappen Amt Warnow-West"
+              className="w-20 h-24 sm:w-24 sm:h-28 object-contain shrink-0 drop-shadow-lg"
+            />
+            <div className="space-y-2.5 min-w-0">
+              <div className="inline-flex flex-wrap items-center gap-2 text-xs font-semibold text-sky-400">
+                <span>{APP_BRAND_NAME}</span>
+                <span aria-hidden="true">·</span>
+                <span>Landkreis Rostock</span>
+                <span aria-hidden="true">·</span>
+                <span>Mecklenburg-Vorpommern</span>
+              </div>
+              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white leading-tight">
+                Autark in jeder Gemeinde. Gemeinsam im Amtsverbund.
+              </h2>
+              <p className="text-sm text-slate-400 leading-relaxed">
+                Zentrale Einsatzführung für alle sieben Ortsfeuerwehren: Lagekarte mit Taktischen
+                Zeichen per Drag & Drop (DV 102) und Mehrfarb-Zeichenstift, gekoppelte
+                Einsatzberichte-Notizen, Fahrzeugstatus (FMS) sowie stündlich aktualisierte Wetter-
+                und Verkehrsdaten.
+              </p>
             </div>
-            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white leading-tight">
-              Autark in jeder Gemeinde. Gemeinsam im Amtsverbund.
-            </h2>
-            <p className="text-sm text-slate-400 leading-relaxed">
-              Zentrale Einsatzführung für alle sieben Ortsfeuerwehren: Lagekarte mit Taktischen
-              Zeichen per Drag & Drop (DV 102) und Mehrfarb-Zeichenstift, gekoppelte
-              Einsatzberichte-Notizen, Fahrzeugstatus (FMS) sowie stündlich aktualisierte Wetter-
-              und Verkehrsdaten.
-            </p>
           </div>
 
           {/* Live Central Weather (Kritzmow) & Traffic Alerts (Amt Warnow-West) */}

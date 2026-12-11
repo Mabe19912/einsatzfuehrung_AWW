@@ -737,6 +737,11 @@ export const FIRE_RANKS = [
   'Brandmeister / -in',
   'Oberbrandmeister / -in',
   'Hauptbrandmeister / -in',
+  'Stv. Ortswehrführer / -in',
+  'Ortswehrführer / -in',
+  'Stv. Gemeindewehrführer / -in',
+  'Gemeindewehrführer / -in',
+  'Stv. Amtswehrführer / -in',
   'Amtswehrführer / -in',
 ];
 
@@ -790,8 +795,24 @@ export const INCIDENT_STATUS_META: Record<
   abgeschlossen: { label: 'Abgeschlossen', textClass: 'text-slate-400 font-medium' },
 };
 
+export const BRIGADE_LEADER_ROLES: UserRole[] = [
+  'gemeindewehrfuehrer',
+  'stv_gemeindewehrfuehrer',
+  'ortswehrfuehrer',
+  'stv_ortswehrfuehrer',
+  'wehrfuehrer',
+];
+
+export function isBrigadeLeaderRole(role: UserRole): boolean {
+  return BRIGADE_LEADER_ROLES.includes(role);
+}
+
 export const ROLE_LABELS: Record<UserRole, string> = {
   amtswehrfuehrer: 'Administrator (Amtswehrführung)',
+  gemeindewehrfuehrer: 'Gemeindewehrführer',
+  stv_gemeindewehrfuehrer: 'Stv. Gemeindewehrführer',
+  ortswehrfuehrer: 'Ortswehrführer',
+  stv_ortswehrfuehrer: 'Stv. Ortswehrführer',
   wehrfuehrer: 'Wehrführung',
   einsatzkraft: 'Einsatzkraft',
 };

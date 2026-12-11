@@ -15,7 +15,15 @@
         },
         "role": {
           "type": "string",
-          "enum": ["amtswehrfuehrer", "wehrfuehrer", "einsatzkraft"]
+          "enum": [
+            "amtswehrfuehrer",
+            "gemeindewehrfuehrer",
+            "stv_gemeindewehrfuehrer",
+            "ortswehrfuehrer",
+            "stv_ortswehrfuehrer",
+            "wehrfuehrer",
+            "einsatzkraft"
+          ]
         },
         "status": {
           "type": "string",

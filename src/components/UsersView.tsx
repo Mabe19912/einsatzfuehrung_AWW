@@ -6,6 +6,7 @@ import {
   FIRE_RANKS,
   ROLE_LABELS,
   getBrigadeById,
+  isBrigadeLeaderRole,
   isDesignatedMartinBehrens,
 } from '../data/warnowWest';
 import {
@@ -35,7 +36,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
   onProfileUpdated,
 }) => {
   const isAdmin = currentUser.role === 'amtswehrfuehrer';
-  const isLeader = currentUser.role === 'wehrfuehrer';
+  const isLeader = isBrigadeLeaderRole(currentUser.role);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [brigadeFilter, setBrigadeFilter] = useState<string>('all');
@@ -246,7 +247,9 @@ export const UsersView: React.FC<UsersViewProps> = ({
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1.5">Dienstgrad</label>
+            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+              Dienstgrad / Funktion
+            </label>
             <select
               value={myRank}
               onChange={(e) => setMyRank(e.target.value)}
@@ -405,7 +408,13 @@ export const UsersView: React.FC<UsersViewProps> = ({
                             {isAdmin && (
                               <option value="amtswehrfuehrer">Amtswehrführung (Admin)</option>
                             )}
-                            <option value="wehrfuehrer">Wehrführung</option>
+                            <option value="gemeindewehrfuehrer">Gemeindewehrführer</option>
+                            <option value="stv_gemeindewehrfuehrer">
+                              Stv. Gemeindewehrführer
+                            </option>
+                            <option value="ortswehrfuehrer">Ortswehrführer</option>
+                            <option value="stv_ortswehrfuehrer">Stv. Ortswehrführer</option>
+                            <option value="wehrfuehrer">Wehrführung (Allgemein)</option>
                             <option value="einsatzkraft">Einsatzkraft</option>
                           </select>
                         ) : (
@@ -413,7 +422,9 @@ export const UsersView: React.FC<UsersViewProps> = ({
                             className={
                               u.role === 'amtswehrfuehrer'
                                 ? 'text-sky-400 font-semibold'
-                                : 'text-slate-200'
+                                : isBrigadeLeaderRole(u.role)
+                                  ? 'text-blue-300 font-medium'
+                                  : 'text-slate-200'
                             }
                           >
                             {ROLE_LABELS[u.role]}

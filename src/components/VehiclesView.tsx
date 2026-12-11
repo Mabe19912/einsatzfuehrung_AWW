@@ -7,6 +7,7 @@ import {
   VEHICLE_TYPES,
   VEHICLE_TYPE_GROUPS,
   getBrigadeById,
+  isBrigadeLeaderRole,
 } from '../data/warnowWest';
 import { createVehicle, deleteVehicle, updateVehicle } from '../lib/firestoreService';
 import { BrigadeId, FmsStatus, UserProfile, Vehicle, WorkScope } from '../types';
@@ -32,7 +33,7 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
   onRefresh,
 }) => {
   const isAdmin = currentUser.role === 'amtswehrfuehrer';
-  const canCreate = isAdmin || currentUser.role === 'wehrfuehrer';
+  const canCreate = isAdmin || isBrigadeLeaderRole(currentUser.role);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [brigadeFilter, setBrigadeFilter] = useState<string>('all');
@@ -281,7 +282,8 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
                 {filtered.map((v) => {
                   const canManageRow =
                     isAdmin ||
-                    (currentUser.role === 'wehrfuehrer' && currentUser.brigadeId === v.brigadeId);
+                    (isBrigadeLeaderRole(currentUser.role) &&
+                      currentUser.brigadeId === v.brigadeId);
                   const canChangeFms =
                     canManageRow || currentUser.brigadeId === v.brigadeId;
                   const fmsMeta = FMS_STATUS_META[v.fmsStatus];

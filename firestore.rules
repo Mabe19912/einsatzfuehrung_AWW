@@ -54,8 +54,18 @@ service cloud.firestore {
       return val is string && val in ['amt', 'brigade'];
     }
 
+    function isBrigadeLeaderRole(val) {
+      return val is string && val in [
+        'gemeindewehrfuehrer',
+        'stv_gemeindewehrfuehrer',
+        'ortswehrfuehrer',
+        'stv_ortswehrfuehrer',
+        'wehrfuehrer'
+      ];
+    }
+
     function isValidRole(val) {
-      return val is string && val in ['amtswehrfuehrer', 'wehrfuehrer', 'einsatzkraft'];
+      return val == 'amtswehrfuehrer' || val == 'einsatzkraft' || isBrigadeLeaderRole(val);
     }
 
     function isValidString(val, minLen, maxLen) {
@@ -92,7 +102,7 @@ service cloud.firestore {
     function isBrigadeLeader(brigadeId) {
       return isAdmin() || (
         isActiveMember() &&
-        userProfileData().role == 'wehrfuehrer' &&
+        isBrigadeLeaderRole(userProfileData().role) &&
         userProfileData().brigadeId == brigadeId
       );
     }
@@ -414,7 +424,7 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'rank', 'updatedAt'])) ||
           (isBrigadeLeader(existing().brigadeId)
             && incoming().brigadeId == existing().brigadeId
-            && incoming().role in ['wehrfuehrer', 'einsatzkraft']
+            && (isBrigadeLeaderRole(incoming().role) || incoming().role == 'einsatzkraft')
             && existing().role != 'amtswehrfuehrer'
             && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'rank', 'role', 'status', 'updatedAt']))
         );

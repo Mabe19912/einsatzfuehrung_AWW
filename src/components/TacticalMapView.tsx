@@ -37,6 +37,7 @@ import {
   VEHICLE_TYPE_GROUPS,
   findNearestLocalBrigade,
   getBrigadeById,
+  isBrigadeLeaderRole,
 } from '../data/warnowWest';
 import {
   createIncident,
@@ -925,12 +926,12 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
   const canDeleteMarker = (m: TacticalMarker) =>
     isAdmin ||
     m.createdBy === currentUser.uid ||
-    (currentUser.role === 'wehrfuehrer' && m.brigadeId === currentUser.brigadeId);
+    (isBrigadeLeaderRole(currentUser.role) && m.brigadeId === currentUser.brigadeId);
 
   const canDeleteDrawing = (d: MapDrawing) =>
     isAdmin ||
     d.createdBy === currentUser.uid ||
-    (currentUser.role === 'wehrfuehrer' && d.brigadeId === currentUser.brigadeId);
+    (isBrigadeLeaderRole(currentUser.role) && d.brigadeId === currentUser.brigadeId);
 
   const handleDeleteDrawing = async (id: string) => {
     setSavingDrawing(true);

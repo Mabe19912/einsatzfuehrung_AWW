@@ -1,6 +1,11 @@
 import React, { useState } from 'react';
 import { Mail, Pencil, Phone, Plus, Search, Trash2, X } from 'lucide-react';
-import { BRIGADES, LOCAL_BRIGADES, getBrigadeById } from '../data/warnowWest';
+import {
+  BRIGADES,
+  LOCAL_BRIGADES,
+  getBrigadeById,
+  isBrigadeLeaderRole,
+} from '../data/warnowWest';
 import { createContact, deleteContact, updateContact } from '../lib/firestoreService';
 import {
   BrigadeId,
@@ -36,7 +41,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   onRefresh,
 }) => {
   const isAdmin = currentUser.role === 'amtswehrfuehrer';
-  const canCreate = isAdmin || currentUser.role === 'wehrfuehrer';
+  const canCreate = isAdmin || isBrigadeLeaderRole(currentUser.role);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [municipalityFilter, setMunicipalityFilter] = useState<string>('all');
@@ -265,7 +270,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
             {filtered.map((c) => {
               const canManageRow =
                 isAdmin ||
-                (currentUser.role === 'wehrfuehrer' && currentUser.brigadeId === c.brigadeId);
+                (isBrigadeLeaderRole(currentUser.role) && currentUser.brigadeId === c.brigadeId);
 
               return (
                 <div
@@ -392,12 +397,24 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                   <input
                     type="text"
                     required
+                    list="contact-role-suggestions"
                     maxLength={100}
                     value={roleTitle}
                     onChange={(e) => setRoleTitle(e.target.value)}
-                    placeholder="z. B. Bürgermeister / Hydrantenwart"
+                    placeholder="z. B. Gemeindewehrführer / Ortswehrführer / Bürgermeister"
                     className={fieldClass}
                   />
+                  <datalist id="contact-role-suggestions">
+                    <option value="Gemeindewehrführer" />
+                    <option value="Stv. Gemeindewehrführer" />
+                    <option value="Ortswehrführer" />
+                    <option value="Stv. Ortswehrführer" />
+                    <option value="Amtswehrführer" />
+                    <option value="Stv. Amtswehrführer" />
+                    <option value="Bürgermeister" />
+                    <option value="Hydrantenwart / Wasserversorgung" />
+                    <option value="Ordnungsamt" />
+                  </datalist>
                 </div>
               </div>
 

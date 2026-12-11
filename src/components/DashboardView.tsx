@@ -12,6 +12,7 @@ import {
   REGIONAL_HIGHLIGHTS,
   getBrigadeById,
   getGermanWeekNumber,
+  isBrigadeLeaderRole,
 } from '../data/warnowWest';
 import { createAnnouncement, deleteAnnouncement } from '../lib/firestoreService';
 import {
@@ -168,25 +169,32 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Operational Command Header */}
       <section className="bg-[#0b1224] text-white border border-slate-800/90 rounded-xl p-6 sm:p-7">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="space-y-1.5">
-            <div className="text-xs font-medium text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span>{formattedDate}</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono-tabular text-slate-300">KW {weekNumber}</span>
-              <span aria-hidden="true">·</span>
-              <span className="text-sky-400 font-semibold">
-                {workMode === 'amt'
-                  ? 'Amtsverbund Amt Warnow-West (7 Ortsfeuerwehren)'
-                  : `Autark-Modus · ${activeBrigade.name}`}
-              </span>
+          <div className="flex items-start sm:items-center gap-4 sm:gap-5 min-w-0">
+            <img
+              src="/assets/aistudio/image_ee9bb865-Photoroom_4ee64540.png"
+              alt="Wappen Amt Warnow-West"
+              className="w-14 h-16 sm:w-16 sm:h-20 object-contain shrink-0 drop-shadow-lg"
+            />
+            <div className="space-y-1.5 min-w-0">
+              <div className="text-xs font-medium text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span>{formattedDate}</span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono-tabular text-slate-300">KW {weekNumber}</span>
+                <span aria-hidden="true">·</span>
+                <span className="text-sky-400 font-semibold">
+                  {workMode === 'amt'
+                    ? 'Amtsverbund Amt Warnow-West (7 Ortsfeuerwehren)'
+                    : `Autark-Modus · ${activeBrigade.name}`}
+                </span>
+              </div>
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+                Einsatzführung {workMode === 'amt' ? 'Amt Warnow West' : activeBrigade.name}
+              </h1>
+              <p className="text-sm text-slate-400 max-w-2xl">
+                Landkreis Rostock · Schwerpunkte BAB A20, B103, Ostsee-Park Sievershagen, Warnow
+                und Küstenraum Elmenhorst/Lichtenhagen.
+              </p>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-              Einsatzführung {workMode === 'amt' ? 'Amt Warnow West' : activeBrigade.name}
-            </h1>
-            <p className="text-sm text-slate-400 max-w-2xl">
-              Landkreis Rostock · Schwerpunkte BAB A20, B103, Ostsee-Park Sievershagen, Warnow
-              und Küstenraum Elmenhorst/Lichtenhagen.
-            </p>
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-center gap-4 shrink-0">
@@ -432,7 +440,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 const canDelete =
                   isAdmin ||
                   item.createdBy === currentUser.uid ||
-                  (currentUser.role === 'wehrfuehrer' && item.brigadeId === currentUser.brigadeId);
+                  (isBrigadeLeaderRole(currentUser.role) &&
+                    item.brigadeId === currentUser.brigadeId);
                 return (
                   <article key={item.id} className="p-6 hover:bg-[#101a31] transition-colors">
                     <div className="flex items-start justify-between gap-4">
