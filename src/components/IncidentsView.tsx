@@ -1,0 +1,1390 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ClipboardCheck,
+  FilePlus2,
+  Link2,
+  MapPin,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  APP_BRAND_NAME,
+  BRIGADES,
+  CORRIDOR_TAGS,
+  INCIDENT_KEYWORDS,
+  INCIDENT_STATUS_META,
+  LOCAL_BRIGADES,
+  VEHICLE_TYPE_GROUPS,
+  getBrigadeById,
+} from '../data/warnowWest';
+import {
+  createIncident,
+  createTacticalMarker,
+  deleteIncident,
+  updateIncident,
+} from '../lib/firestoreService';
+import {
+  BrigadeId,
+  IncidentReport,
+  IncidentStatus,
+  MapDrawing,
+  TacticalCategory,
+  TacticalMarker,
+  UserProfile,
+  Vehicle,
+  WorkScope,
+} from '../types';
+import {
+  TACTICAL_CATEGORY_LABELS,
+  TACTICAL_SYMBOLS,
+  TacticalSymbolSvg,
+  getTacticalSymbol,
+  mapVehicleTypeToTacticalSymbol,
+} from './TacticalSymbolSvg';
+
+interface IncidentsViewProps {
+  currentUser: UserProfile;
+  workMode: WorkScope;
+  activeBrigadeId: BrigadeId;
+  incidents: IncidentReport[];
+  vehicles: Vehicle[];
+  markers: TacticalMarker[];
+  drawings: MapDrawing[];
+  loading: boolean;
+  initialOpenCreate: boolean;
+  focusedIncidentId: string | null;
+  onConsumeOpenCreate: () => void;
+  onClearFocusedIncident: () => void;
+  onRefresh: () => Promise<void>;
+  onOpenOnMap: (incident: IncidentReport) => void;
+}
+
+function nowLocalInputValue(): string {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
+    d.getHours()
+  )}:${pad(d.getMinutes())}`;
+}
+
+function formatNowClock(): string {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function mapVehicleTypeToSymbol(vehicleType: string): string {
+  return mapVehicleTypeToTacticalSymbol(vehicleType);
+}
+
+function mapKeywordToDamageSymbol(keyword: string): {
+  symbolType: string;
+  category: TacticalCategory;
+} {
+  const lower = keyword.toLowerCase();
+  if (lower.includes('feuer') || lower.includes('brand') || lower.includes('bma')) {
+    return { symbolType: 'BRAND', category: 'gefahren' };
+  }
+  if (lower.includes('gefahrgut') || lower.includes('abc')) {
+    return { symbolType: 'ABC', category: 'gefahren' };
+  }
+  return { symbolType: 'THL', category: 'gefahren' };
+}
+
+function computeOffsetCoords(
+  baseLat: number,
+  baseLng: number,
+  index: number
+): { lat: number; lng: number } {
+  if (index === 0) {
+    return { lat: Number(baseLat.toFixed(6)), lng: Number(baseLng.toFixed(6)) };
+  }
+  const angle = (index * 62 * Math.PI) / 180;
+  const radius = 0.00055 + Math.floor(index / 6) * 0.00045;
+  return {
+    lat: Number((baseLat + Math.sin(angle) * radius).toFixed(6)),
+    lng: Number((baseLng + Math.cos(angle) * radius * 1.65).toFixed(6)),
+  };
+}
+
+export const IncidentsView: React.FC<IncidentsViewProps> = ({
+  currentUser,
+  workMode,
+  activeBrigadeId,
+  incidents,
+  vehicles,
+  markers,
+  drawings,
+  loading,
+  initialOpenCreate,
+  focusedIncidentId,
+  onConsumeOpenCreate,
+  onClearFocusedIncident,
+  onRefresh,
+  onOpenOnMap,
+}) => {
+  const isAdmin = currentUser.role === 'amtswehrfuehrer';
+  const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | IncidentStatus>('all');
+  const [corridorFilter, setCorridorFilter] = useState<string>('all');
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<IncidentReport | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  // Quick-couple inline form state (per incident card)
+  const [quickAddIncidentId, setQuickAddIncidentId] = useState<string | null>(null);
+  const [quickSymbolType, setQuickSymbolType] = useState<string>('EL');
+  const [quickVehicleId, setQuickVehicleId] = useState<string>('');
+  const [quickLabel, setQuickLabel] = useState<string>('');
+  const [quickNote, setQuickNote] = useState<string>('');
+  const [quickPlaceOnMap, setQuickPlaceOnMap] = useState<boolean>(true);
+  const [quickSavingId, setQuickSavingId] = useState<string | null>(null);
+  const [syncingNoteId, setSyncingNoteId] = useState<string | null>(null);
+
+  // Form fields
+  const [incidentNumber, setIncidentNumber] = useState('');
+  const [keyword, setKeyword] = useState(INCIDENT_KEYWORDS[0]);
+  const [title, setTitle] = useState('');
+  const [location, setLocation] = useState('');
+  const [municipality, setMunicipality] = useState('Kritzmow');
+  const [corridorTag, setCorridorTag] = useState('BAB A20');
+  const [brigadeId, setBrigadeId] = useState<BrigadeId>(
+    currentUser.brigadeId === 'amt' ? 'staebelow' : currentUser.brigadeId
+  );
+  const [scope, setScope] = useState<WorkScope>(workMode);
+  const [status, setStatus] = useState<IncidentStatus>('aktiv');
+  const [alarmTime, setAlarmTime] = useState(nowLocalInputValue());
+  const [endTime, setEndTime] = useState('');
+  const [commander, setCommander] = useState(currentUser.displayName);
+  const [personnelCount, setPersonnelCount] = useState(9);
+  const [involvedVehicles, setInvolvedVehicles] = useState<string[]>([]);
+  const [involvedBrigades, setInvolvedBrigades] = useState<string[]>([]);
+  const [summary, setSummary] = useState('');
+  const [lat, setLat] = useState(54.0535);
+  const [lng, setLng] = useState(12.0615);
+  const [autoSeedMapSymbols, setAutoSeedMapSymbols] = useState(true);
+
+  const markersByIncident = useMemo(() => {
+    const map: Record<string, TacticalMarker[]> = {};
+    for (const m of markers) {
+      if (!m.incidentId) continue;
+      if (!map[m.incidentId]) map[m.incidentId] = [];
+      map[m.incidentId].push(m);
+    }
+    return map;
+  }, [markers]);
+
+  const drawingsByIncident = useMemo(() => {
+    const map: Record<string, MapDrawing[]> = {};
+    for (const d of drawings) {
+      if (!d.incidentId) continue;
+      if (!map[d.incidentId]) map[d.incidentId] = [];
+      map[d.incidentId].push(d);
+    }
+    return map;
+  }, [drawings]);
+
+  const openCreateModal = () => {
+    const defaultBrigade =
+      activeBrigadeId === 'amt'
+        ? currentUser.brigadeId === 'amt'
+          ? 'staebelow'
+          : currentUser.brigadeId
+        : activeBrigadeId;
+    const bMeta = getBrigadeById(defaultBrigade);
+    const nextNum = `${new Date().getFullYear()}-WW-${String(incidents.length + 1).padStart(3, '0')}`;
+
+    setEditing(null);
+    setIncidentNumber(nextNum);
+    setKeyword(INCIDENT_KEYWORDS[6]);
+    setTitle('');
+    setLocation('');
+    setMunicipality(bMeta.municipality);
+    setCorridorTag('BAB A20');
+    setBrigadeId(defaultBrigade);
+    setScope(workMode);
+    setStatus('aktiv');
+    setAlarmTime(nowLocalInputValue());
+    setEndTime('');
+    setCommander(`${currentUser.displayName} (${getBrigadeById(currentUser.brigadeId).shortName})`);
+    setPersonnelCount(9);
+    setInvolvedVehicles([]);
+    setInvolvedBrigades([defaultBrigade]);
+    setSummary('');
+    setLat(bMeta.lat);
+    setLng(bMeta.lng);
+    setAutoSeedMapSymbols(true);
+    setModalOpen(true);
+  };
+
+  useEffect(() => {
+    if (initialOpenCreate) {
+      openCreateModal();
+      onConsumeOpenCreate();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialOpenCreate]);
+
+  const openEditModal = (inc: IncidentReport) => {
+    setEditing(inc);
+    setIncidentNumber(inc.incidentNumber);
+    setKeyword(inc.keyword);
+    setTitle(inc.title);
+    setLocation(inc.location);
+    setMunicipality(inc.municipality);
+    setCorridorTag(inc.corridorTag);
+    setBrigadeId(inc.brigadeId);
+    setScope(inc.scope);
+    setStatus(inc.status);
+    setAlarmTime(inc.alarmTime);
+    setEndTime(inc.endTime);
+    setCommander(inc.commander);
+    setPersonnelCount(inc.personnelCount);
+    setInvolvedVehicles(inc.involvedVehicles || []);
+    setInvolvedBrigades(inc.involvedBrigades || []);
+    setSummary(inc.summary);
+    setLat(inc.lat);
+    setLng(inc.lng);
+    setAutoSeedMapSymbols(false);
+    setModalOpen(true);
+  };
+
+  const toggleVehicle = (callSign: string) => {
+    setInvolvedVehicles((prev) =>
+      prev.includes(callSign) ? prev.filter((v) => v !== callSign) : [...prev, callSign]
+    );
+  };
+
+  const toggleBrigade = (id: string) => {
+    setInvolvedBrigades((prev) =>
+      prev.includes(id) ? prev.filter((b) => b !== id) : [...prev, id]
+    );
+  };
+
+  const handleMunicipalityChange = (nextMuni: string) => {
+    setMunicipality(nextMuni);
+    const match = LOCAL_BRIGADES.find((b) => b.municipality === nextMuni);
+    if (match && !editing) {
+      setLat(match.lat);
+      setLng(match.lng);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      if (editing) {
+        const isLeader =
+          isAdmin ||
+          (currentUser.role === 'wehrfuehrer' && currentUser.brigadeId === editing.brigadeId);
+        if (isLeader) {
+          await updateIncident(editing.id, {
+            keyword,
+            title,
+            location,
+            municipality,
+            corridorTag,
+            scope,
+            status,
+            alarmTime,
+            endTime,
+            commander,
+            personnelCount,
+            involvedVehicles,
+            involvedBrigades,
+            summary,
+            lat,
+            lng,
+          });
+        } else {
+          await updateIncident(editing.id, {
+            status,
+            endTime,
+            commander,
+            personnelCount,
+            involvedVehicles,
+            involvedBrigades,
+            summary,
+          });
+        }
+      } else {
+        const targetBrigade = isAdmin ? brigadeId : currentUser.brigadeId;
+        const newIncidentId = await createIncident(currentUser.uid, {
+          incidentNumber,
+          keyword,
+          title,
+          location,
+          municipality,
+          corridorTag,
+          brigadeId: targetBrigade,
+          scope,
+          status,
+          alarmTime,
+          endTime,
+          commander,
+          personnelCount,
+          involvedVehicles,
+          involvedBrigades: involvedBrigades.length > 0 ? involvedBrigades : [targetBrigade],
+          summary,
+          lat,
+          lng,
+        });
+
+        // Automatically couple initial tactical symbols on the Lagekarte
+        if (autoSeedMapSymbols && newIncidentId) {
+          const damage = mapKeywordToDamageSymbol(keyword);
+          const seedCalls: Promise<string>[] = [
+            createTacticalMarker(currentUser.uid, {
+              symbolType: damage.symbolType,
+              category: damage.category,
+              label: title.slice(0, 80) || keyword,
+              callSign: incidentNumber,
+              notes: `${keyword} · ${location}`,
+              lat,
+              lng,
+              rotation: 0,
+              brigadeId: targetBrigade,
+              scope,
+              incidentId: newIncidentId,
+            }),
+          ];
+
+          involvedVehicles.slice(0, 6).forEach((callSign, idx) => {
+            const matchedVeh = vehicles.find((v) => v.callSign === callSign);
+            const symType = matchedVeh ? mapVehicleTypeToSymbol(matchedVeh.vehicleType) : 'HLF';
+            const pt = computeOffsetCoords(lat, lng, idx + 1);
+            seedCalls.push(
+              createTacticalMarker(currentUser.uid, {
+                symbolType: symType,
+                category: 'einheiten',
+                label: matchedVeh ? `${matchedVeh.vehicleType} (${callSign})` : callSign,
+                callSign,
+                notes: `Eingesetztes Mittel aus Einsatznotiz ${incidentNumber}`,
+                lat: pt.lat,
+                lng: pt.lng,
+                rotation: 0,
+                brigadeId: targetBrigade,
+                scope,
+                incidentId: newIncidentId,
+              })
+            );
+          });
+
+          await Promise.all(seedCalls);
+        }
+      }
+      setModalOpen(false);
+      await onRefresh();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async (inc: IncidentReport) => {
+    await deleteIncident(inc.id);
+    if (focusedIncidentId === inc.id) {
+      onClearFocusedIncident();
+    }
+    await onRefresh();
+  };
+
+  const openQuickAdd = (incId: string) => {
+    if (quickAddIncidentId === incId) {
+      setQuickAddIncidentId(null);
+      return;
+    }
+    setQuickAddIncidentId(incId);
+    setQuickSymbolType('EL');
+    setQuickVehicleId('');
+    setQuickLabel('');
+    setQuickNote('');
+    setQuickPlaceOnMap(true);
+  };
+
+  const handleQuickVehicleSelect = (selection: string) => {
+    setQuickVehicleId(selection);
+    if (!selection) return;
+    if (selection.startsWith('catalog::')) {
+      const catalogType = selection.slice('catalog::'.length);
+      setQuickSymbolType(mapVehicleTypeToSymbol(catalogType));
+      setQuickLabel(catalogType);
+      return;
+    }
+    const veh = vehicles.find((v) => v.id === selection);
+    if (!veh) return;
+    setQuickSymbolType(mapVehicleTypeToSymbol(veh.vehicleType));
+    setQuickLabel(`${veh.vehicleType} · ${veh.callSign}`);
+  };
+
+  const handleQuickCoupleSubmit = async (e: React.FormEvent, inc: IncidentReport) => {
+    e.preventDefault();
+    const symDef = getTacticalSymbol(quickSymbolType);
+    const isCatalog = quickVehicleId.startsWith('catalog::');
+    const catalogType = isCatalog ? quickVehicleId.slice('catalog::'.length) : '';
+    const chosenVehicle = !isCatalog ? vehicles.find((v) => v.id === quickVehicleId) || null : null;
+    const finalLabel = quickLabel.trim() || catalogType || symDef.defaultLabel;
+    const finalNote = quickNote.trim();
+
+    setQuickSavingId(inc.id);
+    try {
+      const targetBrigade = isAdmin ? inc.brigadeId : currentUser.brigadeId;
+      const existingCount = (markersByIncident[inc.id] || []).length;
+
+      if (quickPlaceOnMap) {
+        const pt = computeOffsetCoords(inc.lat, inc.lng, existingCount + 1);
+        await createTacticalMarker(currentUser.uid, {
+          symbolType: symDef.type,
+          category: symDef.category,
+          label: finalLabel,
+          callSign: chosenVehicle?.callSign || '',
+          notes: finalNote || `Eingefügt über Einsatznotiz ${inc.incidentNumber}`,
+          lat: pt.lat,
+          lng: pt.lng,
+          rotation: 0,
+          brigadeId: targetBrigade,
+          scope: inc.scope,
+          incidentId: inc.id,
+        });
+      }
+
+      const timestamp = formatNowClock();
+      const mapTag = quickPlaceOnMap ? ' [Lagekarte]' : '';
+      const entryLine = `[${timestamp}]${mapTag} ${finalLabel}${
+        finalNote ? ` – ${finalNote}` : ''
+      }`;
+      const nextSummary = inc.summary ? `${inc.summary}\n${entryLine}` : entryLine;
+
+      const nextVehicles = [...(inc.involvedVehicles || [])];
+      const vehicleEntry = chosenVehicle?.callSign || catalogType;
+      if (vehicleEntry && !nextVehicles.includes(vehicleEntry) && nextVehicles.length < 30) {
+        nextVehicles.push(vehicleEntry);
+      }
+
+      await updateIncident(inc.id, {
+        summary: nextSummary,
+        involvedVehicles: nextVehicles,
+      });
+
+      setQuickAddIncidentId(null);
+      setQuickVehicleId('');
+      setQuickLabel('');
+      setQuickNote('');
+      await onRefresh();
+    } finally {
+      setQuickSavingId(null);
+    }
+  };
+
+  const handleSyncMapSnapshotToNote = async (inc: IncidentReport) => {
+    const linkedMarkers = markersByIncident[inc.id] || [];
+    const linkedDrawings = drawingsByIncident[inc.id] || [];
+    if (linkedMarkers.length === 0 && linkedDrawings.length === 0) return;
+
+    setSyncingNoteId(inc.id);
+    try {
+      const timestamp = formatNowClock();
+      const parts: string[] = [];
+      if (linkedMarkers.length > 0) {
+        const items = linkedMarkers.map(
+          (m) =>
+            `${m.label}${m.callSign ? ` (${m.callSign})` : ''}${m.notes ? `: ${m.notes}` : ''}`
+        );
+        parts.push(`Zeichen/Mittel: ${items.join('; ')}`);
+      }
+      if (linkedDrawings.length > 0) {
+        parts.push(
+          `Skizzen: ${linkedDrawings
+            .map((d) => d.label || 'Linie')
+            .slice(0, 8)
+            .join(', ')}`
+        );
+      }
+      const line = `[${timestamp}] Lagekarten-Übernahme – ${parts.join(' | ')}`;
+      const nextSummary = inc.summary ? `${inc.summary}\n${line}` : line;
+      await updateIncident(inc.id, { summary: nextSummary });
+      await onRefresh();
+    } finally {
+      setSyncingNoteId(null);
+    }
+  };
+
+  const focusedIncident = focusedIncidentId
+    ? incidents.find((i) => i.id === focusedIncidentId) || null
+    : null;
+
+  const filtered = [...incidents]
+    .filter((inc) => {
+      if (focusedIncidentId && focusedIncident) {
+        return inc.id === focusedIncidentId;
+      }
+      const q = searchTerm.toLowerCase();
+      const matchSearch =
+        !q ||
+        inc.title.toLowerCase().includes(q) ||
+        inc.incidentNumber.toLowerCase().includes(q) ||
+        inc.location.toLowerCase().includes(q) ||
+        inc.municipality.toLowerCase().includes(q) ||
+        inc.keyword.toLowerCase().includes(q) ||
+        inc.summary.toLowerCase().includes(q);
+      const matchStatus = statusFilter === 'all' || inc.status === statusFilter;
+      const matchCorridor = corridorFilter === 'all' || inc.corridorTag === corridorFilter;
+      return matchSearch && matchStatus && matchCorridor;
+    })
+    .sort((a, b) => b.alarmTime.localeCompare(a.alarmTime));
+
+  const fieldClass =
+    'w-full px-3 py-2 text-sm border border-slate-700/90 rounded-lg bg-[#080e1d] text-slate-100 placeholder:text-slate-500 disabled:opacity-50 focus:outline-none focus:border-blue-500';
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-white">Einsatzberichte-Notizen</h1>
+          <p className="text-sm text-slate-400 mt-1">
+            Direkt gekoppelt mit der Digitalen Lagekarte, eingesetzten Mitteln, Taktischen Zeichen
+            und Maßnahmen im Amt Warnow-West.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={openCreateModal}
+          className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg transition-colors whitespace-nowrap shrink-0"
+        >
+          <FilePlus2 className="w-4 h-4" />
+          Neue Einsatznotiz
+        </button>
+      </div>
+
+      {/* Focused Incident Banner (when navigated from Lagekarte) */}
+      {focusedIncident && (
+        <div className="bg-blue-950/50 border border-blue-500/40 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs text-sky-200">
+            <Link2 className="w-4 h-4 text-sky-400 shrink-0" />
+            <span>
+              Aus der Lagekarte geöffnet:{' '}
+              <strong className="text-white font-semibold">
+                {focusedIncident.incidentNumber} · {focusedIncident.title}
+              </strong>
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onClearFocusedIncident}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-md whitespace-nowrap"
+          >
+            Alle Einsatznotizen anzeigen
+          </button>
+        </div>
+      )}
+
+      {/* Filters Toolbar */}
+      {!focusedIncident && (
+        <div className="bg-[#0b1224] border border-slate-800/90 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Suche nach Einsatz-Nr., Stichwort, Maßnahme, A20, B103..."
+              className="w-full pl-9 pr-3 py-2 text-sm border border-slate-700/90 rounded-lg bg-[#080e1d] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center p-1 bg-[#050914] border border-slate-800 rounded-lg">
+              {(
+                [
+                  ['all', 'Alle'],
+                  ['aktiv', 'Aktiv'],
+                  ['in_bearbeitung', 'Offen'],
+                  ['abgeschlossen', 'Abgeschlossen'],
+                ] as const
+              ).map(([val, label]) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setStatusFilter(val)}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                    statusFilter === val
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <select
+              value={corridorFilter}
+              onChange={(e) => setCorridorFilter(e.target.value)}
+              className="px-3 py-2 text-xs font-medium border border-slate-700/90 rounded-lg bg-[#080e1d] text-slate-100 focus:outline-none focus:border-blue-500"
+            >
+              <option value="all">Alle Schwerpunkte / Achsen</option>
+              {CORRIDOR_TAGS.map((tag) => (
+                <option key={tag} value={tag}>
+                  {tag}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      )}
+
+      {/* Einsatznotizen List */}
+      <div className="bg-[#0b1224] border border-slate-800/90 rounded-xl overflow-hidden">
+        {loading ? (
+          <div className="p-6 space-y-3">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="h-20 bg-slate-800/60 rounded animate-pulse" />
+            ))}
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="p-12 text-center space-y-3">
+            <p className="text-sm text-slate-400">
+              Keine Einsatzberichte-Notizen für diese Filterkriterien gefunden.
+            </p>
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg"
+            >
+              <FilePlus2 className="w-3.5 h-3.5" />
+              Einsatznotiz anlegen
+            </button>
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-800/80">
+            {filtered.map((inc) => {
+              const isLeader =
+                isAdmin ||
+                (currentUser.role === 'wehrfuehrer' && currentUser.brigadeId === inc.brigadeId);
+              const canEdit = isLeader || inc.status !== 'abgeschlossen';
+              const linkedMarkers = markersByIncident[inc.id] || [];
+              const linkedDrawings = drawingsByIncident[inc.id] || [];
+              const isQuickOpen = quickAddIncidentId === inc.id;
+
+              return (
+                <article key={inc.id} className="p-6 hover:bg-[#0e172d] transition-colors">
+                  <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+                    <div className="space-y-2 min-w-0 flex-1">
+                      <div className="text-xs text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span className="font-mono-tabular font-semibold text-sky-300">
+                          {inc.incidentNumber}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className={INCIDENT_STATUS_META[inc.status].textClass}>
+                          {INCIDENT_STATUS_META[inc.status].label}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-slate-300">{inc.keyword}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          {inc.scope === 'amt'
+                            ? 'Amtsweiter Verbund-Einsatz'
+                            : `Autark · ${getBrigadeById(inc.brigadeId).name}`}
+                        </span>
+                      </div>
+
+                      <h3 className="text-base font-bold text-white">{inc.title}</h3>
+
+                      <div className="text-xs text-slate-400 flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <span>
+                          <strong className="font-semibold text-slate-200">Ort:</strong>{' '}
+                          {inc.location} ({inc.municipality})
+                        </span>
+                        {inc.corridorTag && (
+                          <span>
+                            <strong className="font-semibold text-slate-200">Schwerpunkt:</strong>{' '}
+                            {inc.corridorTag}
+                          </span>
+                        )}
+                        <span className="font-mono-tabular">
+                          <strong className="font-semibold text-slate-200 font-sans">Alarm:</strong>{' '}
+                          {inc.alarmTime.replace('T', ' ')}
+                          {inc.endTime ? ` – ${inc.endTime.replace('T', ' ')}` : ''}
+                        </span>
+                      </div>
+
+                      {inc.summary && (
+                        <div className="mt-2 p-3 rounded-lg bg-[#080e1d] border border-slate-800/80 text-xs text-slate-200 leading-relaxed whitespace-pre-line">
+                          {inc.summary}
+                        </div>
+                      )}
+
+                      <div className="text-xs text-slate-400 pt-1 flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                        <span>Einsatzleiter: {inc.commander}</span>
+                        <span className="font-mono-tabular">
+                          Kräfte: {inc.personnelCount} Einsatzkräfte
+                        </span>
+                        {inc.involvedVehicles?.length > 0 && (
+                          <span className="inline-flex flex-wrap items-center gap-1.5">
+                            <span>Eingesetzte Mittel:</span>
+                            {inc.involvedVehicles.map((entry, idx) => {
+                              const matchedVeh = vehicles.find(
+                                (v) => v.callSign.toLowerCase() === entry.toLowerCase()
+                              );
+                              return (
+                                <span
+                                  key={`${entry}_${idx}`}
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#071126] border border-sky-500/40 text-[11px] font-mono-tabular text-sky-300"
+                                >
+                                  {matchedVeh
+                                    ? `${matchedVeh.callSign} (${matchedVeh.vehicleType})`
+                                    : entry}
+                                </span>
+                              );
+                            })}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Bidirectional Lagekarte Coupling Panel */}
+                      <div className="mt-3 p-3.5 rounded-lg bg-[#080e1d] border border-slate-800/90 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-xs">
+                            <Link2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                            <span className="font-semibold text-white">
+                              Lagekarten-Kopplung (Mittel, Maßnahmen & Skizzen)
+                            </span>
+                            <span className="text-slate-400 font-mono-tabular">
+                              · {linkedMarkers.length} Zeichen · {linkedDrawings.length} Skizzen
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            {canEdit && (
+                              <button
+                                type="button"
+                                onClick={() => openQuickAdd(inc.id)}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
+                                  isQuickOpen
+                                    ? 'bg-blue-600 text-white border-blue-500'
+                                    : 'bg-[#0f1930] text-sky-300 border-blue-500/40 hover:bg-[#162544]'
+                                }`}
+                              >
+                                <Plus className="w-3 h-3" />
+                                Mittel / Maßnahme hinzufügen
+                              </button>
+                            )}
+                            {canEdit &&
+                              (linkedMarkers.length > 0 || linkedDrawings.length > 0) && (
+                                <button
+                                  type="button"
+                                  disabled={syncingNoteId === inc.id}
+                                  onClick={() => void handleSyncMapSnapshotToNote(inc)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-200 bg-[#0f1930] border border-slate-700 hover:border-blue-500/50 rounded-md transition-colors whitespace-nowrap disabled:opacity-50"
+                                >
+                                  <ClipboardCheck className="w-3 h-3 text-sky-400" />
+                                  {syncingNoteId === inc.id
+                                    ? 'Übernehme...'
+                                    : 'Kartenstand in Notiz übernehmen'}
+                                </button>
+                              )}
+                          </div>
+                        </div>
+
+                        {/* Linked Tactical Markers & Drawings */}
+                        {linkedMarkers.length === 0 && linkedDrawings.length === 0 ? (
+                          <p className="text-xs text-slate-500">
+                            Noch keine Taktischen Zeichen oder Zeichnungen mit dieser Einsatznotiz
+                            verknüpft. Fügen Sie oben Mittel/Maßnahmen hinzu oder wählen Sie diese
+                            Notiz auf der Lagekarte als aktive Ebene aus.
+                          </p>
+                        ) : (
+                          <div className="space-y-2.5">
+                            {linkedMarkers.length > 0 && (
+                              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2">
+                                {linkedMarkers.map((m) => {
+                                  const rawCallSign = (m.callSign || '').trim();
+                                  const showCallSign =
+                                    rawCallSign &&
+                                    (rawCallSign.toLowerCase() !== m.label.trim().toLowerCase() ||
+                                      vehicles.some(
+                                        (v) =>
+                                          v.callSign.trim().toLowerCase() ===
+                                          rawCallSign.toLowerCase()
+                                      ));
+                                  return (
+                                    <div
+                                      key={m.id}
+                                      className="flex items-start gap-2.5 p-2 rounded-md bg-[#0b1224] border border-slate-800/90"
+                                    >
+                                      <div className="shrink-0 flex flex-col items-center">
+                                        {showCallSign && (
+                                          <div className="mb-0.5 px-1 py-0.25 rounded bg-[#071126] border border-sky-400/70 text-[9px] font-mono-tabular font-bold text-sky-300 max-w-[105px] truncate">
+                                            {rawCallSign}
+                                          </div>
+                                        )}
+                                        <TacticalSymbolSvg
+                                          symbolType={m.symbolType}
+                                          badgeText={m.label}
+                                          size={26}
+                                          rotation={m.rotation}
+                                        />
+                                      </div>
+                                      <div className="min-w-0 flex-1">
+                                        {showCallSign && (
+                                          <div className="text-[11px] font-mono-tabular font-bold text-sky-300 truncate">
+                                            Funkkenner: {rawCallSign}
+                                          </div>
+                                        )}
+                                        <div className="text-xs font-semibold text-white truncate">
+                                          {m.label}
+                                        </div>
+                                        <div className="text-[11px] text-slate-400 truncate">
+                                          {TACTICAL_CATEGORY_LABELS[m.category]}
+                                        </div>
+                                        {m.notes && (
+                                          <div className="text-[11px] text-slate-300 mt-0.5 line-clamp-2">
+                                            {m.notes}
+                                          </div>
+                                        )}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            {linkedDrawings.length > 0 && (
+                              <div className="flex flex-wrap items-center gap-3 pt-1 border-t border-slate-800/70 text-[11px] text-slate-300">
+                                <span className="font-semibold text-slate-400">
+                                  Lagekarten-Skizzen:
+                                </span>
+                                {linkedDrawings.map((d) => (
+                                  <span key={d.id} className="inline-flex items-center gap-1.5">
+                                    <span
+                                      className="w-2.5 h-2.5 rounded-full shrink-0 border border-slate-600"
+                                      style={{ backgroundColor: d.color }}
+                                    />
+                                    <span>{d.label || 'Zeichnung'}</span>
+                                    <span className="text-slate-500 font-mono-tabular">
+                                      ({d.points.length} Pkt.)
+                                    </span>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Inline Quick-Add Mittel / Maßnahme -> Lagekarte + Notiz */}
+                        {isQuickOpen && (
+                          <form
+                            onSubmit={(e) => void handleQuickCoupleSubmit(e, inc)}
+                            className="pt-3 border-t border-slate-800 space-y-3"
+                          >
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                              <div>
+                                <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                                  Fahrzeug / Fachdienst (FW, RD, KatS, Bestatter …)
+                                </label>
+                                <select
+                                  value={quickVehicleId}
+                                  onChange={(e) => handleQuickVehicleSelect(e.target.value)}
+                                  className="w-full px-2.5 py-1.5 text-xs border border-slate-700 rounded-md bg-[#0b1224] text-slate-100 focus:outline-none focus:border-blue-500"
+                                >
+                                  <option value="">Freie Maßnahme / Manuell wählen</option>
+                                  {vehicles.length > 0 && (
+                                    <optgroup label="Eigener Fuhrpark Amt Warnow-West">
+                                      {vehicles.map((v) => (
+                                        <option key={v.id} value={v.id}>
+                                          {v.callSign} ({v.vehicleType})
+                                        </option>
+                                      ))}
+                                    </optgroup>
+                                  )}
+                                  {VEHICLE_TYPE_GROUPS.map((grp) => (
+                                    <optgroup key={grp.group} label={grp.group}>
+                                      {grp.types.map((t) => (
+                                        <option key={`${grp.group}_${t}`} value={`catalog::${t}`}>
+                                          {t}
+                                        </option>
+                                      ))}
+                                    </optgroup>
+                                  ))}
+                                </select>
+                              </div>
+
+                              <div>
+                                <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                                  Taktisches Zeichen (DV 102)
+                                </label>
+                                <select
+                                  value={quickSymbolType}
+                                  onChange={(e) => setQuickSymbolType(e.target.value)}
+                                  className="w-full px-2.5 py-1.5 text-xs border border-slate-700 rounded-md bg-[#0b1224] text-slate-100 focus:outline-none focus:border-blue-500"
+                                >
+                                  {TACTICAL_SYMBOLS.map((sym) => (
+                                    <option key={sym.type} value={sym.type}>
+                                      {sym.shortCode} · {sym.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              <div>
+                                <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                                  Mittel / Maßnahme (Kurztext)
+                                </label>
+                                <input
+                                  type="text"
+                                  required
+                                  maxLength={100}
+                                  value={quickLabel}
+                                  onChange={(e) => setQuickLabel(e.target.value)}
+                                  placeholder="z. B. Vollsperrung A20, 1. C-Rohr, EA Wasser"
+                                  className="w-full px-2.5 py-1.5 text-xs border border-slate-700 rounded-md bg-[#0b1224] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                              <input
+                                type="text"
+                                maxLength={300}
+                                value={quickNote}
+                                onChange={(e) => setQuickNote(e.target.value)}
+                                placeholder="Detailnotiz / Auftrag (wird in Einsatznotiz & Kartenzeichen übernommen)..."
+                                className="flex-1 px-2.5 py-1.5 text-xs border border-slate-700 rounded-md bg-[#0b1224] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+                              />
+                              <label className="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer whitespace-nowrap">
+                                <input
+                                  type="checkbox"
+                                  checked={quickPlaceOnMap}
+                                  onChange={(e) => setQuickPlaceOnMap(e.target.checked)}
+                                  className="rounded border-slate-600 accent-blue-500"
+                                />
+                                <span>Auf Lagekarte setzen</span>
+                              </label>
+                              <button
+                                type="submit"
+                                disabled={quickSavingId === inc.id}
+                                className="px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-60 rounded-md whitespace-nowrap"
+                              >
+                                {quickSavingId === inc.id ? 'Speichere...' : 'Eintragen & koppeln'}
+                              </button>
+                            </div>
+                          </form>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onOpenOnMap(inc)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-100 bg-[#080e1d] border border-slate-700/80 hover:bg-[#121d38] rounded-md whitespace-nowrap"
+                      >
+                        <MapPin className="w-3.5 h-3.5 text-sky-400" />
+                        Lagekarte
+                      </button>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(inc)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-[#080e1d] border border-slate-700/80 hover:bg-[#121d38] rounded-md whitespace-nowrap"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          Bearbeiten
+                        </button>
+                      )}
+                      {isLeader && (
+                        <button
+                          type="button"
+                          onClick={() => void handleDelete(inc)}
+                          title="Einsatznotiz löschen"
+                          className="p-1.5 text-slate-400 hover:text-red-400 bg-[#080e1d] border border-slate-700/80 hover:border-red-500/40 rounded-md"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Create / Edit Modal */}
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-[#0b1224] border border-slate-700/90 rounded-xl w-full max-w-3xl my-8 overflow-hidden shadow-2xl">
+            <div className="px-6 py-4 bg-[#070d1d] border-b border-slate-800 text-white flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-bold text-white">
+                  {editing ? 'Einsatznotiz bearbeiten' : 'Neue Einsatznotiz anlegen'}
+                </h2>
+                <p className="text-xs text-slate-400">
+                  {APP_BRAND_NAME} · Gekoppelt mit Lagekarte, Mitteln & Maßnahmen
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="p-1.5 text-slate-400 hover:text-white rounded-md"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} className="p-6 space-y-5 max-h-[80vh] overflow-y-auto">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Einsatznummer
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    disabled={Boolean(editing)}
+                    maxLength={40}
+                    value={incidentNumber}
+                    onChange={(e) => setIncidentNumber(e.target.value)}
+                    className={`${fieldClass} font-mono-tabular`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Status</label>
+                  <select
+                    value={status}
+                    onChange={(e) => setStatus(e.target.value as IncidentStatus)}
+                    className={fieldClass}
+                  >
+                    <option value="aktiv">Aktiv im Einsatz</option>
+                    <option value="in_bearbeitung">In Nachbearbeitung</option>
+                    <option value="abgeschlossen">Abgeschlossen</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Arbeitsmodus / Sichtbarkeit
+                  </label>
+                  <select
+                    value={scope}
+                    onChange={(e) => setScope(e.target.value as WorkScope)}
+                    className={fieldClass}
+                  >
+                    <option value="amt">Amtsverbund (Gemeinsam)</option>
+                    <option value="brigade">Autark (Nur eigene Wehr)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Einsatzstichwort
+                  </label>
+                  <select
+                    value={keyword}
+                    onChange={(e) => setKeyword(e.target.value)}
+                    className={fieldClass}
+                  >
+                    {INCIDENT_KEYWORDS.map((kw) => (
+                      <option key={kw} value={kw}>
+                        {kw}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Schwerpunkt / Verkehrsachse
+                  </label>
+                  <select
+                    value={corridorTag}
+                    onChange={(e) => setCorridorTag(e.target.value)}
+                    className={fieldClass}
+                  >
+                    {CORRIDOR_TAGS.map((tag) => (
+                      <option key={tag} value={tag}>
+                        {tag}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  Kurzbezeichnung / Einsatzmeldung
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={160}
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="z. B. Verkehrsunfall PKW auf BAB A20 Fahrtrichtung Rostock"
+                  className={fieldClass}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Einsatzort / Straße / Autobahn-km
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={200}
+                    value={location}
+                    onChange={(e) => setLocation(e.target.value)}
+                    placeholder="z. B. BAB A20 km 115,2 AS Rostock-West"
+                    className={fieldClass}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Gemeinde
+                  </label>
+                  <select
+                    value={municipality}
+                    onChange={(e) => handleMunicipalityChange(e.target.value)}
+                    className={fieldClass}
+                  >
+                    {LOCAL_BRIGADES.map((b) => (
+                      <option key={b.id} value={b.municipality}>
+                        {b.municipality}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Alarmierungszeit
+                  </label>
+                  <input
+                    type="datetime-local"
+                    required
+                    value={alarmTime}
+                    onChange={(e) => setAlarmTime(e.target.value)}
+                    className={`${fieldClass} font-mono-tabular`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Einsatzende (optional)
+                  </label>
+                  <input
+                    type="datetime-local"
+                    value={endTime}
+                    onChange={(e) => setEndTime(e.target.value)}
+                    className={`${fieldClass} font-mono-tabular`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Federführende Wehr
+                  </label>
+                  <select
+                    disabled={!isAdmin || Boolean(editing)}
+                    value={brigadeId}
+                    onChange={(e) => setBrigadeId(e.target.value as BrigadeId)}
+                    className={fieldClass}
+                  >
+                    {BRIGADES.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Einsatzleiter
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={100}
+                    value={commander}
+                    onChange={(e) => setCommander(e.target.value)}
+                    className={fieldClass}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Mannschaftsstärke
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={500}
+                    value={personnelCount}
+                    onChange={(e) => setPersonnelCount(Number(e.target.value))}
+                    className={`${fieldClass} font-mono-tabular`}
+                  />
+                </div>
+              </div>
+
+              {/* Beteiligte Wehren & Fahrzeuge */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                    Beteiligte Ortsfeuerwehren
+                  </label>
+                  <div className="border border-slate-700/90 bg-[#080e1d] rounded-lg p-3 max-h-36 overflow-y-auto space-y-1.5">
+                    {LOCAL_BRIGADES.map((b) => (
+                      <label
+                        key={b.id}
+                        className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={involvedBrigades.includes(b.id)}
+                          onChange={() => toggleBrigade(b.id)}
+                          className="rounded border-slate-600 accent-blue-500"
+                        />
+                        <span>{b.name}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                    Eingesetzte Fahrzeuge / Mittel
+                  </label>
+                  <div className="border border-slate-700/90 bg-[#080e1d] rounded-lg p-3 max-h-36 overflow-y-auto space-y-1.5">
+                    {vehicles.length === 0 ? (
+                      <div className="text-xs text-slate-500">
+                        Noch keine Fahrzeuge im Fuhrpark hinterlegt.
+                      </div>
+                    ) : (
+                      vehicles.map((v) => (
+                        <label
+                          key={v.id}
+                          className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={involvedVehicles.includes(v.callSign)}
+                            onChange={() => toggleVehicle(v.callSign)}
+                            className="rounded border-slate-600 accent-blue-500 shrink-0"
+                          />
+                          <TacticalSymbolSvg
+                            symbolType={mapVehicleTypeToSymbol(v.vehicleType)}
+                            badgeText={v.vehicleType}
+                            size={20}
+                          />
+                          <span className="truncate">
+                            <span className="font-mono-tabular font-semibold text-sky-300">
+                              {v.callSign}
+                            </span>{' '}
+                            <span className="text-slate-400">
+                              ({v.vehicleType} · {getBrigadeById(v.brigadeId).shortName})
+                            </span>
+                          </span>
+                        </label>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Coordinates */}
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Breitengrad (Lagekarte)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.0001"
+                    min={53.0}
+                    max={55.0}
+                    value={lat}
+                    onChange={(e) => setLat(Number(e.target.value))}
+                    className={`${fieldClass} text-xs font-mono-tabular`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Längengrad (Lagekarte)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.0001"
+                    min={10.5}
+                    max={13.5}
+                    value={lng}
+                    onChange={(e) => setLng(Number(e.target.value))}
+                    className={`${fieldClass} text-xs font-mono-tabular`}
+                  />
+                </div>
+              </div>
+
+              {!editing && (
+                <label className="flex items-start gap-2.5 p-3 rounded-lg bg-blue-950/35 border border-blue-500/30 text-xs text-slate-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={autoSeedMapSymbols}
+                    onChange={(e) => setAutoSeedMapSymbols(e.target.checked)}
+                    className="mt-0.5 rounded border-slate-600 accent-blue-500"
+                  />
+                  <span>
+                    <strong className="text-white">Direkt mit Lagekarte koppeln:</strong>{' '}
+                    Schadensstelle und ausgewählte Fahrzeuge automatisch als verknüpfte Taktische
+                    Zeichen (DV 102) auf der Lagekarte anlegen.
+                  </span>
+                </label>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  Einsatznotizen, Mittel & durchgeführte Maßnahmen
+                </label>
+                <textarea
+                  rows={5}
+                  maxLength={3000}
+                  value={summary}
+                  onChange={(e) => setSummary(e.target.value)}
+                  placeholder="Erkundungsergebnis, eingesetzte Mittel, eingeleitete Maßnahmen, Besonderheiten (z. B. Wasserversorgung A20, Übergabe an Polizei/Eigentümer)..."
+                  className={fieldClass}
+                />
+              </div>
+
+              <div className="pt-3 border-t border-slate-800 flex items-center justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="px-4 py-2 text-sm font-medium text-slate-400 hover:text-white"
+                >
+                  Abbrechen
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-5 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-60 rounded-lg whitespace-nowrap"
+                >
+                  {saving
+                    ? 'Wird gespeichert...'
+                    : editing
+                    ? 'Änderungen speichern'
+                    : 'Einsatznotiz speichern'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

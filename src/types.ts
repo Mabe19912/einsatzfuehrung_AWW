@@ -1,0 +1,218 @@
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export type BrigadeId =
+  | 'amt'
+  | 'kritzmow'
+  | 'elmenhorst'
+  | 'lambrechtshagen'
+  | 'papendorf'
+  | 'poelchow'
+  | 'staebelow'
+  | 'ziesendorf';
+
+export type LocalBrigadeId = Exclude<BrigadeId, 'amt'>;
+
+export type WorkScope = 'amt' | 'brigade';
+
+export type UserRole = 'amtswehrfuehrer' | 'wehrfuehrer' | 'einsatzkraft';
+
+export type UserStatus = 'active' | 'disabled';
+
+export type FmsStatus = '1' | '2' | '3' | '4' | '6';
+
+export type IncidentStatus = 'aktiv' | 'in_bearbeitung' | 'abgeschlossen';
+
+export type TacticalCategory = 'fuehrung' | 'einheiten' | 'gefahren' | 'wasser' | 'verkehr';
+
+export type ContactCategory = 'gemeinde' | 'wehrfuehrung' | 'infrastruktur' | 'ordnungsamt' | 'leitstelle';
+
+export type AnnouncementCategory = 'einsatzinfo' | 'verkehr' | 'ausbildung' | 'amt' | 'warnung';
+
+export type AnnouncementPriority = 'normal' | 'wichtig' | 'eilmeldung';
+
+export type AppSection = 'dashboard' | 'incidents' | 'map' | 'vehicles' | 'contacts' | 'users';
+
+export interface UserProfile {
+  uid: string;
+  username: string;
+  displayName: string;
+  rank: string;
+  brigadeId: BrigadeId;
+  role: UserRole;
+  status: UserStatus;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface UserPrivateContact {
+  uid: string;
+  email: string;
+  phone: string;
+  updatedAt?: unknown;
+}
+
+export interface Vehicle {
+  id: string;
+  callSign: string;
+  vehicleType: string;
+  licensePlate: string;
+  brigadeId: BrigadeId;
+  scope: WorkScope;
+  fmsStatus: FmsStatus;
+  crewSize: string;
+  waterLiters: number;
+  foamLiters: number;
+  equipment: string;
+  notes: string;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface IncidentReport {
+  id: string;
+  incidentNumber: string;
+  keyword: string;
+  title: string;
+  location: string;
+  municipality: string;
+  corridorTag: string;
+  brigadeId: BrigadeId;
+  scope: WorkScope;
+  status: IncidentStatus;
+  alarmTime: string;
+  endTime: string;
+  commander: string;
+  personnelCount: number;
+  involvedVehicles: string[];
+  involvedBrigades: string[];
+  summary: string;
+  lat: number;
+  lng: number;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface TacticalMarker {
+  id: string;
+  symbolType: string;
+  category: TacticalCategory;
+  label: string;
+  callSign: string;
+  notes: string;
+  lat: number;
+  lng: number;
+  rotation: number;
+  brigadeId: BrigadeId;
+  scope: WorkScope;
+  incidentId: string;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type DrawingColor =
+  | '#ef4444'
+  | '#3b82f6'
+  | '#facc15'
+  | '#22c55e'
+  | '#f97316'
+  | '#ffffff';
+
+export interface DrawingPoint {
+  lat: number;
+  lng: number;
+}
+
+export interface MapDrawing {
+  id: string;
+  points: DrawingPoint[];
+  color: DrawingColor;
+  strokeWeight: number;
+  label: string;
+  brigadeId: BrigadeId;
+  scope: WorkScope;
+  incidentId: string;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface MunicipalContact {
+  id: string;
+  name: string;
+  roleTitle: string;
+  category: ContactCategory;
+  municipality: string;
+  brigadeId: BrigadeId;
+  scope: WorkScope;
+  phone: string;
+  emergencyPhone: string;
+  email: string;
+  availability: string;
+  notes: string;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface Announcement {
+  id: string;
+  title: string;
+  body: string;
+  category: AnnouncementCategory;
+  priority: AnnouncementPriority;
+  brigadeId: BrigadeId;
+  scope: WorkScope;
+  authorName: string;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface BrigadeDefinition {
+  id: BrigadeId;
+  name: string;
+  shortName: string;
+  municipality: string;
+  districts: string[];
+  radioPrefix: string;
+  stationAddress: string;
+  lat: number;
+  lng: number;
+  keyRisks: string[];
+}
+
+export interface MapHotspot {
+  id: string;
+  label: string;
+  description: string;
+  lat: number;
+  lng: number;
+  zoom: number;
+}
+
+export interface SurroundingStation {
+  id: string;
+  name: string;
+  shortName: string;
+  address: string;
+  municipality: string;
+  stationType: 'BF' | 'FF';
+  distanceKm: number;
+  lat: number;
+  lng: number;
+}
+
+export interface VehicleTypeGroup {
+  group: string;
+  types: string[];
+}

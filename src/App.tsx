@@ -1,0 +1,637 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  User as FirebaseUser,
+  onAuthStateChanged,
+  signOut,
+} from 'firebase/auth';
+import {
+  BookUser,
+  FileText,
+  Home,
+  LogOut,
+  Map as MapIcon,
+  Menu,
+  RefreshCw,
+  Shield,
+  Truck,
+  Users,
+  X,
+} from 'lucide-react';
+import { auth } from './lib/firebase';
+import {
+  ensureMartinBehrensAdmin,
+  getUserProfile,
+  isBaselineSeeded,
+  listAnnouncements,
+  listContacts,
+  listIncidents,
+  listMapDrawings,
+  listTacticalMarkers,
+  listUsers,
+  listVehicles,
+  seedAmtWarnowWestBaseline,
+} from './lib/firestoreService';
+import {
+  APP_BRAND_NAME,
+  LOCAL_BRIGADES,
+  MAP_HOTSPOTS,
+  ROLE_LABELS,
+  getBrigadeById,
+} from './data/warnowWest';
+import {
+  Announcement,
+  AppSection,
+  BrigadeId,
+  IncidentReport,
+  MapDrawing,
+  MunicipalContact,
+  TacticalMarker,
+  UserProfile,
+  Vehicle,
+  WorkScope,
+} from './types';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { LoginView } from './components/LoginView';
+import { DashboardView } from './components/DashboardView';
+import { IncidentsView } from './components/IncidentsView';
+import { TacticalMapView } from './components/TacticalMapView';
+import { VehiclesView } from './components/VehiclesView';
+import { ContactsView } from './components/ContactsView';
+import { UsersView } from './components/UsersView';
+
+const NAV_ITEMS: { id: AppSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: 'dashboard', label: 'Startseite', icon: Home },
+  { id: 'map', label: 'Lagekarte', icon: MapIcon },
+  { id: 'incidents', label: 'Einsatzberichte-Notizen', icon: FileText },
+  { id: 'vehicles', label: 'Fahrzeuge', icon: Truck },
+  { id: 'contacts', label: 'Ansprechpartner', icon: BookUser },
+  { id: 'users', label: 'Benutzer', icon: Users },
+];
+
+const SECTION_BREADCRUMBS: Record<AppSection, string> = {
+  dashboard: 'Startseite & Aktuelles',
+  map: 'Lagekarte (DV 102)',
+  incidents: 'Einsatzberichte-Notizen',
+  vehicles: 'Fahrzeugverwaltung & FMS',
+  contacts: 'Gemeinde-Ansprechpartner',
+  users: 'Benutzerverwaltung',
+};
+
+function AppContent() {
+  // Google Maps Demo Key Quota Banner State (Section 8 Case A)
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
+
+  // Auth & Profile State
+  const [authReady, setAuthReady] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  // Workspace Mode: Autark (single brigade) vs Amtsverbund (joint Amt Warnow-West)
+  const [workMode, setWorkMode] = useState<WorkScope>('amt');
+  const [selectedBrigadeId, setSelectedBrigadeId] = useState<BrigadeId>('staebelow');
+  const [activeSection, setActiveSection] = useState<AppSection>('dashboard');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  // Operational Data
+  const [loadingData, setLoadingData] = useState(false);
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [incidents, setIncidents] = useState<IncidentReport[]>([]);
+  const [markers, setMarkers] = useState<TacticalMarker[]>([]);
+  const [drawings, setDrawings] = useState<MapDrawing[]>([]);
+  const [contacts, setContacts] = useState<MunicipalContact[]>([]);
+  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [usersList, setUsersList] = useState<UserProfile[]>([]);
+  const [baselineSeeded, setBaselineSeeded] = useState(true);
+  const [seeding, setSeeding] = useState(false);
+
+  // Cross-view triggers
+  const [openNewIncidentFlag, setOpenNewIncidentFlag] = useState(false);
+  const [focusedIncidentId, setFocusedIncidentId] = useState<string | null>(null);
+  const [mapFocusTarget, setMapFocusTarget] = useState<{
+    lat: number;
+    lng: number;
+    zoom: number;
+    incidentId?: string;
+    nonce: number;
+  } | null>(null);
+
+  useEffect(() => {
+    const onQuota = () => setGmpQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuota);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuota);
+  }, []);
+
+  const loadUserProfile = useCallback(async (user: FirebaseUser) => {
+    const loaded = await getUserProfile(user.uid);
+    const synced = loaded ? await ensureMartinBehrensAdmin(loaded, user.email) : null;
+    setProfile(synced);
+    if (synced) {
+      setSelectedBrigadeId(synced.brigadeId === 'amt' ? 'staebelow' : synced.brigadeId);
+    }
+  }, []);
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      setFirebaseUser(user);
+      setAuthError(null);
+      if (user) {
+        try {
+          await loadUserProfile(user);
+        } catch (err) {
+          setAuthError(
+            err instanceof Error ? err.message : 'Benutzerprofil konnte nicht geladen werden.'
+          );
+        }
+      } else {
+        setProfile(null);
+      }
+      setAuthReady(true);
+    });
+    return unsubscribe;
+  }, [loadUserProfile]);
+
+  const effectiveBrigadeId: BrigadeId =
+    profile?.role === 'amtswehrfuehrer'
+      ? selectedBrigadeId
+      : profile?.brigadeId || 'staebelow';
+
+  const refreshOperationalData = useCallback(async () => {
+    if (!profile || profile.status !== 'active') return;
+    setLoadingData(true);
+    try {
+      const [vList, incList, tmList, drwList, cntList, annList, usrList, seeded] =
+        await Promise.all([
+          listVehicles(profile, workMode, effectiveBrigadeId),
+          listIncidents(profile, workMode, effectiveBrigadeId),
+          listTacticalMarkers(profile, workMode, effectiveBrigadeId),
+          listMapDrawings(profile, workMode, effectiveBrigadeId),
+          listContacts(profile, workMode, effectiveBrigadeId),
+          listAnnouncements(profile, workMode, effectiveBrigadeId),
+          listUsers(profile),
+          isBaselineSeeded(),
+        ]);
+      setVehicles(vList);
+      setIncidents(incList);
+      setMarkers(tmList);
+      setDrawings(drwList);
+      setContacts(cntList);
+      setAnnouncements(annList);
+      setUsersList(usrList);
+      setBaselineSeeded(seeded);
+    } finally {
+      setLoadingData(false);
+    }
+  }, [profile, workMode, effectiveBrigadeId]);
+
+  useEffect(() => {
+    if (authReady && profile && profile.status === 'active') {
+      void refreshOperationalData();
+    }
+  }, [authReady, profile, workMode, effectiveBrigadeId, refreshOperationalData]);
+
+  const handleRegisteredProfile = (created: UserProfile) => {
+    setProfile(created);
+    setSelectedBrigadeId(created.brigadeId === 'amt' ? 'staebelow' : created.brigadeId);
+  };
+
+  const handleLogout = async () => {
+    await signOut(auth);
+    setProfile(null);
+    setVehicles([]);
+    setIncidents([]);
+    setMarkers([]);
+    setDrawings([]);
+    setContacts([]);
+    setAnnouncements([]);
+    setUsersList([]);
+  };
+
+  const handleSeedBaseline = async () => {
+    if (!profile) return;
+    setSeeding(true);
+    try {
+      await seedAmtWarnowWestBaseline(
+        profile.uid,
+        `${profile.displayName} (${getBrigadeById(profile.brigadeId).shortName})`
+      );
+      await refreshOperationalData();
+    } finally {
+      setSeeding(false);
+    }
+  };
+
+  const handleJumpToHotspot = (hotspotId: string) => {
+    const spot = MAP_HOTSPOTS.find((h) => h.id === hotspotId);
+    if (!spot) return;
+    setMapFocusTarget({
+      lat: spot.lat,
+      lng: spot.lng,
+      zoom: spot.zoom,
+      nonce: Date.now(),
+    });
+    setActiveSection('map');
+  };
+
+  const handleFocusCoordinates = (lat: number, lng: number, zoom = 13) => {
+    setMapFocusTarget({
+      lat,
+      lng,
+      zoom,
+      nonce: Date.now(),
+    });
+    setActiveSection('map');
+  };
+
+  const handleOpenIncidentOnMap = (inc: IncidentReport) => {
+    setMapFocusTarget({
+      lat: inc.lat,
+      lng: inc.lng,
+      zoom: 14,
+      incidentId: inc.id,
+      nonce: Date.now(),
+    });
+    setActiveSection('map');
+  };
+
+  const handleOpenIncidentNote = (incidentId: string) => {
+    setFocusedIncidentId(incidentId);
+    setActiveSection('incidents');
+  };
+
+  const handleOpenNewIncident = () => {
+    setActiveSection('incidents');
+    setOpenNewIncidentFlag(true);
+  };
+
+  const quotaBanner = gmpQuotaExceeded ? (
+    <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+      <span>
+        Google Maps Platform quota reached. If you are the app owner, visit{' '}
+        <a
+          href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline font-semibold text-amber-950 hover:text-amber-800"
+        >
+          maps developer site
+        </a>{' '}
+        for instructions to update your account.
+      </span>
+    </div>
+  ) : null;
+
+  if (!authReady) {
+    return (
+      <>
+        {quotaBanner}
+        <div className="min-h-screen bg-[#050914] flex items-center justify-center p-6">
+          <div className="text-center space-y-2.5">
+            <div className="w-10 h-10 rounded-lg bg-blue-600 text-white flex items-center justify-center mx-auto">
+              <Shield className="w-5 h-5" />
+            </div>
+            <div className="text-sm font-semibold text-white">{APP_BRAND_NAME}</div>
+            <div className="text-xs text-slate-400">Anmeldestatus wird geprüft...</div>
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  if (!firebaseUser || !profile) {
+    return (
+      <>
+        {quotaBanner}
+        <LoginView
+          authError={authError}
+          onRegisteredProfile={handleRegisteredProfile}
+        />
+      </>
+    );
+  }
+
+  if (profile.status === 'disabled') {
+    return (
+      <>
+        {quotaBanner}
+        <div className="min-h-screen bg-[#050914] flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-[#0b1224] border border-slate-800 rounded-xl p-8 space-y-4">
+            <h1 className="text-lg font-bold text-white">Zugang derzeit gesperrt</h1>
+            <p className="text-sm text-slate-400 leading-relaxed">
+              Ihr Konto wurde durch die Wehrführung oder Amtswehrführung deaktiviert. Bitte wenden
+              Sie sich an Ihre zuständige Führungskraft im Amt Warnow-West.
+            </p>
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="px-4 py-2 text-sm font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-500 transition-colors"
+            >
+              Abmelden
+            </button>
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  const isAdmin = profile.role === 'amtswehrfuehrer';
+  const activeBrigadeMeta = getBrigadeById(effectiveBrigadeId);
+
+  const sidebarContent = (
+    <div className="flex flex-col h-full bg-[#070d1d] text-slate-100 border-r border-slate-800/90">
+      {/* Brand Header */}
+      <div className="px-5 py-5 border-b border-slate-800/90 flex items-center justify-between">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
+            <Shield className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-sm font-bold tracking-tight text-white leading-tight truncate">
+              Einsatzführung
+            </div>
+            <div className="text-[11px] text-sky-400 truncate">Amt Warnow West · LRO</div>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setMobileNavOpen(false)}
+          className="lg:hidden p-1.5 text-slate-400 hover:text-white"
+          aria-label="Menü schließen"
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </div>
+
+      {/* Workspace Mode Switcher (Autark vs. Amtsverbund) */}
+      <div className="p-4 border-b border-slate-800/90 bg-[#0a1122] space-y-2.5">
+        <div className="text-[11px] font-semibold text-slate-400">Arbeitsmodus</div>
+        <div className="grid grid-cols-2 gap-1 p-1 bg-[#050914] border border-slate-800 rounded-lg">
+          <button
+            type="button"
+            onClick={() => setWorkMode('amt')}
+            className={`px-2 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+              workMode === 'amt'
+                ? 'bg-blue-600 text-white'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            Amtsverbund
+          </button>
+          <button
+            type="button"
+            onClick={() => setWorkMode('brigade')}
+            className={`px-2 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+              workMode === 'brigade'
+                ? 'bg-blue-600 text-white'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            Autark
+          </button>
+        </div>
+
+        {workMode === 'brigade' ? (
+          isAdmin ? (
+            <select
+              value={selectedBrigadeId}
+              onChange={(e) => setSelectedBrigadeId(e.target.value as BrigadeId)}
+              className="w-full px-2.5 py-1.5 text-xs font-medium border border-slate-700 rounded-md bg-[#050914] text-slate-100 focus:outline-none focus:border-blue-500"
+            >
+              {LOCAL_BRIGADES.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <div className="text-xs text-slate-200 font-medium truncate">
+              Eigenständig: {activeBrigadeMeta.name}
+            </div>
+          )
+        ) : (
+          <div className="text-[11px] text-slate-400">
+            Gemeinsame Lage über alle 7 Wehren
+          </div>
+        )}
+      </div>
+
+      {/* Primary Navigation */}
+      <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+        {NAV_ITEMS.map((item) => {
+          const Icon = item.icon;
+          const active = activeSection === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                setActiveSection(item.id);
+                setMobileNavOpen(false);
+              }}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+                active
+                  ? 'bg-blue-600 text-white font-semibold'
+                  : 'text-slate-300 hover:bg-[#111b33] hover:text-white'
+              }`}
+            >
+              <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-slate-400'}`} />
+              <span className="truncate">{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Account Footer */}
+      <div className="p-4 border-t border-slate-800/90 space-y-3 bg-[#060b18]">
+        <div className="min-w-0">
+          <div className="text-xs font-bold text-white truncate">{profile.displayName}</div>
+          <div className="text-[11px] text-slate-400 truncate">
+            {profile.username ? `@${profile.username} · ` : ''}
+            {getBrigadeById(profile.brigadeId).name}
+          </div>
+          <div className="text-[11px] text-sky-400 font-medium truncate">
+            {ROLE_LABELS[profile.role]}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => void handleLogout()}
+          className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-200 border border-slate-700/80 hover:bg-[#111b33] rounded-lg transition-colors whitespace-nowrap"
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          Abmelden
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-[#050914] text-slate-100 flex flex-col">
+      {quotaBanner}
+
+      <div className="flex-1 flex min-h-0">
+        {/* Desktop Sidebar (260px) */}
+        <aside className="hidden lg:block w-[264px] shrink-0 sticky top-0 h-screen">
+          {sidebarContent}
+        </aside>
+
+        {/* Mobile Drawer */}
+        {mobileNavOpen && (
+          <div className="fixed inset-0 z-50 lg:hidden flex">
+            <div className="w-[270px] max-w-[85vw] h-full">{sidebarContent}</div>
+            <div
+              className="flex-1 bg-black/70"
+              onClick={() => setMobileNavOpen(false)}
+              aria-hidden="true"
+            />
+          </div>
+        )}
+
+        {/* Main Workspace Area */}
+        <div className="flex-1 flex flex-col min-w-0">
+          {/* Top Bar */}
+          <header className="sticky top-0 z-30 bg-[#080e1d]/95 backdrop-blur-sm border-b border-slate-800/90 px-4 sm:px-8 h-14 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileNavOpen(true)}
+                className="lg:hidden p-2 -ml-2 text-slate-300 hover:text-white"
+                aria-label="Navigation öffnen"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+              <nav
+                aria-label="Breadcrumb"
+                className="flex items-center gap-2 text-xs sm:text-sm text-slate-400 min-w-0"
+              >
+                <span className="font-semibold text-slate-300 whitespace-nowrap shrink-0">
+                  {workMode === 'amt' ? APP_BRAND_NAME : activeBrigadeMeta.name}
+                </span>
+                <span aria-hidden="true" className="text-slate-600">/</span>
+                <span className="font-bold text-white truncate">
+                  {SECTION_BREADCRUMBS[activeSection]}
+                </span>
+              </nav>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => void refreshOperationalData()}
+                disabled={loadingData}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-200 bg-[#0b1224] border border-slate-700/80 hover:bg-[#121d38] rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 text-sky-400 ${loadingData ? 'animate-spin' : ''}`}
+                />
+                Aktualisieren
+              </button>
+            </div>
+          </header>
+
+          {/* Main Viewport */}
+          <main className="flex-1 px-4 sm:px-8 py-6 max-w-[1440px] w-full mx-auto">
+            {activeSection === 'dashboard' && (
+              <DashboardView
+                currentUser={profile}
+                workMode={workMode}
+                activeBrigadeId={effectiveBrigadeId}
+                incidents={incidents}
+                vehicles={vehicles}
+                markers={markers}
+                drawings={drawings}
+                announcements={announcements}
+                baselineSeeded={baselineSeeded}
+                seeding={seeding}
+                onSeedBaseline={handleSeedBaseline}
+                onRefresh={refreshOperationalData}
+                onNavigate={setActiveSection}
+                onOpenNewIncident={handleOpenNewIncident}
+                onJumpToHotspot={handleJumpToHotspot}
+                onFocusCoordinates={handleFocusCoordinates}
+                onOpenIncidentOnMap={handleOpenIncidentOnMap}
+              />
+            )}
+
+            {activeSection === 'map' && (
+              <TacticalMapView
+                currentUser={profile}
+                workMode={workMode}
+                activeBrigadeId={effectiveBrigadeId}
+                markers={markers}
+                drawings={drawings}
+                incidents={incidents}
+                vehicles={vehicles}
+                focusTarget={mapFocusTarget}
+                onRefresh={refreshOperationalData}
+                onOpenIncidentNote={handleOpenIncidentNote}
+              />
+            )}
+
+            {activeSection === 'incidents' && (
+              <IncidentsView
+                currentUser={profile}
+                workMode={workMode}
+                activeBrigadeId={effectiveBrigadeId}
+                incidents={incidents}
+                vehicles={vehicles}
+                markers={markers}
+                drawings={drawings}
+                loading={loadingData}
+                initialOpenCreate={openNewIncidentFlag}
+                focusedIncidentId={focusedIncidentId}
+                onConsumeOpenCreate={() => setOpenNewIncidentFlag(false)}
+                onClearFocusedIncident={() => setFocusedIncidentId(null)}
+                onRefresh={refreshOperationalData}
+                onOpenOnMap={handleOpenIncidentOnMap}
+              />
+            )}
+
+            {activeSection === 'vehicles' && (
+              <VehiclesView
+                currentUser={profile}
+                workMode={workMode}
+                activeBrigadeId={effectiveBrigadeId}
+                vehicles={vehicles}
+                loading={loadingData}
+                onRefresh={refreshOperationalData}
+              />
+            )}
+
+            {activeSection === 'contacts' && (
+              <ContactsView
+                currentUser={profile}
+                workMode={workMode}
+                activeBrigadeId={effectiveBrigadeId}
+                contacts={contacts}
+                loading={loadingData}
+                onRefresh={refreshOperationalData}
+              />
+            )}
+
+            {activeSection === 'users' && (
+              <UsersView
+                currentUser={profile}
+                currentEmail={firebaseUser.email || ''}
+                users={usersList}
+                loading={loadingData}
+                onRefresh={refreshOperationalData}
+                onProfileUpdated={async () => {
+                  if (firebaseUser) await loadUserProfile(firebaseUser);
+                }}
+              />
+            )}
+          </main>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <AppContent />
+    </ErrorBoundary>
+  );
+}

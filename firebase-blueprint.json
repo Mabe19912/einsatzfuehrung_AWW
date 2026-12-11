@@ -1,0 +1,265 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Operational fire brigade member profile without private PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 3, "maxLength": 40, "pattern": "^[a-zA-Z0-9._\\-]+$" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "rank": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "brigadeId": {
+          "type": "string",
+          "enum": ["amt", "kritzmow", "elmenhorst", "lambrechtshagen", "papendorf", "poelchow", "staebelow", "ziesendorf"]
+        },
+        "role": {
+          "type": "string",
+          "enum": ["amtswehrfuehrer", "wehrfuehrer", "einsatzkraft"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "disabled"]
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "displayName", "rank", "brigadeId", "role", "status", "createdAt", "updatedAt"]
+    },
+    "UsernameLookup": {
+      "title": "UsernameLookup",
+      "description": "Single-document lookup mapping (brigadeId + username) to auth email for login.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "brigadeId": {
+          "type": "string",
+          "enum": ["amt", "kritzmow", "elmenhorst", "lambrechtshagen", "papendorf", "poelchow", "staebelow", "ziesendorf"]
+        },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "brigadeId", "email", "createdAt"]
+    },
+    "UserPrivateContact": {
+      "title": "UserPrivateContact",
+      "description": "Isolated personal PII (email, phone) restricted to owner and admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "phone", "updatedAt"]
+    },
+    "Vehicle": {
+      "title": "Vehicle",
+      "description": "Fire brigade vehicle with BOS radio callsign and FMS status.",
+      "type": "object",
+      "properties": {
+        "callSign": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "vehicleType": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "licensePlate": { "type": "string", "minLength": 2, "maxLength": 30 },
+        "brigadeId": {
+          "type": "string",
+          "enum": ["amt", "kritzmow", "elmenhorst", "lambrechtshagen", "papendorf", "poelchow", "staebelow", "ziesendorf"]
+        },
+        "scope": { "type": "string", "enum": ["amt", "brigade"] },
+        "fmsStatus": { "type": "string", "enum": ["1", "2", "3", "4", "6"] },
+        "crewSize": { "type": "string", "maxLength": 20 },
+        "waterLiters": { "type": "number" },
+        "foamLiters": { "type": "number" },
+        "equipment": { "type": "string", "maxLength": 400 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["callSign", "vehicleType", "licensePlate", "brigadeId", "scope", "fmsStatus", "crewSize", "waterLiters", "foamLiters", "equipment", "notes", "createdBy", "createdAt", "updatedAt"]
+    },
+    "IncidentReport": {
+      "title": "IncidentReport",
+      "description": "Einsatzbericht for an incident in Amt Warnow-West (autonomous or joint).",
+      "type": "object",
+      "properties": {
+        "incidentNumber": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "keyword": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "location": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "municipality": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "corridorTag": { "type": "string", "maxLength": 60 },
+        "brigadeId": {
+          "type": "string",
+          "enum": ["amt", "kritzmow", "elmenhorst", "lambrechtshagen", "papendorf", "poelchow", "staebelow", "ziesendorf"]
+        },
+        "scope": { "type": "string", "enum": ["amt", "brigade"] },
+        "status": { "type": "string", "enum": ["aktiv", "in_bearbeitung", "abgeschlossen"] },
+        "alarmTime": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "endTime": { "type": "string", "maxLength": 40 },
+        "commander": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "personnelCount": { "type": "number" },
+        "involvedVehicles": { "type": "array" },
+        "involvedBrigades": { "type": "array" },
+        "summary": { "type": "string", "maxLength": 3000 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["incidentNumber", "keyword", "title", "location", "municipality", "corridorTag", "brigadeId", "scope", "status", "alarmTime", "endTime", "commander", "personnelCount", "involvedVehicles", "involvedBrigades", "summary", "lat", "lng", "createdBy", "createdAt", "updatedAt"]
+    },
+    "TacticalMarker": {
+      "title": "TacticalMarker",
+      "description": "DIN/DV 102 tactical symbol placed on the Lagekarte.",
+      "type": "object",
+      "properties": {
+        "symbolType": { "type": "string", "minLength": 2, "maxLength": 50 },
+        "category": { "type": "string", "enum": ["fuehrung", "einheiten", "gefahren", "wasser", "verkehr"] },
+        "label": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "callSign": { "type": "string", "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "rotation": { "type": "number" },
+        "brigadeId": {
+          "type": "string",
+          "enum": ["amt", "kritzmow", "elmenhorst", "lambrechtshagen", "papendorf", "poelchow", "staebelow", "ziesendorf"]
+        },
+        "scope": { "type": "string", "enum": ["amt", "brigade"] },
+        "incidentId": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["symbolType", "category", "label", "callSign", "notes", "lat", "lng", "rotation", "brigadeId", "scope", "incidentId", "createdBy", "createdAt", "updatedAt"]
+    },
+    "MapDrawing": {
+      "title": "MapDrawing",
+      "description": "Geo-anchored freehand pen stroke drawn on the Lagekarte.",
+      "type": "object",
+      "properties": {
+        "points": { "type": "array" },
+        "color": {
+          "type": "string",
+          "enum": ["#ef4444", "#3b82f6", "#facc15", "#22c55e", "#f97316", "#ffffff"]
+        },
+        "strokeWeight": { "type": "number" },
+        "label": { "type": "string", "maxLength": 100 },
+        "brigadeId": {
+          "type": "string",
+          "enum": ["amt", "kritzmow", "elmenhorst", "lambrechtshagen", "papendorf", "poelchow", "staebelow", "ziesendorf"]
+        },
+        "scope": { "type": "string", "enum": ["amt", "brigade"] },
+        "incidentId": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["points", "color", "strokeWeight", "label", "brigadeId", "scope", "incidentId", "createdBy", "createdAt", "updatedAt"]
+    },
+    "MunicipalContact": {
+      "title": "MunicipalContact",
+      "description": "Municipal and emergency coordination contact per community in Amt Warnow-West.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "roleTitle": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "category": { "type": "string", "enum": ["gemeinde", "wehrfuehrung", "infrastruktur", "ordnungsamt", "leitstelle"] },
+        "municipality": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "brigadeId": {
+          "type": "string",
+          "enum": ["amt", "kritzmow", "elmenhorst", "lambrechtshagen", "papendorf", "poelchow", "staebelow", "ziesendorf"]
+        },
+        "scope": { "type": "string", "enum": ["amt", "brigade"] },
+        "phone": { "type": "string", "minLength": 3, "maxLength": 50 },
+        "emergencyPhone": { "type": "string", "maxLength": 50 },
+        "email": { "type": "string", "maxLength": 160 },
+        "availability": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "roleTitle", "category", "municipality", "brigadeId", "scope", "phone", "emergencyPhone", "email", "availability", "notes", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Operational briefing and news entry on the Startseite.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "body": { "type": "string", "minLength": 3, "maxLength": 2000 },
+        "category": { "type": "string", "enum": ["einsatzinfo", "verkehr", "ausbildung", "amt", "warnung"] },
+        "priority": { "type": "string", "enum": ["normal", "wichtig", "eilmeldung"] },
+        "brigadeId": {
+          "type": "string",
+          "enum": ["amt", "kritzmow", "elmenhorst", "lambrechtshagen", "papendorf", "poelchow", "staebelow", "ziesendorf"]
+        },
+        "scope": { "type": "string", "enum": ["amt", "brigade"] },
+        "authorName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "body", "category", "priority", "brigadeId", "scope", "authorName", "createdBy", "createdAt", "updatedAt"]
+    },
+    "SystemSentinel": {
+      "title": "SystemSentinel",
+      "description": "Sentinel tracking initial admin bootstrap, Martin Behrens admin claim, or baseline seed.",
+      "type": "object",
+      "properties": {
+        "seeded": { "type": "boolean" },
+        "initialized": { "type": "boolean" },
+        "adminUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "seededBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "seededAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      }
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Operational fire brigade member profiles and RBAC roles."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateContact" },
+      "description": "Isolated private PII (email, phone) accessible only by owner or admin."
+    },
+    "/usernames/{lookupId}": {
+      "schema": { "$ref": "#/entities/UsernameLookup" },
+      "description": "Single-document username+brigade lookup for password login."
+    },
+    "/vehicles/{vehicleId}": {
+      "schema": { "$ref": "#/entities/Vehicle" },
+      "description": "Fire department vehicles with FMS status, scoped to brigade or Amt."
+    },
+    "/incidents/{incidentId}": {
+      "schema": { "$ref": "#/entities/IncidentReport" },
+      "description": "Incident reports (Einsatzberichte) scoped to single brigade or joint Amt operations."
+    },
+    "/tacticalMarkers/{markerId}": {
+      "schema": { "$ref": "#/entities/TacticalMarker" },
+      "description": "DIN/DV 102 tactical map symbols positioned on the Amt Warnow-West Lagekarte."
+    },
+    "/mapDrawings/{drawingId}": {
+      "schema": { "$ref": "#/entities/MapDrawing" },
+      "description": "Geo-anchored freehand pen drawings on the Amt Warnow-West Lagekarte."
+    },
+    "/contacts/{contactId}": {
+      "schema": { "$ref": "#/entities/MunicipalContact" },
+      "description": "Municipal and emergency contacts per community in Amt Warnow-West."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Current notices, road closures (A20/B103), and operational briefings."
+    },
+    "/system/{docId}": {
+      "schema": { "$ref": "#/entities/SystemSentinel" },
+      "description": "Administrative bootstrap, Martin Behrens admin claim, and one-time seed sentinel documents."
+    }
+  }
+}

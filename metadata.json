@@ -1,0 +1,6 @@
+{
+  "name": "ELW Warnow-West",
+  "description": "Moderne Einsatz- und Führungsverwaltung für die Feuerwehren im Amt Warnow-West (Landkreis Rostock) mit Lagekarten, Taktischen Zeichen, Einsatzberichten, Fahrzeugverwaltung und Gemeinde-Ansprechpartnern.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

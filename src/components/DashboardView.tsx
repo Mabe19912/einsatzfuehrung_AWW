@@ -1,0 +1,624 @@
+import React, { useEffect, useState } from 'react';
+import {
+  ArrowRight,
+  Database,
+  FilePlus2,
+  Map as MapIcon,
+  Plus,
+  Trash2,
+} from 'lucide-react';
+import {
+  INCIDENT_STATUS_META,
+  REGIONAL_HIGHLIGHTS,
+  getBrigadeById,
+  getGermanWeekNumber,
+} from '../data/warnowWest';
+import { createAnnouncement, deleteAnnouncement } from '../lib/firestoreService';
+import {
+  Announcement,
+  AnnouncementCategory,
+  AnnouncementPriority,
+  AppSection,
+  BrigadeId,
+  IncidentReport,
+  MapDrawing,
+  TacticalMarker,
+  UserProfile,
+  Vehicle,
+  WorkScope,
+} from '../types';
+import { RegionalStatusPanel } from './RegionalStatusPanel';
+
+interface DashboardViewProps {
+  currentUser: UserProfile;
+  workMode: WorkScope;
+  activeBrigadeId: BrigadeId;
+  incidents: IncidentReport[];
+  vehicles: Vehicle[];
+  markers: TacticalMarker[];
+  drawings: MapDrawing[];
+  announcements: Announcement[];
+  baselineSeeded: boolean;
+  seeding: boolean;
+  onSeedBaseline: () => Promise<void>;
+  onRefresh: () => Promise<void>;
+  onNavigate: (section: AppSection) => void;
+  onOpenNewIncident: () => void;
+  onJumpToHotspot: (hotspotId: string) => void;
+  onFocusCoordinates: (lat: number, lng: number, zoom?: number) => void;
+  onOpenIncidentOnMap: (incident: IncidentReport) => void;
+}
+
+const CATEGORY_LABELS: Record<AnnouncementCategory, string> = {
+  einsatzinfo: 'Einsatzinfo',
+  verkehr: 'Verkehr A20 / B103',
+  ausbildung: 'Ausbildung',
+  amt: 'Amtsmitteilung',
+  warnung: 'Wetter / Warnung',
+};
+
+const PRIORITY_LABELS: Record<AnnouncementPriority, { label: string; className: string }> = {
+  normal: { label: 'Hinweis', className: 'text-slate-400' },
+  wichtig: { label: 'Wichtig', className: 'text-amber-400 font-semibold' },
+  eilmeldung: { label: 'Eilmeldung', className: 'text-red-400 font-bold' },
+};
+
+export const DashboardView: React.FC<DashboardViewProps> = ({
+  currentUser,
+  workMode,
+  activeBrigadeId,
+  incidents,
+  vehicles,
+  markers,
+  drawings,
+  announcements,
+  baselineSeeded,
+  seeding,
+  onSeedBaseline,
+  onRefresh,
+  onNavigate,
+  onOpenNewIncident,
+  onJumpToHotspot,
+  onFocusCoordinates,
+  onOpenIncidentOnMap,
+}) => {
+  const [now, setNow] = useState(() => new Date());
+  const [showNewNotice, setShowNewNotice] = useState(false);
+  const [noticeTitle, setNoticeTitle] = useState('');
+  const [noticeBody, setNoticeBody] = useState('');
+  const [noticeCategory, setNoticeCategory] = useState<AnnouncementCategory>('verkehr');
+  const [noticePriority, setNoticePriority] = useState<AnnouncementPriority>('normal');
+  const [noticeScope, setNoticeScope] = useState<WorkScope>(workMode);
+  const [savingNotice, setSavingNotice] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    setNoticeScope(workMode);
+  }, [workMode]);
+
+  const formattedDate = new Intl.DateTimeFormat('de-DE', {
+    weekday: 'long',
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+  }).format(now);
+
+  const formattedTime = new Intl.DateTimeFormat('de-DE', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).format(now);
+
+  const weekNumber = getGermanWeekNumber(now);
+  const activeBrigade = getBrigadeById(activeBrigadeId);
+
+  const activeIncidents = incidents.filter((i) => i.status === 'aktiv');
+  const readyVehicles = vehicles.filter((v) => v.fmsStatus === '1' || v.fmsStatus === '2');
+  const deployedVehicles = vehicles.filter((v) => v.fmsStatus === '3' || v.fmsStatus === '4');
+  const totalWaterLiters = readyVehicles.reduce((sum, v) => sum + (v.waterLiters || 0), 0);
+
+  const trafficAnnouncements = announcements.filter((a) => a.category === 'verkehr');
+
+  const sortedIncidents = [...incidents]
+    .sort((a, b) => b.alarmTime.localeCompare(a.alarmTime))
+    .slice(0, 5);
+
+  const handleCreateNotice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (noticeTitle.trim().length < 3 || noticeBody.trim().length < 3) return;
+    setSavingNotice(true);
+    try {
+      const targetBrigade =
+        currentUser.role === 'amtswehrfuehrer' && noticeScope === 'amt'
+          ? 'amt'
+          : currentUser.role === 'amtswehrfuehrer'
+            ? activeBrigadeId
+            : currentUser.brigadeId;
+      await createAnnouncement(currentUser.uid, {
+        title: noticeTitle.trim(),
+        body: noticeBody.trim(),
+        category: noticeCategory,
+        priority: noticePriority,
+        brigadeId: targetBrigade,
+        scope: noticeScope,
+        authorName: `${currentUser.displayName} (${getBrigadeById(currentUser.brigadeId).shortName})`,
+      });
+      setNoticeTitle('');
+      setNoticeBody('');
+      setShowNewNotice(false);
+      await onRefresh();
+    } finally {
+      setSavingNotice(false);
+    }
+  };
+
+  const handleDeleteNotice = async (id: string) => {
+    await deleteAnnouncement(id);
+    await onRefresh();
+  };
+
+  const isAdmin = currentUser.role === 'amtswehrfuehrer';
+
+  return (
+    <div className="space-y-7">
+      {/* Operational Command Header */}
+      <section className="bg-[#0b1224] text-white border border-slate-800/90 rounded-xl p-6 sm:p-7">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="space-y-1.5">
+            <div className="text-xs font-medium text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span>{formattedDate}</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono-tabular text-slate-300">KW {weekNumber}</span>
+              <span aria-hidden="true">·</span>
+              <span className="text-sky-400 font-semibold">
+                {workMode === 'amt'
+                  ? 'Amtsverbund Amt Warnow-West (7 Ortsfeuerwehren)'
+                  : `Autark-Modus · ${activeBrigade.name}`}
+              </span>
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+              Einsatzführung {workMode === 'amt' ? 'Amt Warnow West' : activeBrigade.name}
+            </h1>
+            <p className="text-sm text-slate-400 max-w-2xl">
+              Landkreis Rostock · Schwerpunkte BAB A20, B103, Ostsee-Park Sievershagen, Warnow
+              und Küstenraum Elmenhorst/Lichtenhagen.
+            </p>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center gap-4 shrink-0">
+            <div className="sm:text-right sm:pr-4 sm:border-r border-slate-800">
+              <div className="text-xs text-slate-400">Ortszeit (Rostock)</div>
+              <div className="text-3xl font-bold tracking-tight text-sky-400 font-mono-tabular">
+                {formattedTime}
+              </div>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={onOpenNewIncident}
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <FilePlus2 className="w-4 h-4" />
+                Einsatznotiz anlegen
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('map')}
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-slate-100 bg-[#080e1d] hover:bg-[#121d38] border border-slate-700/90 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <MapIcon className="w-4 h-4 text-sky-400" />
+                Lagekarte
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* One-time Admin Baseline Data Setup Prompt */}
+        {isAdmin && !baselineSeeded && vehicles.length === 0 && (
+          <div className="mt-6 pt-5 border-t border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="text-sm text-slate-300">
+              <span className="font-semibold text-sky-400">Ersteinrichtung Amt Warnow-West:</span>{' '}
+              Laden Sie einmalig realistische Stammdaten (Fahrzeuge aller 7 Wehren, A20/B103-Lagen,
+              Taktische Zeichen und Gemeinde-Ansprechpartner).
+            </div>
+            <button
+              type="button"
+              disabled={seeding}
+              onClick={() => void onSeedBaseline()}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              <Database className="w-3.5 h-3.5" />
+              {seeding ? 'Daten werden angelegt...' : 'Amt Warnow-West Stammdaten laden'}
+            </button>
+          </div>
+        )}
+      </section>
+
+      {/* 4-Column Operational Metrics Strip (Single Flat Elevation, Hairline Dividers) */}
+      <section className="grid grid-cols-2 lg:grid-cols-4 bg-[#0b1224] border border-slate-800/90 rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-slate-800/90">
+        <div className="p-5">
+          <div className="text-xs font-medium text-slate-400">Aktive Einsätze</div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span
+              className={`text-3xl font-bold font-mono-tabular ${
+                activeIncidents.length > 0 ? 'text-red-400' : 'text-white'
+              }`}
+            >
+              {activeIncidents.length}
+            </span>
+            <span className="text-xs text-slate-400">von {incidents.length} Notizen</span>
+          </div>
+        </div>
+
+        <div className="p-5">
+          <div className="text-xs font-medium text-slate-400">Einsatzbereit (FMS 1/2)</div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="text-3xl font-bold font-mono-tabular text-emerald-400">
+              {readyVehicles.length}
+            </span>
+            <span className="text-xs text-slate-400">von {vehicles.length} Fahrzeugen</span>
+          </div>
+        </div>
+
+        <div className="p-5">
+          <div className="text-xs font-medium text-slate-400">Im Einsatz (FMS 3/4)</div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="text-3xl font-bold font-mono-tabular text-amber-400">
+              {deployedVehicles.length}
+            </span>
+            <span className="text-xs text-slate-400">Fahrzeuge ausgerückt</span>
+          </div>
+          {deployedVehicles.length > 0 && (
+            <div className="mt-1.5 text-[11px] font-mono-tabular text-sky-300 truncate">
+              {deployedVehicles
+                .slice(0, 2)
+                .map((v) => v.callSign)
+                .join(' · ')}
+              {deployedVehicles.length > 2 ? ` +${deployedVehicles.length - 2}` : ''}
+            </div>
+          )}
+        </div>
+
+        <div className="p-5">
+          <div className="text-xs font-medium text-slate-400">Sofort-Löschwasser</div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="text-3xl font-bold font-mono-tabular text-sky-400">
+              {totalWaterLiters.toLocaleString('de-DE')}
+            </span>
+            <span className="text-xs text-slate-400">Liter (FMS 1/2)</span>
+          </div>
+        </div>
+      </section>
+
+      {/* Hourly Live Weather (Kritzmow Central) & Traffic Alerts (Amt Warnow-West) */}
+      <RegionalStatusPanel
+        variant="dashboard"
+        localTrafficNotices={trafficAnnouncements}
+        onFocusCoordinates={onFocusCoordinates}
+      />
+
+      {/* Main Two-Column Content: Aktuelles (Left 7) + Einsatzschwerpunkte Warnow-West (Right 5) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Aktuelles & Meldungen */}
+        <section className="lg:col-span-7 bg-[#0b1224] border border-slate-800/90 rounded-xl overflow-hidden">
+          <div className="px-6 py-4 border-b border-slate-800/90 flex items-center justify-between gap-4">
+            <div>
+              <h2 className="text-base font-semibold text-white">
+                Aktuelles & Lagemeldungen
+              </h2>
+              <p className="text-xs text-slate-400">
+                Verkehrshinweise (A20/B103), Dienstbetrieb und wichtige Amtsmeldungen
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowNewNotice((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-100 bg-[#080e1d] border border-slate-700/90 hover:bg-[#121d38] rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5 text-sky-400" />
+              Meldung erfassen
+            </button>
+          </div>
+
+          {showNewNotice && (
+            <form
+              onSubmit={handleCreateNotice}
+              className="p-6 bg-[#080e1d] border-b border-slate-800/90 space-y-4"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Kategorie
+                  </label>
+                  <select
+                    value={noticeCategory}
+                    onChange={(e) => setNoticeCategory(e.target.value as AnnouncementCategory)}
+                    className="w-full px-3 py-2 text-xs border border-slate-700 rounded-lg bg-[#0b1224] text-slate-100 focus:outline-none focus:border-blue-500"
+                  >
+                    {Object.entries(CATEGORY_LABELS).map(([k, label]) => (
+                      <option key={k} value={k}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Priorität
+                  </label>
+                  <select
+                    value={noticePriority}
+                    onChange={(e) => setNoticePriority(e.target.value as AnnouncementPriority)}
+                    className="w-full px-3 py-2 text-xs border border-slate-700 rounded-lg bg-[#0b1224] text-slate-100 focus:outline-none focus:border-blue-500"
+                  >
+                    <option value="normal">Hinweis</option>
+                    <option value="wichtig">Wichtig</option>
+                    <option value="eilmeldung">Eilmeldung</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Sichtbarkeit
+                  </label>
+                  <select
+                    value={noticeScope}
+                    onChange={(e) => setNoticeScope(e.target.value as WorkScope)}
+                    className="w-full px-3 py-2 text-xs border border-slate-700 rounded-lg bg-[#0b1224] text-slate-100 focus:outline-none focus:border-blue-500"
+                  >
+                    <option value="amt">Amtsweit (Alle 7 Wehren)</option>
+                    <option value="brigade">Nur eigene Wehr (Autark)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">Titel</label>
+                <input
+                  type="text"
+                  required
+                  maxLength={160}
+                  value={noticeTitle}
+                  onChange={(e) => setNoticeTitle(e.target.value)}
+                  placeholder="z. B. Vollsperrung L10 zwischen Lambrechtshagen und Stäbelow"
+                  className="w-full px-3 py-2 text-sm border border-slate-700 rounded-lg bg-[#0b1224] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  Meldungstext
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  maxLength={2000}
+                  value={noticeBody}
+                  onChange={(e) => setNoticeBody(e.target.value)}
+                  placeholder="Details zu Umleitungen, Wasserversorgung, Ausbildungszeiten..."
+                  className="w-full px-3 py-2 text-sm border border-slate-700 rounded-lg bg-[#0b1224] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowNewNotice(false)}
+                  className="px-3.5 py-2 text-xs font-medium text-slate-400 hover:text-white"
+                >
+                  Abbrechen
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingNotice}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg disabled:opacity-60 whitespace-nowrap"
+                >
+                  {savingNotice ? 'Wird veröffentlicht...' : 'Veröffentlichen'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {announcements.length === 0 ? (
+            <div className="p-10 text-center text-sm text-slate-400">
+              Derzeit liegen keine aktuellen Meldungen vor.
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-800/80">
+              {announcements.map((item) => {
+                const canDelete =
+                  isAdmin ||
+                  item.createdBy === currentUser.uid ||
+                  (currentUser.role === 'wehrfuehrer' && item.brigadeId === currentUser.brigadeId);
+                return (
+                  <article key={item.id} className="p-6 hover:bg-[#101a31] transition-colors">
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="space-y-1.5 min-w-0">
+                        <div className="text-xs text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <span className={PRIORITY_LABELS[item.priority].className}>
+                            {PRIORITY_LABELS[item.priority].label}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>{CATEGORY_LABELS[item.category]}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            {item.scope === 'amt'
+                              ? 'Amt Warnow-West'
+                              : getBrigadeById(item.brigadeId).name}
+                          </span>
+                        </div>
+                        <h3 className="text-sm font-semibold text-white leading-snug">
+                          {item.title}
+                        </h3>
+                        <p className="text-sm text-slate-300 leading-relaxed">{item.body}</p>
+                        <div className="text-xs text-slate-500 pt-1">
+                          Erfasst von {item.authorName}
+                        </div>
+                      </div>
+                      {canDelete && (
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteNotice(item.id)}
+                          title="Meldung löschen"
+                          className="p-1.5 text-slate-500 hover:text-red-400 rounded-md transition-colors shrink-0"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* Regional Schwerpunkte Amt Warnow-West */}
+        <section className="lg:col-span-5 bg-[#0b1224] border border-slate-800/90 rounded-xl overflow-hidden">
+          <div className="px-6 py-4 border-b border-slate-800/90">
+            <h2 className="text-base font-semibold text-white">
+              Einsatzschwerpunkte Amt Warnow-West
+            </h2>
+            <p className="text-xs text-slate-400">
+              Direktzugriff auf kritische Verkehrsachsen und Risikobereiche
+            </p>
+          </div>
+          <div className="divide-y divide-slate-800/80">
+            {REGIONAL_HIGHLIGHTS.map((item) => (
+              <div
+                key={item.id}
+                className="p-5 flex items-start justify-between gap-4 hover:bg-[#101a31] transition-colors"
+              >
+                <div className="space-y-1">
+                  <h3 className="text-sm font-semibold text-white">{item.title}</h3>
+                  <p className="text-xs text-slate-400 leading-relaxed">{item.detail}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onJumpToHotspot(item.hotspotId)}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-sky-400 hover:text-sky-300 whitespace-nowrap shrink-0 pt-0.5"
+                >
+                  Karte
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+
+      {/* Recent Einsatzberichte-Notizen */}
+      <section className="bg-[#0b1224] border border-slate-800/90 rounded-xl overflow-hidden">
+        <div className="px-6 py-4 border-b border-slate-800/90 flex items-center justify-between gap-4">
+          <div>
+            <h2 className="text-base font-semibold text-white">
+              Letzte Einsatzberichte-Notizen
+            </h2>
+            <p className="text-xs text-slate-400">
+              Gekoppelt mit Lagekarte, eingesetzten Mitteln und dokumentierten Maßnahmen
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('incidents')}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-400 hover:text-sky-300 whitespace-nowrap shrink-0"
+          >
+            Alle Notizen öffnen
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {sortedIncidents.length === 0 ? (
+          <div className="p-10 text-center space-y-3">
+            <p className="text-sm text-slate-400">
+              Noch keine Einsatzberichte-Notizen im aktuellen Modus erfasst.
+            </p>
+            <button
+              type="button"
+              onClick={onOpenNewIncident}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg"
+            >
+              <FilePlus2 className="w-3.5 h-3.5" />
+              Erste Einsatznotiz anlegen
+            </button>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-slate-800 bg-[#080e1d] text-xs font-semibold text-slate-400">
+                  <th className="py-3 px-6">Einsatz-Nr.</th>
+                  <th className="py-3 px-4">Stichwort & Notiz</th>
+                  <th className="py-3 px-4">Gemeinde / Kopplung</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-6 text-right">Lagekarte</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/80 text-sm">
+                {sortedIncidents.map((inc) => {
+                  const linkedMarkersCount = markers.filter((m) => m.incidentId === inc.id).length;
+                  const linkedDrawingsCount = drawings.filter((d) => d.incidentId === inc.id).length;
+                  return (
+                    <tr key={inc.id} className="hover:bg-[#101a31] transition-colors">
+                      <td className="py-3.5 px-6 font-mono-tabular text-xs font-semibold text-sky-300 whitespace-nowrap">
+                        {inc.incidentNumber}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <div className="font-semibold text-white">{inc.title}</div>
+                        <div className="text-xs text-slate-400">
+                          {inc.keyword} · Alarm {inc.alarmTime.replace('T', ' ')}
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 text-xs text-slate-400">
+                        <div className="font-medium text-slate-200">{inc.municipality}</div>
+                        <div className="font-mono-tabular">
+                          {linkedMarkersCount} Zeichen · {linkedDrawingsCount} Linien ·{' '}
+                          {inc.involvedVehicles?.length || 0} Fzg.
+                        </div>
+                        {inc.involvedVehicles?.length > 0 && (
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {inc.involvedVehicles.slice(0, 3).map((entry, idx) => (
+                              <span
+                                key={`${entry}_${idx}`}
+                                className="px-1.5 py-0.25 rounded bg-[#071126] border border-sky-500/40 text-[10px] font-mono-tabular text-sky-300 max-w-[160px] truncate"
+                              >
+                                {entry}
+                              </span>
+                            ))}
+                            {inc.involvedVehicles.length > 3 && (
+                              <span className="text-[10px] text-slate-400 font-mono-tabular">
+                                +{inc.involvedVehicles.length - 3}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-4 text-xs whitespace-nowrap">
+                        <span className={INCIDENT_STATUS_META[inc.status].textClass}>
+                          {INCIDENT_STATUS_META[inc.status].label}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-6 text-right">
+                        <button
+                          type="button"
+                          onClick={() => onOpenIncidentOnMap(inc)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-[#080e1d] border border-slate-700/80 hover:bg-[#121d38] rounded-md whitespace-nowrap"
+                        >
+                          <MapIcon className="w-3.5 h-3.5 text-sky-400" />
+                          Auf Karte
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+};

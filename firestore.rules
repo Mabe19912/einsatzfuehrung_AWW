@@ -1,0 +1,748 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Hardened Global Primitives
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidLookupId(id) {
+      return id is string && id.size() >= 5 && id.size() <= 100 && id.matches('^[a-z0-9._\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isLocalBrigadeId(val) {
+      return val is string && val in [
+        'kritzmow',
+        'elmenhorst',
+        'lambrechtshagen',
+        'papendorf',
+        'poelchow',
+        'staebelow',
+        'ziesendorf'
+      ];
+    }
+
+    function isValidBrigadeId(val) {
+      return val == 'amt' || isLocalBrigadeId(val);
+    }
+
+    function isValidScope(val) {
+      return val is string && val in ['amt', 'brigade'];
+    }
+
+    function isValidRole(val) {
+      return val is string && val in ['amtswehrfuehrer', 'wehrfuehrer', 'einsatzkraft'];
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'u9820363784@gmail.com';
+    }
+
+    function isDesignatedMartinBehrens(displayName, username) {
+      return (displayName is string && displayName.lower() == 'martin behrens')
+        || (username is string && username.lower() in ['martin.behrens', 'm.behrens', 'martinbehrens', 'mbehrens']);
+    }
+
+    function userProfileExists() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userProfileData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isActiveMember() {
+      return isSignedIn() && userProfileExists() && userProfileData().status == 'active';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (isActiveMember() && userProfileData().role == 'amtswehrfuehrer');
+    }
+
+    function isBrigadeLeader(brigadeId) {
+      return isAdmin() || (
+        isActiveMember() &&
+        userProfileData().role == 'wehrfuehrer' &&
+        userProfileData().brigadeId == brigadeId
+      );
+    }
+
+    function canAccessBrigadeOrAmt(brigadeId, scope) {
+      return isAdmin() || (
+        isActiveMember() && (
+          scope == 'amt' ||
+          userProfileData().brigadeId == brigadeId
+        )
+      );
+    }
+
+    function canWriteForBrigade(brigadeId, scope) {
+      return isAdmin() || (
+        isActiveMember() && (
+          userProfileData().brigadeId == brigadeId ||
+          (scope == 'amt' && isLocalBrigadeId(userProfileData().brigadeId) && brigadeId == userProfileData().brigadeId)
+        )
+      );
+    }
+
+    // =========================================================================
+    // Validation Blueprints (Anti-Update-Gap)
+    // =========================================================================
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'username', 'displayName', 'rank', 'brigadeId', 'role', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'username', 'displayName', 'rank', 'brigadeId', 'role', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && isValidString(data.username, 3, 40)
+        && data.username.matches('^[a-zA-Z0-9._\\-]+$')
+        && isValidString(data.displayName, 2, 100)
+        && isValidString(data.rank, 1, 60)
+        && isValidBrigadeId(data.brigadeId)
+        && isValidRole(data.role)
+        && data.status in ['active', 'disabled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUsernameLookup(data) {
+      return data.keys().hasAll(['uid', 'username', 'brigadeId', 'email', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'username', 'brigadeId', 'email', 'createdAt'])
+        && isValidId(data.uid)
+        && isValidString(data.username, 3, 40)
+        && isValidBrigadeId(data.brigadeId)
+        && isValidString(data.email, 3, 160)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserPrivateContact(data) {
+      return data.keys().hasAll(['uid', 'email', 'phone', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'phone', 'updatedAt'])
+        && isValidId(data.uid)
+        && isValidString(data.email, 0, 160)
+        && isValidString(data.phone, 0, 40)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVehicle(data) {
+      return data.keys().hasAll([
+          'callSign', 'vehicleType', 'licensePlate', 'brigadeId', 'scope',
+          'fmsStatus', 'crewSize', 'waterLiters', 'foamLiters', 'equipment',
+          'notes', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'callSign', 'vehicleType', 'licensePlate', 'brigadeId', 'scope',
+          'fmsStatus', 'crewSize', 'waterLiters', 'foamLiters', 'equipment',
+          'notes', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidString(data.callSign, 2, 80)
+        && isValidString(data.vehicleType, 2, 40)
+        && isValidString(data.licensePlate, 2, 30)
+        && isValidBrigadeId(data.brigadeId)
+        && isValidScope(data.scope)
+        && data.fmsStatus in ['1', '2', '3', '4', '6']
+        && isValidString(data.crewSize, 1, 20)
+        && data.waterLiters is number && data.waterLiters >= 0 && data.waterLiters <= 30000
+        && data.foamLiters is number && data.foamLiters >= 0 && data.foamLiters <= 5000
+        && isValidString(data.equipment, 0, 400)
+        && isValidString(data.notes, 0, 500)
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidIncident(data) {
+      return data.keys().hasAll([
+          'incidentNumber', 'keyword', 'title', 'location', 'municipality',
+          'corridorTag', 'brigadeId', 'scope', 'status', 'alarmTime', 'endTime',
+          'commander', 'personnelCount', 'involvedVehicles', 'involvedBrigades',
+          'summary', 'lat', 'lng', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'incidentNumber', 'keyword', 'title', 'location', 'municipality',
+          'corridorTag', 'brigadeId', 'scope', 'status', 'alarmTime', 'endTime',
+          'commander', 'personnelCount', 'involvedVehicles', 'involvedBrigades',
+          'summary', 'lat', 'lng', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidString(data.incidentNumber, 3, 40)
+        && isValidString(data.keyword, 2, 80)
+        && isValidString(data.title, 3, 160)
+        && isValidString(data.location, 2, 200)
+        && isValidString(data.municipality, 2, 80)
+        && isValidString(data.corridorTag, 0, 60)
+        && isValidBrigadeId(data.brigadeId)
+        && isValidScope(data.scope)
+        && data.status in ['aktiv', 'in_bearbeitung', 'abgeschlossen']
+        && isValidString(data.alarmTime, 4, 40)
+        && isValidString(data.endTime, 0, 40)
+        && isValidString(data.commander, 2, 100)
+        && data.personnelCount is number && data.personnelCount >= 0 && data.personnelCount <= 500
+        && data.involvedVehicles is list && data.involvedVehicles.size() <= 30
+        && (data.involvedVehicles.size() == 0 || (data.involvedVehicles[0] is string && data.involvedVehicles[0].size() <= 80))
+        && data.involvedBrigades is list && data.involvedBrigades.size() <= 10
+        && (data.involvedBrigades.size() == 0 || (data.involvedBrigades[0] is string && data.involvedBrigades[0].size() <= 40))
+        && isValidString(data.summary, 0, 3000)
+        && data.lat is number && data.lat >= 53.0 && data.lat <= 55.0
+        && data.lng is number && data.lng >= 10.5 && data.lng <= 13.5
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTacticalMarker(data) {
+      return data.keys().hasAll([
+          'symbolType', 'category', 'label', 'callSign', 'notes',
+          'lat', 'lng', 'rotation', 'brigadeId', 'scope', 'incidentId',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'symbolType', 'category', 'label', 'callSign', 'notes',
+          'lat', 'lng', 'rotation', 'brigadeId', 'scope', 'incidentId',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidString(data.symbolType, 2, 50)
+        && data.category in ['fuehrung', 'einheiten', 'gefahren', 'wasser', 'verkehr']
+        && isValidString(data.label, 1, 100)
+        && isValidString(data.callSign, 0, 80)
+        && isValidString(data.notes, 0, 500)
+        && data.lat is number && data.lat >= 53.0 && data.lat <= 55.0
+        && data.lng is number && data.lng >= 10.5 && data.lng <= 13.5
+        && data.rotation is number && data.rotation >= 0 && data.rotation <= 360
+        && isValidBrigadeId(data.brigadeId)
+        && isValidScope(data.scope)
+        && isValidString(data.incidentId, 0, 128)
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMapDrawing(data) {
+      return data.keys().hasAll([
+          'points', 'color', 'strokeWeight', 'label',
+          'brigadeId', 'scope', 'incidentId', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'points', 'color', 'strokeWeight', 'label',
+          'brigadeId', 'scope', 'incidentId', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.points is list
+        && data.points.size() >= 2
+        && data.points.size() <= 150
+        && data.points[0] is map
+        && data.points[0].keys().hasAll(['lat', 'lng'])
+        && data.points[0].keys().hasOnly(['lat', 'lng'])
+        && data.points[0].lat is number && data.points[0].lat >= 53.0 && data.points[0].lat <= 55.0
+        && data.points[0].lng is number && data.points[0].lng >= 10.5 && data.points[0].lng <= 13.5
+        && data.color in ['#ef4444', '#3b82f6', '#facc15', '#22c55e', '#f97316', '#ffffff']
+        && data.strokeWeight is number && data.strokeWeight >= 2 && data.strokeWeight <= 12
+        && isValidString(data.label, 0, 100)
+        && isValidBrigadeId(data.brigadeId)
+        && isValidScope(data.scope)
+        && isValidString(data.incidentId, 0, 128)
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidContact(data) {
+      return data.keys().hasAll([
+          'name', 'roleTitle', 'category', 'municipality', 'brigadeId',
+          'scope', 'phone', 'emergencyPhone', 'email', 'availability',
+          'notes', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'roleTitle', 'category', 'municipality', 'brigadeId',
+          'scope', 'phone', 'emergencyPhone', 'email', 'availability',
+          'notes', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidString(data.name, 2, 100)
+        && isValidString(data.roleTitle, 2, 100)
+        && data.category in ['gemeinde', 'wehrfuehrung', 'infrastruktur', 'ordnungsamt', 'leitstelle']
+        && isValidString(data.municipality, 2, 80)
+        && isValidBrigadeId(data.brigadeId)
+        && isValidScope(data.scope)
+        && isValidString(data.phone, 3, 50)
+        && isValidString(data.emergencyPhone, 0, 50)
+        && isValidString(data.email, 0, 160)
+        && isValidString(data.availability, 0, 120)
+        && isValidString(data.notes, 0, 500)
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnnouncement(data) {
+      return data.keys().hasAll([
+          'title', 'body', 'category', 'priority', 'brigadeId',
+          'scope', 'authorName', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'body', 'category', 'priority', 'brigadeId',
+          'scope', 'authorName', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidString(data.title, 3, 160)
+        && isValidString(data.body, 3, 2000)
+        && data.category in ['einsatzinfo', 'verkehr', 'ausbildung', 'amt', 'warnung']
+        && data.priority in ['normal', 'wichtig', 'eilmeldung']
+        && isValidBrigadeId(data.brigadeId)
+        && isValidScope(data.scope)
+        && isValidString(data.authorName, 2, 100)
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSeedSentinel(data) {
+      return data.keys().hasAll(['seeded', 'seededBy', 'seededAt'])
+        && data.keys().hasOnly(['seeded', 'seededBy', 'seededAt'])
+        && data.seeded is bool
+        && isValidId(data.seededBy)
+        && data.seededAt is timestamp;
+    }
+
+    function isValidBootstrapSentinel(data) {
+      return data.keys().hasAll(['initialized', 'adminUid', 'createdAt'])
+        && data.keys().hasOnly(['initialized', 'adminUid', 'createdAt'])
+        && data.initialized == true
+        && isValidId(data.adminUid)
+        && data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection Match Blocks
+    // =========================================================================
+
+    // Username + Brigade lookup strictly via single-doc get (no list scraping)
+    match /usernames/{lookupId} {
+      allow get: if isValidLookupId(lookupId);
+      allow list: if false;
+      allow create: if isValidLookupId(lookupId)
+        && isSignedIn()
+        && isValidUsernameLookup(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && !exists(/databases/$(database)/documents/usernames/$(lookupId));
+      allow delete: if isValidLookupId(lookupId) && (
+        isAdmin() || (isSignedIn() && existing().uid == request.auth.uid)
+      );
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (
+        isOwner(userId) ||
+        isAdmin() ||
+        (isActiveMember() && existing().brigadeId == userProfileData().brigadeId)
+      );
+
+      allow list: if isAdmin() || (
+        isActiveMember() && existing().brigadeId == userProfileData().brigadeId
+      );
+
+      allow create: if isValidId(userId)
+        && isSignedIn()
+        && isValidUserProfile(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId) && incoming().status == 'active' && (
+            (isBootstrappedAdmin() && incoming().role == 'amtswehrfuehrer') ||
+            (!exists(/databases/$(database)/documents/system/bootstrap)
+              && existsAfter(/databases/$(database)/documents/system/bootstrap)
+              && incoming().role == 'amtswehrfuehrer') ||
+            (isDesignatedMartinBehrens(incoming().displayName, incoming().username)
+              && !exists(/databases/$(database)/documents/system/martinBehrensAdmin)
+              && existsAfter(/databases/$(database)/documents/system/martinBehrensAdmin)
+              && incoming().role == 'amtswehrfuehrer') ||
+            (incoming().role == 'einsatzkraft' && isLocalBrigadeId(incoming().brigadeId))
+          )) ||
+          isAdmin()
+        );
+
+      allow update: if isValidId(userId)
+        && isSignedIn()
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().username == existing().username
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'rank', 'brigadeId', 'role', 'status', 'updatedAt'
+            ])) ||
+          (isOwner(userId)
+            && isDesignatedMartinBehrens(existing().displayName, existing().username)
+            && !exists(/databases/$(database)/documents/system/martinBehrensAdmin)
+            && existsAfter(/databases/$(database)/documents/system/martinBehrensAdmin)
+            && incoming().role == 'amtswehrfuehrer'
+            && incoming().brigadeId == 'staebelow'
+            && incoming().status == 'active'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'brigadeId', 'updatedAt'])) ||
+          (isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().status == existing().status
+            && incoming().brigadeId == existing().brigadeId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'rank', 'updatedAt'])) ||
+          (isBrigadeLeader(existing().brigadeId)
+            && incoming().brigadeId == existing().brigadeId
+            && incoming().role in ['wehrfuehrer', 'einsatzkraft']
+            && existing().role != 'amtswehrfuehrer'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'rank', 'role', 'status', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(userId) && isAdmin() && userId != request.auth.uid;
+
+      // Isolated Private PII Subcollection
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) && docId == 'contact'
+          && isSignedIn()
+          && isValidUserPrivateContact(incoming())
+          && incoming().uid == userId
+          && incoming().updatedAt == request.time
+          && (isOwner(userId) || isAdmin());
+        allow update: if isValidId(userId) && docId == 'contact'
+          && isSignedIn()
+          && isValidUserPrivateContact(incoming())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'updatedAt'])
+          && (isOwner(userId) || isAdmin());
+        allow delete: if isValidId(userId) && docId == 'contact' && isAdmin();
+      }
+    }
+
+    match /vehicles/{vehicleId} {
+      allow get: if isValidId(vehicleId) && canAccessBrigadeOrAmt(existing().brigadeId, existing().scope);
+      allow list: if isAdmin() || (
+        isActiveMember() && (
+          existing().scope == 'amt' ||
+          existing().brigadeId == userProfileData().brigadeId
+        )
+      );
+
+      allow create: if isValidId(vehicleId)
+        && isSignedIn()
+        && isValidVehicle(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isAdmin() || isBrigadeLeader(incoming().brigadeId));
+
+      allow update: if isValidId(vehicleId)
+        && isSignedIn()
+        && isValidVehicle(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'callSign', 'vehicleType', 'licensePlate', 'brigadeId', 'scope',
+              'fmsStatus', 'crewSize', 'waterLiters', 'foamLiters', 'equipment',
+              'notes', 'updatedAt'
+            ])) ||
+          (isBrigadeLeader(existing().brigadeId)
+            && incoming().brigadeId == existing().brigadeId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'callSign', 'vehicleType', 'licensePlate', 'scope', 'fmsStatus',
+              'crewSize', 'waterLiters', 'foamLiters', 'equipment', 'notes', 'updatedAt'
+            ])) ||
+          (canWriteForBrigade(existing().brigadeId, existing().scope)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fmsStatus', 'notes', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(vehicleId) && (isAdmin() || isBrigadeLeader(existing().brigadeId));
+    }
+
+    match /incidents/{incidentId} {
+      allow get: if isValidId(incidentId) && canAccessBrigadeOrAmt(existing().brigadeId, existing().scope);
+      allow list: if isAdmin() || (
+        isActiveMember() && (
+          existing().scope == 'amt' ||
+          existing().brigadeId == userProfileData().brigadeId
+        )
+      );
+
+      allow create: if isValidId(incidentId)
+        && isSignedIn()
+        && isValidIncident(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && canWriteForBrigade(incoming().brigadeId, incoming().scope);
+
+      allow update: if isValidId(incidentId)
+        && isSignedIn()
+        && isValidIncident(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'incidentNumber', 'keyword', 'title', 'location', 'municipality',
+              'corridorTag', 'brigadeId', 'scope', 'status', 'alarmTime',
+              'endTime', 'commander', 'personnelCount', 'involvedVehicles',
+              'involvedBrigades', 'summary', 'lat', 'lng', 'updatedAt'
+            ])) ||
+          (isBrigadeLeader(existing().brigadeId)
+            && incoming().brigadeId == existing().brigadeId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'keyword', 'title', 'location', 'municipality', 'corridorTag',
+              'scope', 'status', 'alarmTime', 'endTime', 'commander',
+              'personnelCount', 'involvedVehicles', 'involvedBrigades',
+              'summary', 'lat', 'lng', 'updatedAt'
+            ])) ||
+          (existing().status != 'abgeschlossen'
+            && canAccessBrigadeOrAmt(existing().brigadeId, existing().scope)
+            && incoming().brigadeId == existing().brigadeId
+            && incoming().scope == existing().scope
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'endTime', 'commander', 'personnelCount',
+              'involvedVehicles', 'involvedBrigades', 'summary', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isValidId(incidentId) && (isAdmin() || isBrigadeLeader(existing().brigadeId));
+    }
+
+    match /tacticalMarkers/{markerId} {
+      allow get: if isValidId(markerId) && canAccessBrigadeOrAmt(existing().brigadeId, existing().scope);
+      allow list: if isAdmin() || (
+        isActiveMember() && (
+          existing().scope == 'amt' ||
+          existing().brigadeId == userProfileData().brigadeId
+        )
+      );
+
+      allow create: if isValidId(markerId)
+        && isSignedIn()
+        && isValidTacticalMarker(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().incidentId == '' || exists(/databases/$(database)/documents/incidents/$(incoming().incidentId)))
+        && canWriteForBrigade(incoming().brigadeId, incoming().scope);
+
+      allow update: if isValidId(markerId)
+        && isSignedIn()
+        && isValidTacticalMarker(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (incoming().incidentId == '' || exists(/databases/$(database)/documents/incidents/$(incoming().incidentId)))
+        && (
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'symbolType', 'category', 'label', 'callSign', 'notes',
+              'lat', 'lng', 'rotation', 'brigadeId', 'scope', 'incidentId', 'updatedAt'
+            ])) ||
+          (canAccessBrigadeOrAmt(existing().brigadeId, existing().scope)
+            && incoming().brigadeId == existing().brigadeId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'symbolType', 'category', 'label', 'callSign', 'notes',
+              'lat', 'lng', 'rotation', 'scope', 'incidentId', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isValidId(markerId) && (
+        isAdmin() ||
+        isBrigadeLeader(existing().brigadeId) ||
+        (isActiveMember() && existing().createdBy == request.auth.uid)
+      );
+    }
+
+    match /mapDrawings/{drawingId} {
+      allow get: if isValidId(drawingId) && canAccessBrigadeOrAmt(existing().brigadeId, existing().scope);
+      allow list: if isAdmin() || (
+        isActiveMember() && (
+          existing().scope == 'amt' ||
+          existing().brigadeId == userProfileData().brigadeId
+        )
+      );
+
+      allow create: if isValidId(drawingId)
+        && isSignedIn()
+        && isValidMapDrawing(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().incidentId == '' || exists(/databases/$(database)/documents/incidents/$(incoming().incidentId)))
+        && canWriteForBrigade(incoming().brigadeId, incoming().scope);
+
+      allow update: if isValidId(drawingId)
+        && isSignedIn()
+        && isValidMapDrawing(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (incoming().incidentId == '' || exists(/databases/$(database)/documents/incidents/$(incoming().incidentId)))
+        && (
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'points', 'color', 'strokeWeight', 'label', 'brigadeId', 'scope', 'incidentId', 'updatedAt'
+            ])) ||
+          (canAccessBrigadeOrAmt(existing().brigadeId, existing().scope)
+            && incoming().brigadeId == existing().brigadeId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'points', 'color', 'strokeWeight', 'label', 'scope', 'incidentId', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isValidId(drawingId) && (
+        isAdmin() ||
+        isBrigadeLeader(existing().brigadeId) ||
+        (isActiveMember() && existing().createdBy == request.auth.uid)
+      );
+    }
+
+    match /contacts/{contactId} {
+      allow get: if isValidId(contactId) && canAccessBrigadeOrAmt(existing().brigadeId, existing().scope);
+      allow list: if isAdmin() || (
+        isActiveMember() && (
+          existing().scope == 'amt' ||
+          existing().brigadeId == userProfileData().brigadeId
+        )
+      );
+
+      allow create: if isValidId(contactId)
+        && isSignedIn()
+        && isValidContact(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isAdmin() || isBrigadeLeader(incoming().brigadeId));
+
+      allow update: if isValidId(contactId)
+        && isSignedIn()
+        && isValidContact(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'roleTitle', 'category', 'municipality', 'brigadeId',
+              'scope', 'phone', 'emergencyPhone', 'email', 'availability', 'notes', 'updatedAt'
+            ])) ||
+          (isBrigadeLeader(existing().brigadeId)
+            && incoming().brigadeId == existing().brigadeId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'roleTitle', 'category', 'municipality', 'scope',
+              'phone', 'emergencyPhone', 'email', 'availability', 'notes', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isValidId(contactId) && (isAdmin() || isBrigadeLeader(existing().brigadeId));
+    }
+
+    match /announcements/{announcementId} {
+      allow get: if isValidId(announcementId) && canAccessBrigadeOrAmt(existing().brigadeId, existing().scope);
+      allow list: if isAdmin() || (
+        isActiveMember() && (
+          existing().scope == 'amt' ||
+          existing().brigadeId == userProfileData().brigadeId
+        )
+      );
+
+      allow create: if isValidId(announcementId)
+        && isSignedIn()
+        && isValidAnnouncement(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && canWriteForBrigade(incoming().brigadeId, incoming().scope);
+
+      allow update: if isValidId(announcementId)
+        && isSignedIn()
+        && isValidAnnouncement(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'body', 'category', 'priority', 'brigadeId', 'scope', 'updatedAt'
+            ])) ||
+          (isBrigadeLeader(existing().brigadeId)
+            && incoming().brigadeId == existing().brigadeId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'body', 'category', 'priority', 'scope', 'updatedAt'
+            ])) ||
+          (isActiveMember()
+            && existing().createdBy == request.auth.uid
+            && incoming().brigadeId == existing().brigadeId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'body', 'category', 'priority', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isValidId(announcementId) && (
+        isAdmin() ||
+        isBrigadeLeader(existing().brigadeId) ||
+        (isActiveMember() && existing().createdBy == request.auth.uid)
+      );
+    }
+
+    match /system/{docId} {
+      allow get: if docId in ['bootstrap', 'martinBehrensAdmin'] || (isValidId(docId) && isActiveMember());
+      allow create: if (
+        docId == 'bootstrap'
+        && isSignedIn()
+        && !exists(/databases/$(database)/documents/system/bootstrap)
+        && isValidBootstrapSentinel(incoming())
+        && incoming().adminUid == request.auth.uid
+        && incoming().createdAt == request.time
+      ) || (
+        docId == 'martinBehrensAdmin'
+        && isSignedIn()
+        && !exists(/databases/$(database)/documents/system/martinBehrensAdmin)
+        && isValidBootstrapSentinel(incoming())
+        && incoming().adminUid == request.auth.uid
+        && incoming().createdAt == request.time
+      ) || (
+        docId == 'seedStatus'
+        && isAdmin()
+        && isValidSeedSentinel(incoming())
+        && incoming().seededBy == request.auth.uid
+        && incoming().seededAt == request.time
+      );
+      allow update: if docId == 'seedStatus'
+        && isAdmin()
+        && isValidSeedSentinel(incoming())
+        && incoming().seededBy == request.auth.uid
+        && incoming().seededAt == request.time;
+    }
+  }
+}

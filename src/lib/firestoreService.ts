@@ -1,0 +1,1351 @@
+import {
+  createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+} from 'firebase/auth';
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import { auth, db, handleFirestoreError } from './firebase';
+import { DESIGNATED_ADMIN_BRIGADE_ID, isDesignatedMartinBehrens } from '../data/warnowWest';
+import {
+  Announcement,
+  BrigadeId,
+  IncidentReport,
+  MapDrawing,
+  MunicipalContact,
+  OperationType,
+  TacticalMarker,
+  UserPrivateContact,
+  UserProfile,
+  Vehicle,
+  WorkScope,
+} from '../types';
+
+function clampString(val: string, max: number): string {
+  return (val || '').trim().slice(0, max);
+}
+
+function clampCoord(val: number, min: number, max: number, fallback: number): number {
+  if (typeof val !== 'number' || Number.isNaN(val)) return fallback;
+  return Math.min(max, Math.max(min, val));
+}
+
+export function normalizeUsername(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, '');
+}
+
+export function makeUsernameLookupId(brigadeId: BrigadeId, username: string): string {
+  return `${brigadeId}__${normalizeUsername(username)}`;
+}
+
+export function mapAuthErrorToGerman(error: unknown): string {
+  const code = (error as { code?: string })?.code || '';
+  const msg = error instanceof Error ? error.message : String(error);
+
+  switch (code) {
+    case 'auth/operation-not-allowed':
+      return 'Die Anmeldung mit Benutzername/Passwort (E-Mail/Passwort) ist in der Firebase Console noch nicht aktiviert. Bitte aktivieren Sie unter Authentication → Sign-in method den Anbieter „E-Mail/Passwort“.';
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return 'Benutzername, Feuerwehr oder Passwort sind nicht korrekt.';
+    case 'auth/email-already-in-use':
+      return 'Diese E-Mail-Adresse ist bereits registriert. Nutzen Sie die Anmeldung oder Passwort-Rücksetzung.';
+    case 'auth/weak-password':
+      return 'Das Passwort muss mindestens 6 Zeichen lang sein.';
+    case 'auth/invalid-email':
+      return 'Bitte geben Sie eine gültige E-Mail-Adresse zur Passwort-Rücksetzung ein.';
+    case 'auth/too-many-requests':
+      return 'Zu viele Fehlversuche. Bitte warten Sie kurz und versuchen Sie es erneut.';
+    default:
+      return msg || 'Anmeldung fehlgeschlagen. Bitte prüfen Sie Ihre Eingaben.';
+  }
+}
+
+export async function isSystemBootstrapped(): Promise<boolean> {
+  try {
+    const snap = await getDoc(doc(db, 'system', 'bootstrap'));
+    return snap.exists() && snap.data()?.initialized === true;
+  } catch {
+    return true;
+  }
+}
+
+export async function isMartinBehrensAdminClaimed(): Promise<boolean> {
+  try {
+    const snap = await getDoc(doc(db, 'system', 'martinBehrensAdmin'));
+    return snap.exists() && snap.data()?.initialized === true;
+  } catch {
+    return true;
+  }
+}
+
+export async function ensureMartinBehrensAdmin(
+  profile: UserProfile,
+  email?: string | null
+): Promise<UserProfile> {
+  if (!isDesignatedMartinBehrens(profile.displayName, profile.username)) {
+    return profile;
+  }
+
+  const needsRole = profile.role !== 'amtswehrfuehrer';
+  const needsBrigade = profile.brigadeId !== DESIGNATED_ADMIN_BRIGADE_ID;
+  if (!needsRole && !needsBrigade) {
+    return profile;
+  }
+
+  try {
+    const ts = serverTimestamp();
+    const batch = writeBatch(db);
+
+    if (needsRole) {
+      const alreadyClaimed = await isMartinBehrensAdminClaimed();
+      if (alreadyClaimed) {
+        return profile;
+      }
+      batch.set(doc(db, 'system', 'martinBehrensAdmin'), {
+        initialized: true,
+        adminUid: profile.uid,
+        createdAt: ts,
+      });
+      batch.update(doc(db, 'users', profile.uid), {
+        role: 'amtswehrfuehrer',
+        brigadeId: DESIGNATED_ADMIN_BRIGADE_ID,
+        updatedAt: ts,
+      });
+    } else if (needsBrigade) {
+      batch.update(doc(db, 'users', profile.uid), {
+        brigadeId: DESIGNATED_ADMIN_BRIGADE_ID,
+        updatedAt: ts,
+      });
+    }
+
+    // Ensure login lookup for FF Stäbelow exists so Martin Behrens can sign in under Stäbelow
+    const cleanUser = normalizeUsername(profile.username || '');
+    const cleanEmail = (email || '').trim().toLowerCase();
+    if (needsBrigade && cleanUser.length >= 3 && cleanEmail.includes('@')) {
+      const staebelowLookupId = makeUsernameLookupId(DESIGNATED_ADMIN_BRIGADE_ID, cleanUser);
+      const existingLookup = await getDoc(doc(db, 'usernames', staebelowLookupId));
+      if (!existingLookup.exists()) {
+        batch.set(doc(db, 'usernames', staebelowLookupId), {
+          uid: profile.uid,
+          username: cleanUser,
+          brigadeId: DESIGNATED_ADMIN_BRIGADE_ID,
+          email: clampString(cleanEmail, 160),
+          createdAt: ts,
+        });
+      }
+    }
+
+    await batch.commit();
+    const fresh = await getDoc(doc(db, 'users', profile.uid));
+    return fresh.exists()
+      ? (fresh.data() as UserProfile)
+      : { ...profile, role: 'amtswehrfuehrer', brigadeId: DESIGNATED_ADMIN_BRIGADE_ID };
+  } catch {
+    return profile;
+  }
+}
+
+export async function resolveLoginEmail(
+  brigadeId: BrigadeId,
+  username: string
+): Promise<string | null> {
+  const cleanUser = normalizeUsername(username);
+  if (cleanUser.length < 3) return null;
+  const lookupId = makeUsernameLookupId(brigadeId, cleanUser);
+  const snap = await getDoc(doc(db, 'usernames', lookupId));
+  if (!snap.exists()) return null;
+  const data = snap.data() as { email?: string };
+  return data.email || null;
+}
+
+export async function loginWithUsernameAndPassword(
+  brigadeId: BrigadeId,
+  username: string,
+  password: string
+): Promise<void> {
+  const trimmed = username.trim();
+  let emailToUse: string | null = null;
+
+  if (trimmed.includes('@')) {
+    emailToUse = trimmed.toLowerCase();
+  } else {
+    emailToUse = await resolveLoginEmail(brigadeId, trimmed);
+    if (!emailToUse) {
+      throw new Error(
+        'Kein Konto mit diesem Benutzernamen in der ausgewählten Feuerwehr gefunden.'
+      );
+    }
+  }
+
+  try {
+    const cred = await signInWithEmailAndPassword(auth, emailToUse, password);
+    const prof = await getUserProfile(cred.user.uid);
+    if (prof && prof.brigadeId !== brigadeId && prof.role !== 'amtswehrfuehrer') {
+      await auth.signOut();
+      throw new Error(
+        'Dieses Konto gehört zu einer anderen Feuerwehr. Bitte wählen Sie Ihre Heimatwehr aus.'
+      );
+    }
+  } catch (error) {
+    if (error instanceof Error && !('code' in error)) {
+      throw error;
+    }
+    throw new Error(mapAuthErrorToGerman(error));
+  }
+}
+
+export async function registerWithUsernameAndPassword(params: {
+  username: string;
+  displayName: string;
+  rank: string;
+  brigadeId: BrigadeId;
+  email: string;
+  phone: string;
+  password: string;
+}): Promise<UserProfile> {
+  const cleanUsername = normalizeUsername(params.username);
+  if (cleanUsername.length < 3 || cleanUsername.length > 40) {
+    throw new Error(
+      'Der Benutzername muss 3 bis 40 Zeichen lang sein (Buchstaben, Ziffern, Punkt, Bindestrich, Unterstrich).'
+    );
+  }
+
+  const cleanEmail = params.email.trim().toLowerCase();
+  const isMartin = isDesignatedMartinBehrens(params.displayName, cleanUsername);
+  const effectiveBrigadeId: BrigadeId = isMartin ? DESIGNATED_ADMIN_BRIGADE_ID : params.brigadeId;
+  const lookupId = makeUsernameLookupId(effectiveBrigadeId, cleanUsername);
+
+  // Check if username is already taken in this brigade
+  const existingLookup = await getDoc(doc(db, 'usernames', lookupId));
+  if (existingLookup.exists()) {
+    throw new Error('Dieser Benutzername ist in dieser Feuerwehr bereits vergeben.');
+  }
+
+  const [alreadyBootstrapped, martinClaimed] = await Promise.all([
+    isSystemBootstrapped(),
+    isMartinBehrensAdminClaimed(),
+  ]);
+  const canGrantAdmin = !alreadyBootstrapped || (isMartin && !martinClaimed);
+
+  if (!canGrantAdmin && effectiveBrigadeId === 'amt') {
+    throw new Error(
+      'Die direkte Registrierung als Amtswehrführung ist nur für den Administrator möglich. Bitte wählen Sie eine der 7 Ortsfeuerwehren aus.'
+    );
+  }
+
+  let uid = '';
+  try {
+    const cred = await createUserWithEmailAndPassword(auth, cleanEmail, params.password);
+    uid = cred.user.uid;
+  } catch (error) {
+    throw new Error(mapAuthErrorToGerman(error));
+  }
+
+  const ts = serverTimestamp();
+  const role: UserProfile['role'] = canGrantAdmin ? 'amtswehrfuehrer' : 'einsatzkraft';
+
+  try {
+    const batch = writeBatch(db);
+    if (!alreadyBootstrapped) {
+      batch.set(doc(db, 'system', 'bootstrap'), {
+        initialized: true,
+        adminUid: uid,
+        createdAt: ts,
+      });
+    }
+    if (isMartin && !martinClaimed) {
+      batch.set(doc(db, 'system', 'martinBehrensAdmin'), {
+        initialized: true,
+        adminUid: uid,
+        createdAt: ts,
+      });
+    }
+
+    batch.set(doc(db, 'users', uid), {
+      uid,
+      username: cleanUsername,
+      displayName: clampString(params.displayName, 100) || cleanUsername,
+      rank: clampString(params.rank, 60) || 'Feuerwehrmann / -frau',
+      brigadeId: effectiveBrigadeId,
+      role,
+      status: 'active',
+      createdAt: ts,
+      updatedAt: ts,
+    });
+
+    batch.set(doc(db, 'users', uid, 'private', 'contact'), {
+      uid,
+      email: clampString(cleanEmail, 160),
+      phone: clampString(params.phone, 40),
+      updatedAt: ts,
+    });
+
+    batch.set(doc(db, 'usernames', lookupId), {
+      uid,
+      username: cleanUsername,
+      brigadeId: effectiveBrigadeId,
+      email: clampString(cleanEmail, 160),
+      createdAt: ts,
+    });
+
+    await batch.commit();
+    const fresh = await getDoc(doc(db, 'users', uid));
+    return fresh.data() as UserProfile;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `users/${uid}`);
+  }
+}
+
+export async function requestPasswordReset(params: {
+  email?: string;
+  brigadeId?: BrigadeId;
+  username?: string;
+}): Promise<string> {
+  let targetEmail = (params.email || '').trim().toLowerCase();
+
+  if (!targetEmail && params.brigadeId && params.username) {
+    const resolved = await resolveLoginEmail(params.brigadeId, params.username);
+    if (!resolved) {
+      throw new Error(
+        'Für diese Kombination aus Feuerwehr und Benutzername wurde keine hinterlegte E-Mail-Adresse gefunden.'
+      );
+    }
+    targetEmail = resolved;
+  }
+
+  if (!targetEmail || !targetEmail.includes('@')) {
+    throw new Error('Bitte geben Sie Ihre hinterlegte E-Mail-Adresse oder Ihren Benutzernamen ein.');
+  }
+
+  try {
+    await sendPasswordResetEmail(auth, targetEmail);
+    return targetEmail;
+  } catch (error) {
+    throw new Error(mapAuthErrorToGerman(error));
+  }
+}
+
+/**
+ * Fetches documents from a scoped collection obeying Firestore Pillar 8 security rules:
+ * - Admin in 'amt' view: reads all docs (bounded by limit).
+ * - Non-admin in 'amt' view: merges two provably secure queries (scope == 'amt' AND brigadeId == userBrigadeId).
+ * - Any user in 'brigade' (Autark) view: queries where('brigadeId', '==', activeBrigadeId).
+ */
+async function fetchScopedCollection<T extends { id: string }>(
+  collectionName: string,
+  profile: UserProfile,
+  workMode: WorkScope,
+  selectedBrigadeId: BrigadeId,
+  maxItems = 80
+): Promise<T[]> {
+  const isAdmin = profile.role === 'amtswehrfuehrer';
+  const colRef = collection(db, collectionName);
+
+  try {
+    if (workMode === 'brigade') {
+      const targetBrigade = isAdmin ? selectedBrigadeId : profile.brigadeId;
+      const q = query(colRef, where('brigadeId', '==', targetBrigade), limit(maxItems));
+      const snap = await getDocs(q);
+      return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<T, 'id'>) }) as T);
+    }
+
+    // Amtsverbund mode
+    if (isAdmin) {
+      const q = query(colRef, limit(maxItems));
+      const snap = await getDocs(q);
+      return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<T, 'id'>) }) as T);
+    }
+
+    const qAmt = query(colRef, where('scope', '==', 'amt'), limit(maxItems));
+    const qOwn = query(colRef, where('brigadeId', '==', profile.brigadeId), limit(maxItems));
+    const [snapAmt, snapOwn] = await Promise.all([getDocs(qAmt), getDocs(qOwn)]);
+    const merged: Record<string, T> = {};
+    for (const d of snapAmt.docs) {
+      merged[d.id] = { id: d.id, ...(d.data() as Omit<T, 'id'>) } as T;
+    }
+    for (const d of snapOwn.docs) {
+      merged[d.id] = { id: d.id, ...(d.data() as Omit<T, 'id'>) } as T;
+    }
+    return Object.values(merged);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, collectionName);
+  }
+}
+
+// =============================================================================
+// Users & Private Contact
+// =============================================================================
+export async function getUserProfile(uid: string): Promise<UserProfile | null> {
+  const path = `users/${uid}`;
+  try {
+    const snap = await getDoc(doc(db, 'users', uid));
+    if (!snap.exists()) return null;
+    return snap.data() as UserProfile;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function getPrivateContact(uid: string): Promise<UserPrivateContact | null> {
+  const path = `users/${uid}/private/contact`;
+  try {
+    const snap = await getDoc(doc(db, 'users', uid, 'private', 'contact'));
+    if (!snap.exists()) return null;
+    return snap.data() as UserPrivateContact;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function savePrivateContact(
+  uid: string,
+  email: string,
+  phone: string
+): Promise<void> {
+  const path = `users/${uid}/private/contact`;
+  try {
+    await setDoc(doc(db, 'users', uid, 'private', 'contact'), {
+      uid,
+      email: clampString(email, 160),
+      phone: clampString(phone, 40),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function listUsers(profile: UserProfile): Promise<UserProfile[]> {
+  const path = 'users';
+  try {
+    const colRef = collection(db, 'users');
+    const q =
+      profile.role === 'amtswehrfuehrer'
+        ? query(colRef, limit(100))
+        : query(colRef, where('brigadeId', '==', profile.brigadeId), limit(100));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as UserProfile);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function updateUserProfileRecord(
+  uid: string,
+  updates: Partial<Pick<UserProfile, 'displayName' | 'rank' | 'brigadeId' | 'role' | 'status'>>
+): Promise<void> {
+  const path = `users/${uid}`;
+  try {
+    const clean: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (updates.displayName !== undefined) clean.displayName = clampString(updates.displayName, 100);
+    if (updates.rank !== undefined) clean.rank = clampString(updates.rank, 60);
+    if (updates.brigadeId !== undefined) clean.brigadeId = updates.brigadeId;
+    if (updates.role !== undefined) clean.role = updates.role;
+    if (updates.status !== undefined) clean.status = updates.status;
+    await updateDoc(doc(db, 'users', uid), clean);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+// =============================================================================
+// Vehicles
+// =============================================================================
+export async function listVehicles(
+  profile: UserProfile,
+  workMode: WorkScope,
+  selectedBrigadeId: BrigadeId
+): Promise<Vehicle[]> {
+  return fetchScopedCollection<Vehicle>('vehicles', profile, workMode, selectedBrigadeId, 100);
+}
+
+export async function createVehicle(
+  uid: string,
+  data: Omit<Vehicle, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
+): Promise<string> {
+  const path = 'vehicles';
+  try {
+    const ref = await addDoc(collection(db, path), {
+      callSign: clampString(data.callSign, 80),
+      vehicleType: clampString(data.vehicleType, 40),
+      licensePlate: clampString(data.licensePlate, 30),
+      brigadeId: data.brigadeId,
+      scope: data.scope,
+      fmsStatus: data.fmsStatus,
+      crewSize: clampString(data.crewSize, 20) || '1/8',
+      waterLiters: Math.min(30000, Math.max(0, Number(data.waterLiters) || 0)),
+      foamLiters: Math.min(5000, Math.max(0, Number(data.foamLiters) || 0)),
+      equipment: clampString(data.equipment, 400),
+      notes: clampString(data.notes, 500),
+      createdBy: uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return ref.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateVehicle(
+  id: string,
+  updates: Partial<Omit<Vehicle, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>>
+): Promise<void> {
+  const path = `vehicles/${id}`;
+  try {
+    const clean: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (updates.callSign !== undefined) clean.callSign = clampString(updates.callSign, 80);
+    if (updates.vehicleType !== undefined) clean.vehicleType = clampString(updates.vehicleType, 40);
+    if (updates.licensePlate !== undefined) clean.licensePlate = clampString(updates.licensePlate, 30);
+    if (updates.brigadeId !== undefined) clean.brigadeId = updates.brigadeId;
+    if (updates.scope !== undefined) clean.scope = updates.scope;
+    if (updates.fmsStatus !== undefined) clean.fmsStatus = updates.fmsStatus;
+    if (updates.crewSize !== undefined) clean.crewSize = clampString(updates.crewSize, 20);
+    if (updates.waterLiters !== undefined)
+      clean.waterLiters = Math.min(30000, Math.max(0, Number(updates.waterLiters) || 0));
+    if (updates.foamLiters !== undefined)
+      clean.foamLiters = Math.min(5000, Math.max(0, Number(updates.foamLiters) || 0));
+    if (updates.equipment !== undefined) clean.equipment = clampString(updates.equipment, 400);
+    if (updates.notes !== undefined) clean.notes = clampString(updates.notes, 500);
+    await updateDoc(doc(db, 'vehicles', id), clean);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteVehicle(id: string): Promise<void> {
+  const path = `vehicles/${id}`;
+  try {
+    await deleteDoc(doc(db, 'vehicles', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// =============================================================================
+// Incident Reports (Einsatzberichte)
+// =============================================================================
+export async function listIncidents(
+  profile: UserProfile,
+  workMode: WorkScope,
+  selectedBrigadeId: BrigadeId
+): Promise<IncidentReport[]> {
+  return fetchScopedCollection<IncidentReport>('incidents', profile, workMode, selectedBrigadeId, 80);
+}
+
+export async function createIncident(
+  uid: string,
+  data: Omit<IncidentReport, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
+): Promise<string> {
+  const path = 'incidents';
+  try {
+    const ref = await addDoc(collection(db, path), {
+      incidentNumber: clampString(data.incidentNumber, 40),
+      keyword: clampString(data.keyword, 80),
+      title: clampString(data.title, 160),
+      location: clampString(data.location, 200),
+      municipality: clampString(data.municipality, 80),
+      corridorTag: clampString(data.corridorTag, 60),
+      brigadeId: data.brigadeId,
+      scope: data.scope,
+      status: data.status,
+      alarmTime: clampString(data.alarmTime, 40),
+      endTime: clampString(data.endTime, 40),
+      commander: clampString(data.commander, 100),
+      personnelCount: Math.min(500, Math.max(0, Number(data.personnelCount) || 0)),
+      involvedVehicles: (data.involvedVehicles || []).slice(0, 30).map((v) => clampString(v, 80)),
+      involvedBrigades: (data.involvedBrigades || []).slice(0, 10).map((b) => clampString(b, 40)),
+      summary: clampString(data.summary, 3000),
+      lat: clampCoord(data.lat, 53.0, 55.0, 54.055),
+      lng: clampCoord(data.lng, 10.5, 13.5, 12.062),
+      createdBy: uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return ref.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateIncident(
+  id: string,
+  updates: Partial<Omit<IncidentReport, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>>
+): Promise<void> {
+  const path = `incidents/${id}`;
+  try {
+    const clean: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (updates.incidentNumber !== undefined) clean.incidentNumber = clampString(updates.incidentNumber, 40);
+    if (updates.keyword !== undefined) clean.keyword = clampString(updates.keyword, 80);
+    if (updates.title !== undefined) clean.title = clampString(updates.title, 160);
+    if (updates.location !== undefined) clean.location = clampString(updates.location, 200);
+    if (updates.municipality !== undefined) clean.municipality = clampString(updates.municipality, 80);
+    if (updates.corridorTag !== undefined) clean.corridorTag = clampString(updates.corridorTag, 60);
+    if (updates.brigadeId !== undefined) clean.brigadeId = updates.brigadeId;
+    if (updates.scope !== undefined) clean.scope = updates.scope;
+    if (updates.status !== undefined) clean.status = updates.status;
+    if (updates.alarmTime !== undefined) clean.alarmTime = clampString(updates.alarmTime, 40);
+    if (updates.endTime !== undefined) clean.endTime = clampString(updates.endTime, 40);
+    if (updates.commander !== undefined) clean.commander = clampString(updates.commander, 100);
+    if (updates.personnelCount !== undefined)
+      clean.personnelCount = Math.min(500, Math.max(0, Number(updates.personnelCount) || 0));
+    if (updates.involvedVehicles !== undefined)
+      clean.involvedVehicles = updates.involvedVehicles.slice(0, 30).map((v) => clampString(v, 80));
+    if (updates.involvedBrigades !== undefined)
+      clean.involvedBrigades = updates.involvedBrigades.slice(0, 10).map((b) => clampString(b, 40));
+    if (updates.summary !== undefined) clean.summary = clampString(updates.summary, 3000);
+    if (updates.lat !== undefined) clean.lat = clampCoord(updates.lat, 53.0, 55.0, 54.055);
+    if (updates.lng !== undefined) clean.lng = clampCoord(updates.lng, 10.5, 13.5, 12.062);
+    await updateDoc(doc(db, 'incidents', id), clean);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteIncident(id: string): Promise<void> {
+  const path = `incidents/${id}`;
+  try {
+    await deleteDoc(doc(db, 'incidents', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// =============================================================================
+// Tactical Markers (Taktische Zeichen)
+// =============================================================================
+export async function listTacticalMarkers(
+  profile: UserProfile,
+  workMode: WorkScope,
+  selectedBrigadeId: BrigadeId
+): Promise<TacticalMarker[]> {
+  return fetchScopedCollection<TacticalMarker>('tacticalMarkers', profile, workMode, selectedBrigadeId, 120);
+}
+
+export async function createTacticalMarker(
+  uid: string,
+  data: Omit<TacticalMarker, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
+): Promise<string> {
+  const path = 'tacticalMarkers';
+  try {
+    const ref = await addDoc(collection(db, path), {
+      symbolType: clampString(data.symbolType, 50),
+      category: data.category,
+      label: clampString(data.label, 100) || 'Taktisches Zeichen',
+      callSign: clampString(data.callSign, 80),
+      notes: clampString(data.notes, 500),
+      lat: clampCoord(data.lat, 53.0, 55.0, 54.055),
+      lng: clampCoord(data.lng, 10.5, 13.5, 12.062),
+      rotation: Math.min(360, Math.max(0, Number(data.rotation) || 0)),
+      brigadeId: data.brigadeId,
+      scope: data.scope,
+      incidentId: clampString(data.incidentId, 128),
+      createdBy: uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return ref.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateTacticalMarker(
+  id: string,
+  updates: Partial<Omit<TacticalMarker, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>>
+): Promise<void> {
+  const path = `tacticalMarkers/${id}`;
+  try {
+    const clean: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (updates.symbolType !== undefined) clean.symbolType = clampString(updates.symbolType, 50);
+    if (updates.category !== undefined) clean.category = updates.category;
+    if (updates.label !== undefined) clean.label = clampString(updates.label, 100);
+    if (updates.callSign !== undefined) clean.callSign = clampString(updates.callSign, 80);
+    if (updates.notes !== undefined) clean.notes = clampString(updates.notes, 500);
+    if (updates.lat !== undefined) clean.lat = clampCoord(updates.lat, 53.0, 55.0, 54.055);
+    if (updates.lng !== undefined) clean.lng = clampCoord(updates.lng, 10.5, 13.5, 12.062);
+    if (updates.rotation !== undefined)
+      clean.rotation = Math.min(360, Math.max(0, Number(updates.rotation) || 0));
+    if (updates.scope !== undefined) clean.scope = updates.scope;
+    if (updates.incidentId !== undefined) clean.incidentId = clampString(updates.incidentId, 128);
+    await updateDoc(doc(db, 'tacticalMarkers', id), clean);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteTacticalMarker(id: string): Promise<void> {
+  const path = `tacticalMarkers/${id}`;
+  try {
+    await deleteDoc(doc(db, 'tacticalMarkers', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// =============================================================================
+// Map Drawings (Zeichenstift auf Lagekarte)
+// =============================================================================
+export async function listMapDrawings(
+  profile: UserProfile,
+  workMode: WorkScope,
+  selectedBrigadeId: BrigadeId
+): Promise<MapDrawing[]> {
+  return fetchScopedCollection<MapDrawing>('mapDrawings', profile, workMode, selectedBrigadeId, 120);
+}
+
+export async function createMapDrawing(
+  uid: string,
+  data: Omit<MapDrawing, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
+): Promise<string> {
+  const path = 'mapDrawings';
+  const clampedPoints = data.points.slice(0, 150).map((p) => ({
+    lat: Number(clampCoord(p.lat, 53.0, 55.0, 54.055).toFixed(6)),
+    lng: Number(clampCoord(p.lng, 10.5, 13.5, 12.062).toFixed(6)),
+  }));
+  if (clampedPoints.length < 2) {
+    throw new Error('Zeichnung benötigt mindestens zwei Punkte.');
+  }
+  try {
+    const ref = await addDoc(collection(db, path), {
+      points: clampedPoints,
+      color: data.color,
+      strokeWeight: Math.min(12, Math.max(2, Number(data.strokeWeight) || 4)),
+      label: clampString(data.label, 100),
+      brigadeId: data.brigadeId,
+      scope: data.scope,
+      incidentId: clampString(data.incidentId, 128),
+      createdBy: uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return ref.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteMapDrawing(id: string): Promise<void> {
+  const path = `mapDrawings/${id}`;
+  try {
+    await deleteDoc(doc(db, 'mapDrawings', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// =============================================================================
+// Municipal Contacts (Ansprechpartner)
+// =============================================================================
+export async function listContacts(
+  profile: UserProfile,
+  workMode: WorkScope,
+  selectedBrigadeId: BrigadeId
+): Promise<MunicipalContact[]> {
+  return fetchScopedCollection<MunicipalContact>('contacts', profile, workMode, selectedBrigadeId, 100);
+}
+
+export async function createContact(
+  uid: string,
+  data: Omit<MunicipalContact, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
+): Promise<string> {
+  const path = 'contacts';
+  try {
+    const ref = await addDoc(collection(db, path), {
+      name: clampString(data.name, 100),
+      roleTitle: clampString(data.roleTitle, 100),
+      category: data.category,
+      municipality: clampString(data.municipality, 80),
+      brigadeId: data.brigadeId,
+      scope: data.scope,
+      phone: clampString(data.phone, 50),
+      emergencyPhone: clampString(data.emergencyPhone, 50),
+      email: clampString(data.email, 160),
+      availability: clampString(data.availability, 120),
+      notes: clampString(data.notes, 500),
+      createdBy: uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return ref.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateContact(
+  id: string,
+  updates: Partial<Omit<MunicipalContact, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>>
+): Promise<void> {
+  const path = `contacts/${id}`;
+  try {
+    const clean: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (updates.name !== undefined) clean.name = clampString(updates.name, 100);
+    if (updates.roleTitle !== undefined) clean.roleTitle = clampString(updates.roleTitle, 100);
+    if (updates.category !== undefined) clean.category = updates.category;
+    if (updates.municipality !== undefined) clean.municipality = clampString(updates.municipality, 80);
+    if (updates.brigadeId !== undefined) clean.brigadeId = updates.brigadeId;
+    if (updates.scope !== undefined) clean.scope = updates.scope;
+    if (updates.phone !== undefined) clean.phone = clampString(updates.phone, 50);
+    if (updates.emergencyPhone !== undefined) clean.emergencyPhone = clampString(updates.emergencyPhone, 50);
+    if (updates.email !== undefined) clean.email = clampString(updates.email, 160);
+    if (updates.availability !== undefined) clean.availability = clampString(updates.availability, 120);
+    if (updates.notes !== undefined) clean.notes = clampString(updates.notes, 500);
+    await updateDoc(doc(db, 'contacts', id), clean);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteContact(id: string): Promise<void> {
+  const path = `contacts/${id}`;
+  try {
+    await deleteDoc(doc(db, 'contacts', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// =============================================================================
+// Announcements (Aktuelles)
+// =============================================================================
+export async function listAnnouncements(
+  profile: UserProfile,
+  workMode: WorkScope,
+  selectedBrigadeId: BrigadeId
+): Promise<Announcement[]> {
+  return fetchScopedCollection<Announcement>('announcements', profile, workMode, selectedBrigadeId, 50);
+}
+
+export async function createAnnouncement(
+  uid: string,
+  data: Omit<Announcement, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
+): Promise<string> {
+  const path = 'announcements';
+  try {
+    const ref = await addDoc(collection(db, path), {
+      title: clampString(data.title, 160),
+      body: clampString(data.body, 2000),
+      category: data.category,
+      priority: data.priority,
+      brigadeId: data.brigadeId,
+      scope: data.scope,
+      authorName: clampString(data.authorName, 100),
+      createdBy: uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return ref.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteAnnouncement(id: string): Promise<void> {
+  const path = `announcements/${id}`;
+  try {
+    await deleteDoc(doc(db, 'announcements', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// =============================================================================
+// One-Time Explicit Admin Baseline Seeding (Amt Warnow-West Demo Data)
+// =============================================================================
+export async function isBaselineSeeded(): Promise<boolean> {
+  try {
+    const snap = await getDoc(doc(db, 'system', 'seedStatus'));
+    return snap.exists() && snap.data()?.seeded === true;
+  } catch {
+    return false;
+  }
+}
+
+export async function seedAmtWarnowWestBaseline(uid: string, authorName: string): Promise<void> {
+  const already = await isBaselineSeeded();
+  if (already) return;
+
+  try {
+    const batch = writeBatch(db);
+    const ts = serverTimestamp();
+
+    // 7 Representative Vehicles across Amt Warnow-West brigades
+    const vehiclesData = [
+      {
+        id: 'veh_kritzmow_hlf20',
+        callSign: 'Florian Rostock 11/46-01',
+        vehicleType: 'HLF 20',
+        licensePlate: 'LRO-FW 1146',
+        brigadeId: 'kritzmow',
+        scope: 'amt',
+        fmsStatus: '2',
+        crewSize: '1/8',
+        waterLiters: 2000,
+        foamLiters: 200,
+        equipment: 'Hydr. Rettungssatz (A20/B103), WBK, 4x PA, Verkehrssicherungssatz',
+        notes: 'Erstangriff B103 & A20 AS Rostock-West',
+      },
+      {
+        id: 'veh_kritzmow_elw1',
+        callSign: 'Florian Rostock 11/11-01',
+        vehicleType: 'ELW 1',
+        licensePlate: 'LRO-FW 1111',
+        brigadeId: 'kritzmow',
+        scope: 'amt',
+        fmsStatus: '2',
+        crewSize: '1/3',
+        waterLiters: 0,
+        foamLiters: 0,
+        equipment: 'Digitalfunk-Führungsstelle, Lagekarten-Ausstattung, Amtsführung',
+        notes: 'Führungsfahrzeug für amtsweite Lagen im Amt Warnow-West',
+      },
+      {
+        id: 'veh_elmenhorst_lf20',
+        callSign: 'Florian Rostock 12/44-01',
+        vehicleType: 'LF 20',
+        licensePlate: 'LRO-FW 1244',
+        brigadeId: 'elmenhorst',
+        scope: 'amt',
+        fmsStatus: '2',
+        crewSize: '1/8',
+        waterLiters: 2400,
+        foamLiters: 120,
+        equipment: '4x PA, Kettensägen-Satz Küstenwald, Tauchpumpe, Schnellangriff',
+        notes: 'Schwerpunkt B103 Nord & Küstenbereich Lichtenhagen/Elmenhorst',
+      },
+      {
+        id: 'veh_lambrechtshagen_tlf4000',
+        callSign: 'Florian Rostock 13/24-01',
+        vehicleType: 'TLF 4000',
+        licensePlate: 'LRO-FW 1324',
+        brigadeId: 'lambrechtshagen',
+        scope: 'amt',
+        fmsStatus: '2',
+        crewSize: '1/2',
+        waterLiters: 4500,
+        foamLiters: 500,
+        equipment: 'Dachwerfer, Schaumzumischanlage, Wasserversorgung A20 & Ostsee-Park',
+        notes: 'Wasserreserve für BAB A20 Pendelverkehr und Gewerbegebiet Sievershagen',
+      },
+      {
+        id: 'veh_papendorf_hlf10',
+        callSign: 'Florian Rostock 14/43-01',
+        vehicleType: 'HLF 10',
+        licensePlate: 'LRO-FW 1443',
+        brigadeId: 'papendorf',
+        scope: 'amt',
+        fmsStatus: '3',
+        crewSize: '1/8',
+        waterLiters: 1600,
+        foamLiters: 120,
+        equipment: 'Rettungssatz, Eis-/Wasserrettungsausrüstung Warnow, Lichtmast',
+        notes: 'Schwerpunkt BAB A20 AS Rostock-Süd & Warnow-Abschnitt',
+      },
+      {
+        id: 'veh_poelchow_tsfw',
+        callSign: 'Florian Rostock 15/48-01',
+        vehicleType: 'TSF-W',
+        licensePlate: 'LRO-FW 1548',
+        brigadeId: 'poelchow',
+        scope: 'amt',
+        fmsStatus: '2',
+        crewSize: '1/5',
+        waterLiters: 750,
+        foamLiters: 40,
+        equipment: 'Tragkraftspritze PFPN 10-1000, B-Schlauchmaterial für Warnow-Entnahme',
+        notes: 'Wasserförderung lange Wegstrecke aus Warnow',
+      },
+      {
+        id: 'veh_staebelow_lf10',
+        callSign: 'Florian Rostock 16/42-01',
+        vehicleType: 'LF 10',
+        licensePlate: 'LRO-FW 1642',
+        brigadeId: 'staebelow',
+        scope: 'amt',
+        fmsStatus: '2',
+        crewSize: '1/8',
+        waterLiters: 1200,
+        foamLiters: 60,
+        equipment: 'Waldbrand-Rucksäcke, 4x PA, Stromerzeuger 9 kVA',
+        notes: 'Einsatzbereich L10, Bliesekow & Windparks',
+      },
+      {
+        id: 'veh_ziesendorf_tlf3000',
+        callSign: 'Florian Rostock 17/23-01',
+        vehicleType: 'TLF 3000',
+        licensePlate: 'LRO-FW 1723',
+        brigadeId: 'ziesendorf',
+        scope: 'amt',
+        fmsStatus: '2',
+        crewSize: '1/5',
+        waterLiters: 3000,
+        foamLiters: 200,
+        equipment: 'Allrad-Fahrgestell Vegetationsbrand, Wärmebildkamera, Motorsäge',
+        notes: 'A20 Südwest & Wald-/Flächenbrände Buchholz/Fahrenholz',
+      },
+    ];
+
+    for (const v of vehiclesData) {
+      const { id, ...rest } = v;
+      batch.set(doc(db, 'vehicles', id), {
+        ...rest,
+        createdBy: uid,
+        createdAt: ts,
+        updatedAt: ts,
+      });
+    }
+
+    // 3 Realistic Incidents in Amt Warnow-West
+    const incidentsData = [
+      {
+        id: 'inc_2026_ww_014',
+        incidentNumber: '2026-WW-014',
+        keyword: 'H2 - VU eingeklemmte Person (A20 / B103)',
+        title: 'Verkehrsunfall PKW/Kleintransporter BAB A20 Fahrtrichtung Lübeck',
+        location: 'BAB A20 km 116,4 zwischen AS Rostock-Süd und AS Rostock-West',
+        municipality: 'Papendorf',
+        corridorTag: 'BAB A20',
+        brigadeId: 'papendorf',
+        scope: 'amt',
+        status: 'aktiv',
+        alarmTime: '2026-12-10T14:18',
+        endTime: '',
+        commander: 'OBM M. Schröder (FF Papendorf)',
+        personnelCount: 24,
+        involvedVehicles: [
+          'Florian Rostock 14/43-01',
+          'Florian Rostock 11/46-01',
+          'Florian Rostock 13/24-01',
+        ],
+        involvedBrigades: ['papendorf', 'kritzmow', 'lambrechtshagen'],
+        summary:
+          'Auffahrunfall auf dem rechten Fahrstreifen in Fahrtrichtung Lübeck. Vollsperrung durch Autobahnpolizei eingeleitet, Brandschutz über TLF 4000 sichergestellt, technische Rettung läuft in Abstimmung mit Rettungsdienst Landkreis Rostock.',
+        lat: 54.0412,
+        lng: 12.1045,
+      },
+      {
+        id: 'inc_2026_ww_013',
+        incidentNumber: '2026-WW-013',
+        keyword: 'BMA - Brandmeldeanlage',
+        title: 'Ausgelöste BMA Ostsee-Park Sievershagen (Nordflügel)',
+        location: 'Ostsee-Park-Straße 3, 18069 Lambrechtshagen',
+        municipality: 'Lambrechtshagen',
+        corridorTag: 'Ostsee-Park / Gewerbe',
+        brigadeId: 'lambrechtshagen',
+        scope: 'amt',
+        status: 'abgeschlossen',
+        alarmTime: '2026-12-08T10:42',
+        endTime: '2026-12-08T11:25',
+        commander: 'HLM T. Neumann (FF Lambrechtshagen)',
+        personnelCount: 16,
+        involvedVehicles: ['Florian Rostock 13/24-01', 'Florian Rostock 11/46-01'],
+        involvedBrigades: ['lambrechtshagen', 'kritzmow'],
+        summary:
+          'Meldergruppe 14/03 im Lagerbereich ausgelöst. Erkundung unter PA ergab Wasserdampfaustritt bei Reinigungsarbeiten. Kein Schadensfeuer, Anlage zurückgestellt und an Betreiber übergeben.',
+        lat: 54.0955,
+        lng: 12.0442,
+      },
+      {
+        id: 'inc_2026_ww_012',
+        incidentNumber: '2026-WW-012',
+        keyword: 'H1 - Hilfeleistung Klein / Baum auf Straße',
+        title: 'Umgestürzter Baum blockiert Fahrspur B103 Auffahrt Kritzmow',
+        location: 'B103 Anschlussstelle Kritzmow Richtung Lichtenhagen',
+        municipality: 'Kritzmow',
+        corridorTag: 'B103 Schnellstraße',
+        brigadeId: 'kritzmow',
+        scope: 'brigade',
+        status: 'abgeschlossen',
+        alarmTime: '2026-12-05T19:12',
+        endTime: '2026-12-05T20:05',
+        commander: 'BM K. Albrecht (FF Kritzmow)',
+        personnelCount: 9,
+        involvedVehicles: ['Florian Rostock 11/46-01'],
+        involvedBrigades: ['kritzmow'],
+        summary:
+          'Nach stürmischen Böen blockierte eine umgestürzte Birke die Auffahrt zur B103. Einsatzstelle ausgeleuchtet, Verkehr abgesichert, Baum mittels Motorkettensäge zerlegt und Fahrbahn gereinigt.',
+        lat: 54.0638,
+        lng: 12.0672,
+      },
+    ];
+
+    for (const inc of incidentsData) {
+      const { id, ...rest } = inc;
+      batch.set(doc(db, 'incidents', id), {
+        ...rest,
+        createdBy: uid,
+        createdAt: ts,
+        updatedAt: ts,
+      });
+    }
+
+    // 6 Realistic Tactical Markers for Amt Warnow-West
+    const markersData = [
+      {
+        id: 'tm_a20_thl',
+        symbolType: 'THL',
+        category: 'gefahren',
+        label: 'VU A20 km 116,4',
+        callSign: 'Schadensstelle',
+        notes: 'Rechter Fahrstreifen Richtung Lübeck, 2 Fahrzeuge beteiligt',
+        lat: 54.0412,
+        lng: 12.1045,
+        rotation: 0,
+        brigadeId: 'papendorf',
+        scope: 'amt',
+        incidentId: 'inc_2026_ww_014',
+      },
+      {
+        id: 'tm_a20_el',
+        symbolType: 'EL',
+        category: 'fuehrung',
+        label: 'Einsatzleitung A20',
+        callSign: 'Florian Rostock 11/11-01',
+        notes: 'Führungsstelle am Standstreifen 120m vor Unfallstelle',
+        lat: 54.0398,
+        lng: 12.1095,
+        rotation: 0,
+        brigadeId: 'kritzmow',
+        scope: 'amt',
+        incidentId: 'inc_2026_ww_014',
+      },
+      {
+        id: 'tm_a20_sperrung',
+        symbolType: 'SPERRUNG',
+        category: 'verkehr',
+        label: 'Vollsperrung A20 West',
+        callSign: 'Autobahnpolizei',
+        notes: 'Ableitung Verkehr an AS Rostock-Süd',
+        lat: 54.0315,
+        lng: 12.1312,
+        rotation: 0,
+        brigadeId: 'papendorf',
+        scope: 'amt',
+        incidentId: 'inc_2026_ww_014',
+      },
+      {
+        id: 'tm_a20_tlf',
+        symbolType: 'TLF',
+        category: 'einheiten',
+        label: 'TLF 4000 Brandschutz',
+        callSign: 'Florian Rostock 13/24-01',
+        notes: 'Sicherstellung Löschwasser 4.500 L auf BAB A20',
+        lat: 54.0422,
+        lng: 12.1018,
+        rotation: 0,
+        brigadeId: 'lambrechtshagen',
+        scope: 'amt',
+        incidentId: 'inc_2026_ww_014',
+      },
+      {
+        id: 'tm_warnow_ow',
+        symbolType: 'OW',
+        category: 'wasser',
+        label: 'Entnahmestelle Warnow-Brücke',
+        callSign: 'Saugstelle OW-01',
+        notes: 'Befestigte Zufahrt für LF/TLF, ganzjährig nutzbar',
+        lat: 54.0278,
+        lng: 12.1398,
+        rotation: 0,
+        brigadeId: 'papendorf',
+        scope: 'amt',
+        incidentId: '',
+      },
+      {
+        id: 'tm_b103_br',
+        symbolType: 'BR',
+        category: 'fuehrung',
+        label: 'Bereitstellungsraum B103/Ostsee-Park',
+        callSign: 'BR Nord-West',
+        notes: 'Großparkplatz Ostsee-Park Nord für überörtliche Kräfte',
+        lat: 54.0972,
+        lng: 12.0435,
+        rotation: 0,
+        brigadeId: 'lambrechtshagen',
+        scope: 'amt',
+        incidentId: '',
+      },
+    ];
+
+    for (const m of markersData) {
+      const { id, ...rest } = m;
+      batch.set(doc(db, 'tacticalMarkers', id), {
+        ...rest,
+        createdBy: uid,
+        createdAt: ts,
+        updatedAt: ts,
+      });
+    }
+
+    // 6 Realistic Municipal Contacts
+    const contactsData = [
+      {
+        id: 'cnt_amt_ordnungsamt',
+        name: 'Fachbereich Ordnung & Brandschutz',
+        roleTitle: 'Ordnungsamt / Amtsverwaltung Warnow-West',
+        category: 'ordnungsamt',
+        municipality: 'Amt Warnow-West (Kritzmow)',
+        brigadeId: 'amt',
+        scope: 'amt',
+        phone: '038207 633-0',
+        emergencyPhone: '0171 5550112',
+        email: 'ordnungsamt@amt-warnow-west.example.de',
+        availability: 'Mo–Fr 08:00–16:00 · Rufbereitschaft 24/7',
+        notes: 'Schulweg 1a, Kritzmow — Zuständig für Gefahrenabwehr, Evakuierung und Unterbringung.',
+      },
+      {
+        id: 'cnt_kritzmow_bg',
+        name: 'Gemeindevertretung Kritzmow',
+        roleTitle: 'Bürgermeister / Bauhof-Bereitschaft',
+        category: 'gemeinde',
+        municipality: 'Kritzmow',
+        brigadeId: 'kritzmow',
+        scope: 'amt',
+        phone: '038207 633-21',
+        emergencyPhone: '0172 5550201',
+        email: 'buergermeister@kritzmow.example.de',
+        availability: '24/7 bei Schadenslagen in Kritzmow',
+        notes: 'Schlüsselgewalt Gemeindehäuser & Turnhalle als Notunterkunft.',
+      },
+      {
+        id: 'cnt_papendorf_bg',
+        name: 'Gemeinde Papendorf',
+        roleTitle: 'Bürgermeister / Hochwasserschutz Warnow',
+        category: 'gemeinde',
+        municipality: 'Papendorf',
+        brigadeId: 'papendorf',
+        scope: 'amt',
+        phone: '0381 4401-10',
+        emergencyPhone: '0173 5550304',
+        email: 'gemeinde@papendorf.example.de',
+        availability: 'Täglich erreichbar bei Warnow-Hochwasser & A20-Lagen',
+        notes: 'Koordination Sandsacklager und kommunale Zufahrten zur Warnow.',
+      },
+      {
+        id: 'cnt_elmenhorst_bg',
+        name: 'Gemeinde Elmenhorst/Lichtenhagen',
+        roleTitle: 'Bürgermeister / Bauhof Küstenraum',
+        category: 'gemeinde',
+        municipality: 'Elmenhorst/Lichtenhagen',
+        brigadeId: 'elmenhorst',
+        scope: 'amt',
+        phone: '0381 7690-15',
+        emergencyPhone: '0174 5550408',
+        email: 'buergermeister@elmenhorst-lichtenhagen.example.de',
+        availability: 'Bereitschaft bei Sturm- und Küstenlagen',
+        notes: 'Abstimmung Sperrungen L12 und Zugänge Küstenwald Stoltera.',
+      },
+      {
+        id: 'cnt_a20_meisterei',
+        name: 'Autobahnmeisterei Dummerstorf / Kavelstorf',
+        roleTitle: 'Betriebsdienst BAB A20 & B103',
+        category: 'infrastruktur',
+        municipality: 'Landkreis Rostock (BAB A20 / B103)',
+        brigadeId: 'amt',
+        scope: 'amt',
+        phone: '038208 609-0',
+        emergencyPhone: '038208 609-99',
+        email: 'am-a20@autobahn-nord.example.de',
+        availability: '24/7 Leitstelle & Absicherungsfahrzeuge (VSA)',
+        notes: 'Anforderung Vorwarnanhänger, Ölspurbeseitigung und Vollsperrungen BAB A20.',
+      },
+      {
+        id: 'cnt_leitstelle_lro',
+        name: 'Integrierte Leitstelle Landkreis Rostock',
+        roleTitle: 'Rettungs- & Feuerwehrleitstelle (Bad Doberan)',
+        category: 'leitstelle',
+        municipality: 'Landkreis Rostock',
+        brigadeId: 'amt',
+        scope: 'amt',
+        phone: '038203 19222',
+        emergencyPhone: '112',
+        email: 'leitstelle@lkros.example.de',
+        availability: '24/7 dauerbesetzt',
+        notes: 'Nachalarmierung überörtliche Kräfte, Drehleitern, GW-Gefahrgut und Rettungshubschrauber.',
+      },
+    ];
+
+    for (const c of contactsData) {
+      const { id, ...rest } = c;
+      batch.set(doc(db, 'contacts', id), {
+        ...rest,
+        createdBy: uid,
+        createdAt: ts,
+        updatedAt: ts,
+      });
+    }
+
+    // 3 Realistic Announcements
+    const announcementsData = [
+      {
+        id: 'ann_b103_baustelle',
+        title: 'Verkehrshinweis B103: Einspurige Verkehrsführung Höhe Kritzmow / Schwaß',
+        body: 'Aufgrund von Fahrbahnmarkierungs- und Entwässerungsarbeiten ist die B103 zwischen Anschluss Kritzmow und Abzweig Lambrechtshagen tagsüber einspurig verengt. Bei Anfahrten im Berufsverkehr bitte Rettungsgasse frühzeitig beachten und ggf. Ausweichroute über L10 prüfen.',
+        category: 'verkehr',
+        priority: 'wichtig',
+        brigadeId: 'amt',
+        scope: 'amt',
+        authorName,
+      },
+      {
+        id: 'ann_a20_uebung',
+        title: 'Amtsausbildung Technische Hilfeleistung BAB A20 — Gemeinsame Übung',
+        body: 'Nächster gemeinsamer Ausbildungsdienst der Wehren Kritzmow, Papendorf, Lambrechtshagen und Ziesendorf am Samstag um 09:00 Uhr am Gerätehaus Kritzmow. Schwerpunkte: Absicherung Schnellstraße/Autobahn, Wasserversorgung im Pendelverkehr (TLF 4000/3000) und digitale Lagekarte.',
+        category: 'ausbildung',
+        priority: 'normal',
+        brigadeId: 'amt',
+        scope: 'amt',
+        authorName,
+      },
+      {
+        id: 'ann_hydranten_winter',
+        title: 'Hydrantenkontrolle vor Frostperiode in allen 7 Gemeinden',
+        body: 'Bitte alle Unterflurhydranten in den Ortsteilen auf Freigängigkeit und Frostsicherheit prüfen und eventuelle Mängel direkt über die Lagekarte (Taktisches Zeichen UH + Notiz) sowie dem zuständigen Gemeinde-Ansprechpartner melden.',
+        category: 'amt',
+        priority: 'normal',
+        brigadeId: 'amt',
+        scope: 'amt',
+        authorName,
+      },
+    ];
+
+    for (const a of announcementsData) {
+      const { id, ...rest } = a;
+      batch.set(doc(db, 'announcements', id), {
+        ...rest,
+        createdBy: uid,
+        createdAt: ts,
+        updatedAt: ts,
+      });
+    }
+
+    batch.set(doc(db, 'system', 'seedStatus'), {
+      seeded: true,
+      seededBy: uid,
+      seededAt: ts,
+    });
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'baseline_seed');
+  }
+}
