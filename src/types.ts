@@ -44,7 +44,14 @@ export type AnnouncementCategory = 'einsatzinfo' | 'verkehr' | 'ausbildung' | 'a
 
 export type AnnouncementPriority = 'normal' | 'wichtig' | 'eilmeldung';
 
-export type AppSection = 'dashboard' | 'incidents' | 'map' | 'vehicles' | 'contacts' | 'users';
+export type AppSection =
+  | 'dashboard'
+  | 'incidents'
+  | 'map'
+  | 'vehicles'
+  | 'hazmat'
+  | 'contacts'
+  | 'users';
 
 export interface UserProfile {
   uid: string;
@@ -222,4 +229,30 @@ export interface SurroundingStation {
 export interface VehicleTypeGroup {
   group: string;
   types: string[];
+}
+
+export interface HazmatEntry {
+  unNumber: string;
+  adrCode: string;
+  adrClass: string;
+  classificationCode: string;
+  packingGroup: string;
+  name: string;
+  aliases: string[];
+  dangerLabels: string[];
+  state: 'Gas' | 'Flüssig' | 'Fest' | 'Verflüssigtes Gas' | 'Batterie / Artikel';
+  waterReaction:
+    | 'Keine gefährliche Reaktion'
+    | 'Wasserlöslich'
+    | 'Schwimmt auf Wasser'
+    | 'Vorsicht mit Wasser / Schaum bevorzugen'
+    | 'Reagiert gefährlich mit Wasser (X)';
+  isolationRadiusM: string;
+  ppe: string;
+  hazards: string[];
+  firefightingMeasures: string[];
+  spillMeasures: string[];
+  firstAid: string[];
+  decontamination: string;
+  eriReference: string;
 }

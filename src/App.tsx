@@ -7,6 +7,7 @@ import {
 import {
   BookUser,
   FileText,
+  Flame,
   Home,
   LogOut,
   Map as MapIcon,
@@ -56,6 +57,7 @@ import { DashboardView } from './components/DashboardView';
 import { IncidentsView } from './components/IncidentsView';
 import { TacticalMapView } from './components/TacticalMapView';
 import { VehiclesView } from './components/VehiclesView';
+import { HazmatDatabaseView } from './components/HazmatDatabaseView';
 import { ContactsView } from './components/ContactsView';
 import { UsersView } from './components/UsersView';
 
@@ -64,6 +66,7 @@ const NAV_ITEMS: { id: AppSection; label: string; icon: React.ComponentType<{ cl
   { id: 'map', label: 'Lagekarte', icon: MapIcon },
   { id: 'incidents', label: 'Einsatzberichte-Notizen', icon: FileText },
   { id: 'vehicles', label: 'Fahrzeuge', icon: Truck },
+  { id: 'hazmat', label: 'Gefahrgutdatenbank', icon: Flame },
   { id: 'contacts', label: 'Ansprechpartner', icon: BookUser },
   { id: 'users', label: 'Benutzer', icon: Users },
 ];
@@ -73,6 +76,7 @@ const SECTION_BREADCRUMBS: Record<AppSection, string> = {
   map: 'Lagekarte (DV 102)',
   incidents: 'Einsatzberichte-Notizen',
   vehicles: 'Fahrzeugverwaltung & FMS',
+  hazmat: 'Gefahrgutdatenbank (ADR / UN)',
   contacts: 'Gemeinde-Ansprechpartner',
   users: 'Benutzerverwaltung',
 };
@@ -597,6 +601,8 @@ function AppContent() {
                 onRefresh={refreshOperationalData}
               />
             )}
+
+            {activeSection === 'hazmat' && <HazmatDatabaseView />}
 
             {activeSection === 'contacts' && (
               <ContactsView
