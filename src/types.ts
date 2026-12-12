@@ -50,6 +50,7 @@ export type AppSection =
   | 'map'
   | 'vehicles'
   | 'hazmat'
+  | 'hydrants'
   | 'contacts'
   | 'users';
 
@@ -256,3 +257,58 @@ export interface HazmatEntry {
   decontamination: string;
   eriReference: string;
 }
+
+export type HydrantCategory =
+  | 'underground'
+  | 'pillar'
+  | 'wall'
+  | 'dry'
+  | 'hydrant_other'
+  | 'water_tank'
+  | 'suction_pond'
+  | 'defibrillator';
+
+export interface HydrantFeature {
+  id: string;
+  osmType: 'node' | 'way' | 'relation';
+  osmId: number;
+  lat: number;
+  lng: number;
+  category: HydrantCategory;
+  municipalityId: LocalBrigadeId;
+  symbolCode: string;
+  title: string;
+  diameter?: string;
+  flowRate?: string;
+  pressure?: string;
+  volume?: string;
+  position?: string;
+  ref?: string;
+  description?: string;
+  operator?: string;
+  rawTags: Record<string, string>;
+}
+
+export interface MunicipalityDistrictPoint {
+  name: string;
+  lat: number;
+  lng: number;
+  zoom: number;
+}
+
+export interface MunicipalityMapConfig {
+  id: LocalBrigadeId;
+  name: string;
+  brigadeName: string;
+  stationAddress: string;
+  stationLat: number;
+  stationLng: number;
+  centerLat: number;
+  centerLng: number;
+  previewZoom: number;
+  detailZoom: number;
+  bounds: [[number, number], [number, number]]; // [[south, west], [north, east]]
+  districts: MunicipalityDistrictPoint[];
+  waterNotes: string;
+}
+

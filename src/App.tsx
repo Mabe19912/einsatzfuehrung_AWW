@@ -6,6 +6,7 @@ import {
 } from 'firebase/auth';
 import {
   BookUser,
+  Droplets,
   FileText,
   Flame,
   Home,
@@ -58,6 +59,7 @@ import { IncidentsView } from './components/IncidentsView';
 import { TacticalMapView } from './components/TacticalMapView';
 import { VehiclesView } from './components/VehiclesView';
 import { HazmatDatabaseView } from './components/HazmatDatabaseView';
+import { HydrantMapView } from './components/HydrantMapView';
 import { ContactsView } from './components/ContactsView';
 import { UsersView } from './components/UsersView';
 
@@ -67,6 +69,7 @@ const NAV_ITEMS: { id: AppSection; label: string; icon: React.ComponentType<{ cl
   { id: 'incidents', label: 'Einsatzberichte-Notizen', icon: FileText },
   { id: 'vehicles', label: 'Fahrzeuge', icon: Truck },
   { id: 'hazmat', label: 'Gefahrgutdatenbank', icon: Flame },
+  { id: 'hydrants', label: 'Hydranten Karte', icon: Droplets },
   { id: 'contacts', label: 'Ansprechpartner', icon: BookUser },
   { id: 'users', label: 'Benutzer', icon: Users },
 ];
@@ -77,6 +80,7 @@ const SECTION_BREADCRUMBS: Record<AppSection, string> = {
   incidents: 'Einsatzberichte-Notizen',
   vehicles: 'Fahrzeugverwaltung & FMS',
   hazmat: 'Gefahrgutdatenbank (ADR / UN)',
+  hydrants: 'Hydranten Karte (OpenFireMap)',
   contacts: 'Gemeinde-Ansprechpartner',
   users: 'Benutzerverwaltung',
 };
@@ -603,6 +607,8 @@ function AppContent() {
             )}
 
             {activeSection === 'hazmat' && <HazmatDatabaseView />}
+
+            {activeSection === 'hydrants' && <HydrantMapView />}
 
             {activeSection === 'contacts' && (
               <ContactsView
