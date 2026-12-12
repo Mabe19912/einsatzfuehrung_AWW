@@ -312,3 +312,55 @@ export interface MunicipalityMapConfig {
   waterNotes: string;
 }
 
+export interface BamSearchItem {
+  dggId: string;
+  name: string;
+  unNumber: string;
+  adrClass: string;
+  packingGroup: string;
+  casNumber: string;
+  bamNumber: string;
+}
+
+export interface BamSearchResponse {
+  query: string;
+  mode: 'all' | 'dglist';
+  allCount: number;
+  dglistCount: number;
+  results: BamSearchItem[];
+  sourceUrl: string;
+  fromCache?: boolean;
+}
+
+export interface BamDangerLabelImage {
+  url: string;
+  caption: string;
+}
+
+export interface BamSubstanceDetail {
+  dggId: string;
+  name: string;
+  unNumber: string;
+  adrCode: string;
+  adrClass: string;
+  adrClassDescription: string;
+  classificationCode: string;
+  classificationDescription: string;
+  packingGroup: string;
+  packingGroupDescription: string;
+  casNumber: string;
+  bamNumber: string;
+  regulation: string;
+  environmentallyHazardous: 'ja' | 'nein' | 'unbekannt';
+  environmentallyHazardousText: string;
+  tunnelRestrictionCode: string;
+  tunnelRestrictionDescription: string;
+  dangerLabels: string[];
+  dangerLabelImages: BamDangerLabelImage[];
+  specialProvisions: string[];
+  sourceUrl: string;
+  detailUrl: string;
+  fromCache?: boolean;
+}
+
+
