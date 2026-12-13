@@ -1,3 +1,5 @@
+import { DEFAULT_TENANT_ID } from '../data/tenants';
+import { isPlatformOwner } from './operatorIdentity';
 import { BrigadeId, UserPresence, UserProfile, UserRole } from '../types';
 
 /**
@@ -59,19 +61,22 @@ export function mergePresenceWithUsers(
   presenceList: UserPresence[],
   users: UserProfile[],
   currentUser: UserProfile | null,
-  nowMs: number
+  nowMs: number,
+  activeTenantId: string = DEFAULT_TENANT_ID
 ): MergedMemberPresence[] {
   const byUid = new Map<string, MergedMemberPresence>();
+  const maskOwners = activeTenantId !== DEFAULT_TENANT_ID;
 
   // 1. Seed from user profiles (includes registered members who have never opened a session yet)
   for (const user of users) {
+    const masked = maskOwners && isPlatformOwner(user);
     byUid.set(user.uid, {
       uid: user.uid,
-      displayName: user.displayName,
-      username: user.username,
-      rank: user.rank,
-      brigadeId: user.brigadeId,
-      departmentName: user.departmentName,
+      displayName: masked ? 'Administrator' : user.displayName,
+      username: masked ? undefined : user.username,
+      rank: masked ? 'Administrator' : user.rank,
+      brigadeId: masked ? 'amt' : user.brigadeId,
+      departmentName: masked ? 'Administrator' : user.departmentName,
       role: user.role,
       isOnline: false,
       activeSection: '',
@@ -86,14 +91,21 @@ export function mergePresenceWithUsers(
     const existing = byUid.get(entry.uid);
     const lastSeenMs = toTimestampMillis(entry.lastSeenAt);
     const online = isPresenceEntryOnline(entry, nowMs);
+    const masked =
+      maskOwners &&
+      isPlatformOwner({
+        role: existing?.role || entry.role,
+        displayName: existing?.displayName || entry.displayName,
+        username: existing?.username,
+      });
 
     byUid.set(entry.uid, {
       uid: entry.uid,
-      displayName: existing?.displayName || entry.displayName,
-      username: existing?.username,
-      rank: existing?.rank || entry.rank,
-      brigadeId: existing?.brigadeId || entry.brigadeId,
-      departmentName: existing?.departmentName,
+      displayName: masked ? 'Administrator' : existing?.displayName || entry.displayName,
+      username: masked ? undefined : existing?.username,
+      rank: masked ? 'Administrator' : existing?.rank || entry.rank,
+      brigadeId: masked ? 'amt' : existing?.brigadeId || entry.brigadeId,
+      departmentName: masked ? 'Administrator' : existing?.departmentName,
       role: existing?.role || entry.role,
       isOnline: online,
       activeSection: online ? entry.activeSection || '' : '',
@@ -106,13 +118,16 @@ export function mergePresenceWithUsers(
   // 3. Ensure current signed-in user always appears immediately as online
   if (currentUser && currentUser.status === 'active') {
     const existing = byUid.get(currentUser.uid);
+    const masked = maskOwners && isPlatformOwner(currentUser);
     byUid.set(currentUser.uid, {
       uid: currentUser.uid,
-      displayName: currentUser.displayName,
-      username: currentUser.username,
-      rank: currentUser.rank,
-      brigadeId: currentUser.brigadeId,
-      departmentName: currentUser.departmentName || existing?.departmentName,
+      displayName: masked ? 'Administrator' : currentUser.displayName,
+      username: masked ? undefined : currentUser.username,
+      rank: masked ? 'Administrator' : currentUser.rank,
+      brigadeId: masked ? 'amt' : currentUser.brigadeId,
+      departmentName: masked
+        ? 'Administrator'
+        : currentUser.departmentName || existing?.departmentName,
       role: currentUser.role,
       isOnline: true,
       activeSection: existing?.activeSection || '',

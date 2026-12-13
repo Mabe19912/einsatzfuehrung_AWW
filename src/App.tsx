@@ -53,6 +53,7 @@ import {
   upsertUserPresence,
 } from './lib/firestoreService';
 import { mergePresenceWithUsers } from './lib/presenceUtils';
+import { getScopedOperatorIdentity } from './lib/operatorIdentity';
 import {
   TacticalFallbackExportPayload,
   exportTacticalFallbackPdf,
@@ -62,7 +63,6 @@ import { ROSTOCK_VEHICLES_CATALOG } from './data/rostockVehiclesCatalog';
 import {
   APP_BRAND_NAME,
   LOCAL_BRIGADES,
-  ROLE_LABELS,
   getBrigadeById,
 } from './data/warnowWest';
 import { DEFAULT_TENANT_ID, PREPARED_TENANTS, TENANT_STATUS_META, getDefaultTenant } from './data/tenants';
@@ -133,7 +133,7 @@ const SECTION_BREADCRUMBS: Record<AppSection, string> = {
   rescueSheets: 'Rettungskarten (VU / ISO 17840)',
   contacts: 'Gemeinde-Ansprechpartner',
   users: 'Benutzerverwaltung',
-  tenants: 'Ämter & Freigaben (Admin)',
+  tenants: 'Ämter & Freigaben (Inhaber)',
 };
 
 function AppContent() {
@@ -428,8 +428,15 @@ function AppContent() {
   }, [authReady, profile, effectiveTenantId, activeSection]);
 
   const mergedPresence = useMemo(
-    () => mergePresenceWithUsers(presenceEntries, usersList, profile, presenceNowMs),
-    [presenceEntries, usersList, profile, presenceNowMs]
+    () =>
+      mergePresenceWithUsers(
+        presenceEntries,
+        usersList,
+        profile,
+        presenceNowMs,
+        effectiveTenantId
+      ),
+    [presenceEntries, usersList, profile, presenceNowMs, effectiveTenantId]
   );
 
   const onlineMembersCount = useMemo(
@@ -621,8 +628,8 @@ function AppContent() {
           <div className="max-w-md w-full bg-[#0b1224] border border-slate-800 rounded-xl p-8 space-y-4">
             <h1 className="text-lg font-bold text-white">Zugang derzeit gesperrt</h1>
             <p className="text-sm text-slate-400 leading-relaxed">
-              Ihr Konto wurde durch die Wehrführung oder Amtswehrführung deaktiviert. Bitte wenden
-              Sie sich an Ihre zuständige Führungskraft bzw. Amtswehrführung.
+              Ihr Konto wurde durch die Wehrführung oder Administration deaktiviert. Bitte wenden
+              Sie sich an Ihre zuständige Führungskraft bzw. den Inhaber der Plattform.
             </p>
             <button
               type="button"
@@ -643,6 +650,7 @@ function AppContent() {
     allTenants.find((t) => t.id === effectiveTenantId) ||
     PREPARED_TENANTS.find((t) => t.id === effectiveTenantId) ||
     getDefaultTenant();
+  const scopedProfileIdentity = getScopedOperatorIdentity(profile, activeTenant);
   const visibleNavItems = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
   const isPrivateAdminPreview = isAdmin && activeTenant.status !== 'active';
 
@@ -675,7 +683,7 @@ function AppContent() {
       {isAdmin && (
         <div className="px-4 py-3 border-b border-slate-800/90 bg-[#081024] space-y-1.5">
           <div className="flex items-center justify-between text-[11px]">
-            <span className="font-semibold text-slate-400">Admin-Ansicht (Amt)</span>
+            <span className="font-semibold text-slate-400">Inhaber-Ansicht (Amt)</span>
             <span className={`font-medium ${TENANT_STATUS_META[activeTenant.status].textClass}`}>
               {TENANT_STATUS_META[activeTenant.status].shortLabel}
             </span>
@@ -818,16 +826,21 @@ function AppContent() {
       {/* Account Footer */}
       <div className="p-4 border-t border-slate-800/90 space-y-3 bg-[#060b18]">
         <div className="min-w-0">
-          <div className="text-xs font-bold text-white truncate">{profile.displayName}</div>
-          <div className="text-[11px] text-slate-400 truncate">
-            {profile.username ? `@${profile.username} · ` : ''}
-            {profile.departmentName ||
-              (activeTenant.id === DEFAULT_TENANT_ID
-                ? getBrigadeById(profile.brigadeId).name
-                : activeTenant.shortName)}
+          <div className="text-xs font-bold text-white truncate">
+            {scopedProfileIdentity.displayName}
           </div>
+          {!scopedProfileIdentity.isMaskedForTenant ? (
+            <div className="text-[11px] text-slate-400 truncate">
+              {scopedProfileIdentity.username ? `@${scopedProfileIdentity.username} · ` : ''}
+              {scopedProfileIdentity.unitLabel}
+            </div>
+          ) : (
+            <div className="text-[11px] text-slate-400 truncate">
+              Ansicht in {activeTenant.shortName}
+            </div>
+          )}
           <div className="text-[11px] text-sky-400 font-medium truncate">
-            {ROLE_LABELS[profile.role]}
+            {scopedProfileIdentity.isOwner ? 'Inhaber' : scopedProfileIdentity.roleLabel}
           </div>
         </div>
         <button
@@ -1023,7 +1036,7 @@ function AppContent() {
               <div className="flex items-center gap-2 text-sky-200">
                 <Eye className="w-4 h-4 text-sky-400 shrink-0" />
                 <span>
-                  <strong className="text-white">Admin-Vorschau:</strong> Sie betrachten{' '}
+                  <strong className="text-white">Inhaber-Vorschau:</strong> Sie betrachten{' '}
                   <strong className="text-white">{activeTenant.name}</strong> ({TENANT_STATUS_META[activeTenant.status].label}). Dieser Bereich ist für Dritte noch nicht sichtbar.
                 </span>
               </div>

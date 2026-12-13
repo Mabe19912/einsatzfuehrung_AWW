@@ -2418,18 +2418,28 @@ export async function upsertUserPresence(
 ): Promise<void> {
   const path = `userPresence/${profile.uid}`;
   try {
-    const cleanName = clampString(profile.displayName, 100);
-    const cleanRank = clampString(profile.rank, 60) || 'Feuerwehrmann';
     const cleanTenant =
       profile.role === 'amtswehrfuehrer'
         ? normalizeTenantId(tenantId)
         : normalizeTenantId(profile.tenantId);
+    const isOwnerOutsideHome =
+      (profile.role === 'amtswehrfuehrer' ||
+        isDesignatedMartinBehrens(profile.displayName, profile.username)) &&
+      cleanTenant !== DEFAULT_TENANT_ID;
+
+    const cleanName = isOwnerOutsideHome
+      ? 'Administrator'
+      : clampString(profile.displayName, 100);
+    const cleanRank = isOwnerOutsideHome
+      ? 'Administrator'
+      : clampString(profile.rank, 60) || 'Feuerwehrmann';
+    const cleanBrigadeId: BrigadeId = isOwnerOutsideHome ? 'amt' : profile.brigadeId;
     const cleanSection = clampString(activeSection, 60);
     await setDoc(doc(db, 'userPresence', profile.uid), {
       uid: profile.uid,
       displayName: cleanName.length >= 2 ? cleanName : 'Einsatzkraft',
       rank: cleanRank,
-      brigadeId: profile.brigadeId,
+      brigadeId: cleanBrigadeId,
       role: profile.role,
       tenantId: cleanTenant,
       isOnline: Boolean(isOnline),

@@ -59,6 +59,7 @@ import {
   updateIncident,
   updateTacticalMarker,
 } from '../lib/firestoreService';
+import { getScopedOperatorIdentity } from '../lib/operatorIdentity';
 import {
   buildBoundMarkersMap,
   buildMarkerVehicleMap,
@@ -550,10 +551,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         : activeTenant.municipalities[0] || activeTenant.seat;
       const title = `Lagekarte ${muniName} – ${triggerLabel}`.slice(0, 155);
       const locationStr = `${muniName} (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
-      const commanderSuffix = isWarnowWest
-        ? getBrigadeById(currentUser.brigadeId).shortName
-        : currentUser.departmentName || activeTenant.shortName;
-      const commander = `${currentUser.displayName} (${commanderSuffix})`;
+      const commander = getScopedOperatorIdentity(currentUser, activeTenant).commanderLine;
 
       const payload: Omit<IncidentReport, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'> = {
         incidentNumber: nextNum,
@@ -592,14 +590,8 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
     },
     [
       activeBrigadeId,
-      activeTenant.id,
-      activeTenant.municipalities,
-      activeTenant.seat,
-      activeTenant.shortName,
-      currentUser.brigadeId,
-      currentUser.departmentName,
-      currentUser.displayName,
-      currentUser.uid,
+      activeTenant,
+      currentUser,
       flashNotice,
       isAdmin,
       isWarnowWest,
@@ -671,9 +663,6 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
       const cleanTitle =
         newMapTitle.trim() || `Lagekarte ${defaultMuni} (${formatClockNow()} Uhr)`;
       const cleanLoc = newMapLocation.trim() || `${defaultMuni} (${activeTenant.name})`;
-      const commanderSuffix = isWarnowWest
-        ? getBrigadeById(currentUser.brigadeId).shortName
-        : currentUser.departmentName || activeTenant.shortName;
 
       const payload: Omit<IncidentReport, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'> = {
         incidentNumber: nextNum,
@@ -687,7 +676,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         status: 'aktiv',
         alarmTime: nowLocalInputValue(),
         endTime: '',
-        commander: `${currentUser.displayName} (${commanderSuffix})`,
+        commander: getScopedOperatorIdentity(currentUser, activeTenant).commanderLine,
         personnelCount: 0,
         involvedVehicles: [],
         involvedBrigades: [isWarnowWest ? defaultBrigade : defaultMuni],
@@ -2316,7 +2305,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                     }`}
                   >
                     <Grid3X3 className="w-3.5 h-3.5" />
-                    {showWhiteboardGrid ? 'Karo-Raster: An' : 'Reinweiß'}
+                    {showWhiteboardGrid ? 'Punkte-Muster: An' : 'Reinweiß'}
                   </button>
                 )}
               </div>

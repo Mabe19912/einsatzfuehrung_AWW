@@ -69,18 +69,23 @@
   border-top-color: rgba(239, 68, 68, 0.85);
 }
 
+.tactical-whiteboard-plain,
 .leaflet-container.tactical-whiteboard-plain {
-  background-color: #ffffff;
+  background-color: #ffffff !important;
+  background-image: none !important;
 }
 
-.leaflet-container.tactical-whiteboard-grid {
-  background-color: #ffffff;
-  background-image:
-    linear-gradient(to right, rgba(148, 163, 184, 0.28) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(148, 163, 184, 0.28) 1px, transparent 1px),
-    linear-gradient(to right, rgba(100, 116, 139, 0.22) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(100, 116, 139, 0.22) 1px, transparent 1px);
-  background-size: 24px 24px, 24px 24px, 120px 120px, 120px 120px;
+.tactical-whiteboard-dots,
+.leaflet-container.tactical-whiteboard-dots {
+  background-color: #ffffff !important;
+  background-image: radial-gradient(circle, rgba(15, 23, 42, 0.16) 1.15px, transparent 1.15px) !important;
+  background-size: 22px 22px !important;
+}
+
+.tactical-map-dark,
+.leaflet-container.tactical-map-dark {
+  background-color: #080e1d !important;
+  background-image: none !important;
 }
 
 @media print {

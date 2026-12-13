@@ -36,6 +36,7 @@ import {
   updateCommandStructure,
   updateIncident,
 } from '../lib/firestoreService';
+import { getScopedOperatorIdentity, maskOwnerNameForTenant } from '../lib/operatorIdentity';
 import { buildBoundMarkersMap, getVehiclePrimaryTitle } from '../lib/vehicleBinding';
 import {
   BrigadeId,
@@ -262,7 +263,9 @@ export const Fwdv100View: React.FC<Fwdv100ViewProps> = ({
   // Plan form state
   const [planTitle, setPlanTitle] = useState('Führungsvorgang FwDV 100');
   const [fuehrungsstufe, setFuehrungsstufe] = useState<Fuehrungsstufe>('B');
-  const [einsatzleiter, setEinsatzleiter] = useState(currentUser.displayName);
+  const [einsatzleiter, setEinsatzleiter] = useState(
+    () => getScopedOperatorIdentity(currentUser, activeTenant).commanderLine
+  );
   const [fuehrungsassistent, setFuehrungsassistent] = useState('');
   const [s1Personal, setS1Personal] = useState('');
   const [s2Lage, setS2Lage] = useState('');
@@ -311,13 +314,9 @@ export const Fwdv100View: React.FC<Fwdv100ViewProps> = ({
       );
       setFuehrungsstufe('B');
       setEinsatzleiter(
-        activeIncident?.commander ||
-          `${currentUser.displayName} (${
-            currentUser.departmentName ||
-            (activeTenant.id === DEFAULT_TENANT_ID
-              ? getBrigadeById(currentUser.brigadeId).shortName
-              : activeTenant.shortName)
-          })`
+        activeIncident?.commander
+          ? maskOwnerNameForTenant(activeIncident.commander, activeTenant.id)
+          : getScopedOperatorIdentity(currentUser, activeTenant).commanderLine
       );
       setFuehrungsassistent('');
       setS1Personal('');
@@ -339,11 +338,8 @@ export const Fwdv100View: React.FC<Fwdv100ViewProps> = ({
   }, [
     existingPlan,
     activeIncident,
-    activeTenant.id,
-    activeTenant.shortName,
-    currentUser.brigadeId,
-    currentUser.departmentName,
-    currentUser.displayName,
+    activeTenant,
+    currentUser,
   ]);
 
   const currentDocTenantId = activeTenant.id;
@@ -716,7 +712,9 @@ export const Fwdv100View: React.FC<Fwdv100ViewProps> = ({
         status: 'erteilt',
         feedback: '',
         issuedAt: `${new Date().toISOString().slice(0, 10)} ${formatClockNow()}`,
-        issuedBy: einsatzleiter.trim() || currentUser.displayName,
+        issuedBy:
+          einsatzleiter.trim() ||
+          getScopedOperatorIdentity(currentUser, activeTenant).displayName,
         brigadeId: defaultBrigadeId,
         scope: workMode,
         tenantId: currentDocTenantId,

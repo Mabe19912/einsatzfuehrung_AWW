@@ -809,7 +809,7 @@ export function isBrigadeLeaderRole(role: UserRole): boolean {
 }
 
 export const ROLE_LABELS: Record<UserRole, string> = {
-  amtswehrfuehrer: 'Administrator (Amtswehrführung)',
+  amtswehrfuehrer: 'Inhaber',
   gemeindewehrfuehrer: 'Gemeindewehrführer',
   stv_gemeindewehrfuehrer: 'Stv. Gemeindewehrführer',
   ortswehrfuehrer: 'Ortswehrführer',

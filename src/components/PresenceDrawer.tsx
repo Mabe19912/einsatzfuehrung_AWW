@@ -7,7 +7,8 @@ import {
   X,
 } from 'lucide-react';
 import { DEFAULT_TENANT_ID } from '../data/tenants';
-import { ROLE_LABELS, getBrigadeById } from '../data/warnowWest';
+import { getBrigadeById } from '../data/warnowWest';
+import { getScopedOperatorIdentity } from '../lib/operatorIdentity';
 import { MergedMemberPresence, formatLastSeen } from '../lib/presenceUtils';
 import { TenantConfig, UserProfile } from '../types';
 
@@ -89,14 +90,15 @@ export const PresenceDrawer: React.FC<PresenceDrawerProps> = ({
       if (statusFilter === 'online' && !m.isOnline) return false;
       if (statusFilter === 'offline' && m.isOnline) return false;
       if (!q) return true;
+      const id = getScopedOperatorIdentity(m, activeTenant);
       return (
-        m.displayName.toLowerCase().includes(q) ||
-        m.rank.toLowerCase().includes(q) ||
-        getMemberUnitLabel(m).toLowerCase().includes(q) ||
-        (ROLE_LABELS[m.role] || '').toLowerCase().includes(q)
+        id.displayName.toLowerCase().includes(q) ||
+        id.rank.toLowerCase().includes(q) ||
+        id.unitLabel.toLowerCase().includes(q) ||
+        id.roleLabel.toLowerCase().includes(q)
       );
     });
-  }, [scopedMembers, statusFilter, searchTerm, isWarnowWest, activeTenant.name]);
+  }, [scopedMembers, statusFilter, searchTerm, activeTenant]);
 
   const onlineMembers = useMemo(() => filtered.filter((m) => m.isOnline), [filtered]);
   const offlineMembers = useMemo(() => filtered.filter((m) => !m.isOnline), [filtered]);
@@ -243,6 +245,7 @@ export const PresenceDrawer: React.FC<PresenceDrawerProps> = ({
                     {onlineMembers.map((m) => {
                       const isSelf = m.uid === currentUser.uid;
                       const isSameBrigade = isMemberInOwnUnit(m);
+                      const id = getScopedOperatorIdentity(m, activeTenant);
                       return (
                         <li
                           key={m.uid}
@@ -255,7 +258,7 @@ export const PresenceDrawer: React.FC<PresenceDrawerProps> = ({
                                 aria-hidden="true"
                               />
                               <span className="text-sm font-semibold text-white truncate">
-                                {m.displayName}
+                                {id.displayName}
                               </span>
                               {isSelf && (
                                 <span className="text-[11px] text-sky-400 font-medium shrink-0">
@@ -263,13 +266,15 @@ export const PresenceDrawer: React.FC<PresenceDrawerProps> = ({
                                 </span>
                               )}
                             </div>
-                            <div className="text-xs text-slate-400 mt-0.5 pl-4 truncate">
-                              <span className={isSameBrigade ? 'text-slate-200 font-medium' : ''}>
-                                {getMemberUnitLabel(m)}
-                              </span>
-                              <span aria-hidden="true"> · </span>
-                              <span>{m.rank}</span>
-                            </div>
+                            {!id.isMaskedForTenant && (
+                              <div className="text-xs text-slate-400 mt-0.5 pl-4 truncate">
+                                <span className={isSameBrigade ? 'text-slate-200 font-medium' : ''}>
+                                  {id.unitLabel}
+                                </span>
+                                <span aria-hidden="true"> · </span>
+                                <span>{id.rank}</span>
+                              </div>
+                            )}
                             {m.activeSection && (
                               <div className="text-[11px] text-sky-400/90 mt-0.5 pl-4 truncate">
                                 Ansicht: {m.activeSection}
@@ -300,6 +305,7 @@ export const PresenceDrawer: React.FC<PresenceDrawerProps> = ({
                   <ul className="divide-y divide-slate-800/70">
                     {offlineMembers.map((m) => {
                       const isSameBrigade = isMemberInOwnUnit(m);
+                      const id = getScopedOperatorIdentity(m, activeTenant);
                       return (
                         <li
                           key={m.uid}
@@ -312,16 +318,18 @@ export const PresenceDrawer: React.FC<PresenceDrawerProps> = ({
                                 aria-hidden="true"
                               />
                               <span className="text-sm font-medium text-slate-300 truncate">
-                                {m.displayName}
+                                {id.displayName}
                               </span>
                             </div>
-                            <div className="text-xs text-slate-500 mt-0.5 pl-4 truncate">
-                              <span className={isSameBrigade ? 'text-slate-300' : ''}>
-                                {getMemberUnitLabel(m)}
-                              </span>
-                              <span aria-hidden="true"> · </span>
-                              <span>{m.rank}</span>
-                            </div>
+                            {!id.isMaskedForTenant && (
+                              <div className="text-xs text-slate-500 mt-0.5 pl-4 truncate">
+                                <span className={isSameBrigade ? 'text-slate-300' : ''}>
+                                  {id.unitLabel}
+                                </span>
+                                <span aria-hidden="true"> · </span>
+                                <span>{id.rank}</span>
+                              </div>
+                            )}
                             <div className="text-[11px] text-slate-500 mt-0.5 pl-4 font-mono-tabular">
                               {formatLastSeen(m.lastSeenMs, false, m.hasLoggedIn, nowMs)}
                             </div>

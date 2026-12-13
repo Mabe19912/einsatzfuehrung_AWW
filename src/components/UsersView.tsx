@@ -16,6 +16,7 @@ import {
   savePrivateContact,
   updateUserProfileRecord,
 } from '../lib/firestoreService';
+import { getScopedOperatorIdentity, isPlatformOwner } from '../lib/operatorIdentity';
 import { MergedMemberPresence, formatLastSeen } from '../lib/presenceUtils';
 import { BrigadeId, TenantConfig, UserProfile, UserRole } from '../types';
 
@@ -61,12 +62,10 @@ export const UsersView: React.FC<UsersViewProps> = ({
   const isLeader = isBrigadeLeaderRole(currentUser.role);
   const isWarnowWest = activeTenant.id === DEFAULT_TENANT_ID;
   const ownBrigade = getBrigadeById(currentUser.brigadeId);
+  const myIdentity = getScopedOperatorIdentity(currentUser, activeTenant);
   const ownUnitLabel =
     currentUser.departmentName || (isWarnowWest ? ownBrigade.shortName : activeTenant.shortName);
   const canFilterOwnUnit = isWarnowWest || Boolean(currentUser.departmentName);
-
-  const getRowUnitLabel = (row: { brigadeId: BrigadeId; departmentName?: string }) =>
-    row.departmentName || (isWarnowWest ? getBrigadeById(row.brigadeId).name : activeTenant.name);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [scopeTab, setScopeTab] = useState<'amt' | 'own'>('amt');
@@ -284,14 +283,16 @@ export const UsersView: React.FC<UsersViewProps> = ({
       if (presenceFilter === 'online' && !u.isOnline) return false;
       if (presenceFilter === 'offline' && u.isOnline) return false;
       if (!q) return true;
+      const rowId = getScopedOperatorIdentity(u, activeTenant);
       return (
-        u.displayName.toLowerCase().includes(q) ||
-        (u.username || '').toLowerCase().includes(q) ||
-        u.rank.toLowerCase().includes(q) ||
-        getRowUnitLabel(u).toLowerCase().includes(q)
+        rowId.displayName.toLowerCase().includes(q) ||
+        (rowId.username || '').toLowerCase().includes(q) ||
+        rowId.rank.toLowerCase().includes(q) ||
+        rowId.unitLabel.toLowerCase().includes(q) ||
+        rowId.roleLabel.toLowerCase().includes(q)
       );
     });
-  }, [scopedRows, presenceFilter, searchTerm, isWarnowWest, activeTenant.name]);
+  }, [scopedRows, presenceFilter, searchTerm, activeTenant]);
 
   const fieldClass =
     'w-full px-3 py-2 text-sm border border-slate-700/90 rounded-lg bg-[#080e1d] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500';
@@ -334,29 +335,33 @@ export const UsersView: React.FC<UsersViewProps> = ({
           <div>
             <h2 className="text-base font-semibold text-white">Eigenes Einsatzprofil</h2>
             <p className="text-xs text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-              {currentUser.username && (
+              {!myIdentity.isMaskedForTenant && myIdentity.username && (
                 <>
                   <span className="font-mono-tabular font-semibold text-sky-300">
-                    @{currentUser.username}
+                    @{myIdentity.username}
                   </span>
                   <span aria-hidden="true">·</span>
                 </>
               )}
               <span>
-                {currentUser.departmentName ||
-                  (isWarnowWest ? getBrigadeById(currentUser.brigadeId).name : activeTenant.name)}
+                {myIdentity.isMaskedForTenant ? 'Auftreten in diesem Amt: Administrator' : myIdentity.unitLabel}
               </span>
               <span aria-hidden="true">·</span>
               <span className={isAdmin ? 'text-sky-400 font-semibold' : 'text-slate-300'}>
-                {ROLE_LABELS[currentUser.role]}
+                {myIdentity.isOwner ? 'Inhaber' : ROLE_LABELS[currentUser.role]}
               </span>
-              {currentEmail && (
+              {currentEmail && !myIdentity.isMaskedForTenant && (
                 <>
                   <span aria-hidden="true">·</span>
                   <span>Reset-E-Mail: {currentEmail}</span>
                 </>
               )}
             </p>
+            {myIdentity.isMaskedForTenant && (
+              <p className="text-[11px] text-slate-500 mt-1">
+                Ihre persönlichen Daten werden ausschließlich im Amt Warnow-West angezeigt; in allen anderen Ämtern erscheinen Sie nur als „Administrator“.
+              </p>
+            )}
           </div>
 
           {currentEmail && (
@@ -543,7 +548,8 @@ export const UsersView: React.FC<UsersViewProps> = ({
               <tbody className="divide-y divide-slate-800/80 text-sm">
                 {filteredUsers.map((u) => {
                   const managed = u.managedProfile;
-                  const isDesignatedAdmin = isDesignatedMartinBehrens(u.displayName, u.username);
+                  const rowId = getScopedOperatorIdentity(u, activeTenant);
+                  const isOwnerRow = isPlatformOwner(u);
                   const canEditRow =
                     Boolean(managed) &&
                     u.uid !== currentUser.uid &&
@@ -556,26 +562,30 @@ export const UsersView: React.FC<UsersViewProps> = ({
                     <tr key={u.uid} className="hover:bg-[#101a31] transition-colors">
                       <td className="py-3.5 px-5">
                         <div className="font-semibold text-white flex items-center gap-2">
-                          <span>{u.displayName}</span>
-                          {isDesignatedAdmin && (
+                          <span>{rowId.displayName}</span>
+                          {isOwnerRow && (
                             <Shield
                               className="w-3.5 h-3.5 text-sky-400 shrink-0"
-                              aria-label="Administrator"
+                              aria-label={rowId.isMaskedForTenant ? 'Administrator' : 'Inhaber'}
                             />
                           )}
                           {u.uid === currentUser.uid && (
                             <span className="text-xs font-normal text-slate-400">(Sie)</span>
                           )}
                         </div>
-                        <div className="text-xs text-slate-400 flex items-center gap-x-2">
-                          {u.username && (
-                            <>
-                              <span className="font-mono-tabular text-sky-300">@{u.username}</span>
-                              <span aria-hidden="true">·</span>
-                            </>
-                          )}
-                          <span>{u.rank}</span>
-                        </div>
+                        {!rowId.isMaskedForTenant && (
+                          <div className="text-xs text-slate-400 flex items-center gap-x-2">
+                            {rowId.username && (
+                              <>
+                                <span className="font-mono-tabular text-sky-300">
+                                  @{rowId.username}
+                                </span>
+                                <span aria-hidden="true">·</span>
+                              </>
+                            )}
+                            <span>{rowId.rank}</span>
+                          </div>
+                        )}
                       </td>
 
                       <td className="py-3.5 px-4">
@@ -595,7 +605,9 @@ export const UsersView: React.FC<UsersViewProps> = ({
                             ))}
                           </select>
                         ) : (
-                          <span className="text-slate-200">{getRowUnitLabel(u)}</span>
+                          <span className="text-slate-200">
+                            {rowId.isMaskedForTenant ? '—' : rowId.unitLabel}
+                          </span>
                         )}
                       </td>
 
@@ -642,7 +654,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
                             className="px-2.5 py-1.5 text-xs border border-slate-700/90 rounded-md bg-[#080e1d] text-slate-100 focus:outline-none focus:border-blue-500"
                           >
                             {isAdmin && (
-                              <option value="amtswehrfuehrer">Amtswehrführung (Admin)</option>
+                              <option value="amtswehrfuehrer">Inhaber</option>
                             )}
                             <option value="gemeindewehrfuehrer">Gemeindewehrführer</option>
                             <option value="stv_gemeindewehrfuehrer">
@@ -663,7 +675,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
                                   : 'text-slate-200'
                             }
                           >
-                            {ROLE_LABELS[u.role]}
+                            {rowId.roleLabel}
                           </span>
                         )}
                       </td>

@@ -603,7 +603,7 @@ export const TENANT_STATUS_META: Record<
     borderClass: 'border-emerald-500/40 bg-emerald-500/10',
   },
   prepared: {
-    label: 'Vorbereitet (Nur Admin)',
+    label: 'Vorbereitet (Nur Inhaber)',
     shortLabel: 'Vorbereitet',
     textClass: 'text-sky-400',
     borderClass: 'border-sky-500/40 bg-sky-500/10',

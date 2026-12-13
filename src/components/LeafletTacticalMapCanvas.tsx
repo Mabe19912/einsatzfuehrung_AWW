@@ -234,7 +234,7 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
       center: initialCenter,
       zoom: initialZoom,
       zoomControl: true,
-      attributionControl: surfaceMode === 'map',
+      attributionControl: true,
     });
 
     const initialLayers = surfaceMode === 'whiteboard' ? [] : createBaseLayers(mapTypeId);
@@ -289,6 +289,22 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
     }
   }, [penMode]);
 
+  // Sync whiteboard / map surface classes and attribution visibility WITHOUT touching React className on Leaflet's mount element
+  useEffect(() => {
+    const container = containerRef.current;
+    if (container) {
+      const isWhiteboard = surfaceMode === 'whiteboard';
+      container.classList.toggle('tactical-whiteboard-dots', isWhiteboard && showWhiteboardGrid);
+      container.classList.toggle('tactical-whiteboard-plain', isWhiteboard && !showWhiteboardGrid);
+      container.classList.toggle('tactical-map-dark', !isWhiteboard);
+    }
+
+    const attrContainer = mapRef.current?.attributionControl?.getContainer();
+    if (attrContainer) {
+      attrContainer.style.display = surfaceMode === 'whiteboard' ? 'none' : '';
+    }
+  }, [surfaceMode, showWhiteboardGrid]);
+
   // Switch tile layers when mapTypeId or surfaceMode changes
   useEffect(() => {
     const map = mapRef.current;
@@ -300,6 +316,7 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
 
     if (surfaceMode === 'whiteboard') {
       baseLayersRef.current = [];
+      map.invalidateSize({ animate: false });
       return;
     }
 
@@ -309,8 +326,18 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
       if (layer.options.pane !== 'overlayPane') {
         layer.bringToBack();
       }
+      layer.redraw();
     });
     baseLayersRef.current = nextLayers;
+    map.invalidateSize({ animate: false });
+
+    const rafId = window.requestAnimationFrame(() => {
+      if (mapRef.current) {
+        mapRef.current.invalidateSize({ animate: false });
+        baseLayersRef.current.forEach((layer) => layer.redraw());
+      }
+    });
+    return () => window.cancelAnimationFrame(rafId);
   }, [mapTypeId, surfaceMode]);
 
   // Camera pan/zoom updates
@@ -521,12 +548,17 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
     }
   }, [markers, vehicles, selectedMarkerId, penMode]);
 
-  const containerClasses =
+  const wrapperClasses =
     surfaceMode === 'whiteboard'
       ? showWhiteboardGrid
-        ? 'w-full h-full z-0 tactical-whiteboard-grid'
-        : 'w-full h-full z-0 tactical-whiteboard-plain'
-      : 'w-full h-full z-0 bg-[#080e1d]';
+        ? 'relative w-full h-full tactical-whiteboard-dots'
+        : 'relative w-full h-full tactical-whiteboard-plain'
+      : 'relative w-full h-full tactical-map-dark';
 
-  return <div ref={containerRef} className={containerClasses} />;
+  return (
+    <div className={wrapperClasses}>
+      {/* Keep className static on Leaflet's mount element so React never strips .leaflet-container */}
+      <div ref={containerRef} className="w-full h-full z-0" />
+    </div>
+  );
 };

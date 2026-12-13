@@ -803,7 +803,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 <div className="relative p-6 sm:p-8 space-y-2.5">
                   <div className="text-xs font-medium text-sky-300 flex items-center gap-2">
                     <MapIcon className="w-3.5 h-3.5" />
-                    <span>Google Maps · Satellit · Weißes Blatt (Karo &amp; Reinweiß)</span>
+                    <span>Google Maps · Satellit · Weißes Blatt (Punkte-Muster &amp; Reinweiß)</span>
                   </div>
                   <h3 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
                     Digitale Lagekarte &amp; Taktisches Zeichenbrett

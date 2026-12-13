@@ -32,6 +32,7 @@ import {
   syncIncidentSharedTenants,
   updateIncident,
 } from '../lib/firestoreService';
+import { getScopedOperatorIdentity, maskOwnerNameForTenant } from '../lib/operatorIdentity';
 import {
   buildBoundMarkersMap,
   buildMarkerVehicleMap,
@@ -197,7 +198,9 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
   const [status, setStatus] = useState<IncidentStatus>('aktiv');
   const [alarmTime, setAlarmTime] = useState(nowLocalInputValue());
   const [endTime, setEndTime] = useState('');
-  const [commander, setCommander] = useState(currentUser.displayName);
+  const [commander, setCommander] = useState(
+    () => getScopedOperatorIdentity(currentUser, activeTenant).commanderLine
+  );
   const [personnelCount, setPersonnelCount] = useState(9);
   const [involvedVehicles, setInvolvedVehicles] = useState<string[]>([]);
   const [involvedBrigades, setInvolvedBrigades] = useState<string[]>([]);
@@ -301,9 +304,6 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
     const defaultMuni = isWarnowWest
       ? bMeta.municipality
       : activeTenant.municipalities[0] || activeTenant.seat;
-    const commanderSuffix = isWarnowWest
-      ? getBrigadeById(currentUser.brigadeId).shortName
-      : currentUser.departmentName || activeTenant.shortName;
 
     setEditing(null);
     setIncidentNumber(nextNum);
@@ -317,7 +317,7 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
     setStatus('aktiv');
     setAlarmTime(nowLocalInputValue());
     setEndTime('');
-    setCommander(`${currentUser.displayName} (${commanderSuffix})`);
+    setCommander(getScopedOperatorIdentity(currentUser, activeTenant).commanderLine);
     setPersonnelCount(9);
     setInvolvedVehicles([]);
     setInvolvedBrigades(isWarnowWest ? [defaultBrigade] : [defaultMuni]);
@@ -936,7 +936,9 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
                       )}
 
                       <div className="text-xs text-slate-400 pt-1 flex flex-wrap items-center gap-x-4 gap-y-1.5">
-                        <span>Einsatzleiter: {inc.commander}</span>
+                        <span>
+                          Einsatzleiter: {maskOwnerNameForTenant(inc.commander, activeTenant.id)}
+                        </span>
                         <span className="font-mono-tabular">
                           Kräfte: {inc.personnelCount} Einsatzkräfte
                         </span>

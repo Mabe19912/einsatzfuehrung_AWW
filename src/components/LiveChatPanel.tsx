@@ -6,13 +6,17 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { ROLE_LABELS } from '../data/warnowWest';
 import {
   deleteChatMessage,
   normalizeSharedTenantIds,
   normalizeTenantId,
   sendChatMessage,
 } from '../lib/firestoreService';
+import {
+  getScopedOperatorIdentity,
+  maskOwnerNameForTenant,
+  normalizeDisplayedRoleLabel,
+} from '../lib/operatorIdentity';
 import {
   ChatChannel,
   ChatMessage,
@@ -150,12 +154,13 @@ export const LiveChatPanel: React.FC<LiveChatPanelProps> = ({
             activeTenant.id
           )
         : [];
+      const senderIdentity = getScopedOperatorIdentity(currentUser, activeTenant);
       await sendChatMessage(currentUser.uid, {
         channel: effectiveChannel,
         priority,
         text: trimmed,
-        senderName: currentUser.displayName,
-        senderRole: ROLE_LABELS[currentUser.role] || 'Einsatzkraft',
+        senderName: senderIdentity.displayName,
+        senderRole: senderIdentity.isMaskedForTenant ? '' : senderIdentity.roleLabel,
         incidentId: selectedIncidentId,
         tenantId: activeTenant.id,
         sharedTenantIds,
@@ -298,6 +303,14 @@ export const LiveChatPanel: React.FC<LiveChatPanelProps> = ({
             const linkedInc = msg.incidentId
               ? incidents.find((i) => i.id === msg.incidentId)
               : null;
+            const shownSenderName = maskOwnerNameForTenant(msg.senderName, activeTenant.id);
+            const shownSenderRole = normalizeDisplayedRoleLabel(
+              msg.senderRole || '',
+              activeTenant.id
+            );
+            const showRoleBadge =
+              Boolean(shownSenderRole) &&
+              shownSenderRole.toLowerCase() !== shownSenderName.toLowerCase();
             return (
               <div
                 key={msg.id}
@@ -314,11 +327,11 @@ export const LiveChatPanel: React.FC<LiveChatPanelProps> = ({
                 >
                   <div className="flex items-center justify-between gap-3 text-[11px]">
                     <div className="flex flex-wrap items-center gap-x-1.5 text-slate-400">
-                      <span className="font-semibold text-white">{msg.senderName}</span>
-                      {msg.senderRole && (
+                      <span className="font-semibold text-white">{shownSenderName}</span>
+                      {showRoleBadge && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span>{msg.senderRole}</span>
+                          <span>{shownSenderRole}</span>
                         </>
                       )}
                       <span aria-hidden="true">·</span>

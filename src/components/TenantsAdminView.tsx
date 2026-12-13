@@ -176,7 +176,7 @@ export const TenantsAdminView: React.FC<TenantsAdminViewProps> = ({
         text:
           nextStatus === 'active'
             ? `${tenant.name} wurde freigegeben und erscheint jetzt auf der Start- und Anmeldeseite.`
-            : `${tenant.name} wurde wieder in den internen Vorbereitungsmodus (nur Admin) versetzt.`,
+            : `${tenant.name} wurde wieder in den internen Vorbereitungsmodus (nur Inhaber) versetzt.`,
       });
     } catch (err) {
       setFeedback({
@@ -334,7 +334,7 @@ export const TenantsAdminView: React.FC<TenantsAdminViewProps> = ({
       <section className="bg-[#0b1224] border border-slate-800/90 rounded-xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
         <div className="space-y-1.5 min-w-0">
           <div className="text-xs font-medium text-sky-400">
-            Administrator-Steuerung · Einsatzführung Online
+            Inhaber-Steuerung · Einsatzführung Online
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-white">
             Ämter &amp; Freigaben verwalten
@@ -342,7 +342,7 @@ export const TenantsAdminView: React.FC<TenantsAdminViewProps> = ({
           <p className="text-sm text-slate-400 max-w-2xl leading-relaxed">
             Alle regionalen Ämter, Städte und Gemeinden sind im Hintergrund vorbereitet. Nur von
             Ihnen explizit freigegebene Bereiche erscheinen öffentlich auf der Start- und
-            Anmeldeseite — vorbereitete Ansichten sehen ausschließlich Sie als Administrator.
+            Anmeldeseite — vorbereitete Ansichten sehen ausschließlich Sie als Inhaber.
           </p>
         </div>
         <button
@@ -392,7 +392,7 @@ export const TenantsAdminView: React.FC<TenantsAdminViewProps> = ({
             <span className="text-3xl font-bold font-mono-tabular text-sky-400">
               {stats.preparedCount}
             </span>
-            <span className="text-xs text-slate-400">nur für Admin sichtbar</span>
+            <span className="text-xs text-slate-400">nur für Inhaber sichtbar</span>
           </div>
         </div>
         <div className="p-5">
@@ -473,7 +473,7 @@ export const TenantsAdminView: React.FC<TenantsAdminViewProps> = ({
                   <th className="py-3 px-4">Typ &amp; Sitz</th>
                   <th className="py-3 px-4">Gemeinden / Wehren</th>
                   <th className="py-3 px-4">Freigabe-Status</th>
-                  <th className="py-3 px-5 text-right">Admin-Aktionen</th>
+                  <th className="py-3 px-5 text-right">Aktionen</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/80 text-sm">
@@ -556,7 +556,7 @@ export const TenantsAdminView: React.FC<TenantsAdminViewProps> = ({
                             type="button"
                             onClick={() => onSelectPreviewTenant(t, 'dashboard')}
                             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-[#080e1d] border border-slate-700/80 hover:bg-[#121d38] rounded-md transition-colors whitespace-nowrap"
-                            title="Als Admin in diese Ansicht wechseln"
+                            title="Als Inhaber in diese Ansicht wechseln"
                           >
                             <Eye className="w-3.5 h-3.5 text-sky-400" />
                             Ansicht
@@ -739,7 +739,7 @@ export const TenantsAdminView: React.FC<TenantsAdminViewProps> = ({
                     }
                     className={`${inputClass} disabled:opacity-70`}
                   >
-                    <option value="prepared">Vorbereitet (Nur Admin)</option>
+                    <option value="prepared">Vorbereitet (Nur Inhaber)</option>
                     <option value="active">Freigegeben (Öffentlich)</option>
                     <option value="locked">Gesperrt</option>
                   </select>
@@ -859,7 +859,7 @@ export const TenantsAdminView: React.FC<TenantsAdminViewProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1">
-                  Interne Admin-Notiz
+                  Interne Inhaber-Notiz
                 </label>
                 <textarea
                   rows={2}

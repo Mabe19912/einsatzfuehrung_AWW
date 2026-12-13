@@ -20,6 +20,7 @@ import {
   isBrigadeLeaderRole,
 } from '../data/warnowWest';
 import { createAnnouncement, deleteAnnouncement } from '../lib/firestoreService';
+import { getScopedOperatorIdentity, maskOwnerNameForTenant } from '../lib/operatorIdentity';
 import { buildBoundMarkersMap, getVehiclePrimaryTitle } from '../lib/vehicleBinding';
 import {
   Announcement,
@@ -188,7 +189,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         priority: noticePriority,
         brigadeId: targetBrigade,
         scope: noticeScope,
-        authorName: currentUser.displayName,
+        authorName: getScopedOperatorIdentity(currentUser, activeTenant).displayName,
         tenantId: activeTenant.id,
       });
       setNoticeTitle('');
@@ -713,7 +714,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         </h3>
                         <p className="text-xs text-slate-300 leading-relaxed">{item.body}</p>
                         <div className="text-[11px] text-slate-500 pt-0.5">
-                          Erfasst von {item.authorName}
+                          Erfasst von {maskOwnerNameForTenant(item.authorName, activeTenant.id)}
                         </div>
                       </div>
                       {canDelete && (
