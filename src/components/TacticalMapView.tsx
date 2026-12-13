@@ -12,6 +12,7 @@ import {
   Compass,
   Crosshair,
   Eraser,
+  FileDown,
   FilePlus2,
   FileText,
   Grid3X3,
@@ -22,6 +23,7 @@ import {
   Map as MapIcon,
   PenTool,
   Plus,
+  Printer,
   Radar,
   Radio,
   RotateCcw,
@@ -107,6 +109,8 @@ interface TacticalMapViewProps {
   onConsumePendingStructure?: () => void;
   onRefresh: () => Promise<void>;
   onOpenIncidentNote?: (incidentId: string) => void;
+  onExportFallbackPdf?: (incidentId?: string) => void;
+  onPrintFallback?: (incidentId?: string) => void;
 }
 
 const RAW_GOOGLE_MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '').trim();
@@ -349,6 +353,8 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
   onConsumePendingStructure,
   onRefresh,
   onOpenIncidentNote,
+  onExportFallbackPdf,
+  onPrintFallback,
 }) => {
   const isAdmin = currentUser.role === 'amtswehrfuehrer';
 
@@ -1322,10 +1328,10 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-white">
-            Digitale Lagekarte Amt Warnow-West
+            Digitale Lagekarte {activeTenant.name}
           </h1>
           <p className="text-sm text-slate-400 mt-0.5">
-            Jedes per Drag & Drop eingefügte Zeichen wird automatisch in der gekoppelten
+            Jedes per Drag &amp; Drop eingefügte Zeichen wird automatisch in der gekoppelten
             Einsatznotiz protokolliert. Details erscheinen beim Überfahren mit der Maus.
           </p>
         </div>
@@ -1342,6 +1348,40 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
             <FilePlus2 className="w-3.5 h-3.5" />
             Neue Lagekarte
           </button>
+
+          {onExportFallbackPdf && (
+            <button
+              type="button"
+              onClick={() =>
+                onExportFallbackPdf(
+                  incidentFilter !== 'all' && incidentFilter !== 'infra'
+                    ? incidentFilter
+                    : undefined
+                )
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-[#0d162c] text-slate-100 border border-slate-700 hover:border-rose-400/70 hover:bg-[#13203d] transition-colors whitespace-nowrap"
+            >
+              <FileDown className="w-3.5 h-3.5 text-rose-400" />
+              PDF-Lagekarte
+            </button>
+          )}
+
+          {onPrintFallback && (
+            <button
+              type="button"
+              onClick={() =>
+                onPrintFallback(
+                  incidentFilter !== 'all' && incidentFilter !== 'infra'
+                    ? incidentFilter
+                    : undefined
+                )
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-[#0d162c] text-slate-100 border border-slate-700 hover:border-slate-500 hover:bg-[#13203d] transition-colors whitespace-nowrap"
+            >
+              <Printer className="w-3.5 h-3.5 text-slate-300" />
+              Drucken (Analog)
+            </button>
+          )}
 
           <button
             type="button"

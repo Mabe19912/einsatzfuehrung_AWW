@@ -513,6 +513,26 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidChatMessage(data) {
+      return data.keys().hasAll([
+          'channel', 'priority', 'text', 'senderName', 'senderRole',
+          'incidentId', 'tenantId', 'createdBy', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'channel', 'priority', 'text', 'senderName', 'senderRole',
+          'incidentId', 'tenantId', 'createdBy', 'createdAt'
+        ])
+        && data.channel in ['fuehrung', 'lagekarte', 'logistik', 'dringend']
+        && data.priority in ['normal', 'dringend']
+        && isValidString(data.text, 1, 1000)
+        && isValidString(data.senderName, 2, 100)
+        && isValidString(data.senderRole, 0, 80)
+        && isValidString(data.incidentId, 0, 128)
+        && isValidString(data.tenantId, 1, 64)
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp;
+    }
+
     // =========================================================================
     // Collection Match Blocks
     // =========================================================================
@@ -1120,6 +1140,26 @@ service cloud.firestore {
       allow delete: if isValidId(structureId) && (
         isAdmin() ||
         isBrigadeLeader(existing().brigadeId) ||
+        (isActiveMember() && existing().createdBy == request.auth.uid)
+      );
+    }
+
+    // Real-Time Operational Chat (Echtzeit-Einsatzkommunikation)
+    match /chatMessages/{messageId} {
+      allow get: if isValidId(messageId) && (isAdmin() || isActiveMember());
+      allow list: if isAdmin() || isActiveMember();
+
+      allow create: if isValidId(messageId)
+        && isSignedIn()
+        && (isAdmin() || isActiveMember())
+        && isValidChatMessage(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isValidId(messageId) && (
+        isAdmin() ||
         (isActiveMember() && existing().createdBy == request.auth.uid)
       );
     }

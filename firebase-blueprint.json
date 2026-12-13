@@ -359,6 +359,23 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["incidentId", "kind", "code", "name", "parentId", "leader", "radioChannel", "location", "mission", "priority", "status", "strength", "capacity", "assignedVehicles", "brigadeId", "scope", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Real-time written communication message shared across all active personnel in Einsatzführung Online.",
+      "type": "object",
+      "properties": {
+        "channel": { "type": "string", "enum": ["fuehrung", "lagekarte", "logistik", "dringend"] },
+        "priority": { "type": "string", "enum": ["normal", "dringend"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "senderName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "senderRole": { "type": "string", "maxLength": 80 },
+        "incidentId": { "type": "string", "maxLength": 128 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["channel", "priority", "text", "senderName", "senderRole", "incidentId", "tenantId", "createdBy", "createdAt"]
     }
   },
   "firestore": {
@@ -413,6 +430,10 @@
     "/commandStructures/{structureId}": {
       "schema": { "$ref": "#/entities/CommandStructureItem" },
       "description": "FwDV 100 Einsatzabschnitte (EA), Unterabschnitte (UA), Bereitstellungsräume (BR), and Schadenskonten (SK)."
+    },
+    "/chatMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Real-time written operational messages synced via Firestore onSnapshot."
     },
     "/system/{docId}": {
       "schema": { "$ref": "#/entities/SystemSentinel" },

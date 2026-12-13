@@ -56,6 +56,7 @@ export type AppSection =
   | 'dashboard'
   | 'fwdv100'
   | 'map'
+  | 'chat'
   | 'incidents'
   | 'vehicles'
   | 'hazmat'
@@ -534,3 +535,24 @@ export interface CommandStructureItem {
   createdAt?: unknown;
   updatedAt?: unknown;
 }
+
+// =============================================================================
+// Echtzeit-Einsatzkommunikation (Just-in-Time Chat)
+// =============================================================================
+export type ChatChannel = 'fuehrung' | 'lagekarte' | 'logistik' | 'dringend';
+
+export type ChatPriority = 'normal' | 'dringend';
+
+export interface ChatMessage {
+  id: string;
+  channel: ChatChannel;
+  priority: ChatPriority;
+  text: string;
+  senderName: string;
+  senderRole: string;
+  incidentId: string;
+  tenantId: string;
+  createdBy: string;
+  createdAt?: unknown;
+}
+

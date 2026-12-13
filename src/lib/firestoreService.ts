@@ -11,6 +11,8 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -25,6 +27,7 @@ import { DEFAULT_TENANT_ID, getDefaultTenant, mergeTenantsWithOverrides } from '
 import {
   Announcement,
   BrigadeId,
+  ChatMessage,
   CommandOrder,
   CommandPlan,
   CommandStructureItem,
@@ -1875,5 +1878,69 @@ export async function deleteCommandStructure(id: string): Promise<void> {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+// =============================================================================
+// Echtzeit-Einsatzkommunikation (Just-in-Time Chat via Firestore onSnapshot)
+// =============================================================================
+export function subscribeChatMessages(
+  onUpdate: (messages: ChatMessage[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const path = 'chatMessages';
+  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(120));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: ChatMessage[] = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<ChatMessage, 'id'>) }))
+        .reverse();
+      onUpdate(items);
+    },
+    (error) => {
+      if (onError) {
+        onError(error instanceof Error ? error : new Error(String(error)));
+      } else {
+        handleFirestoreError(error, OperationType.LIST, path);
+      }
+    }
+  );
+}
+
+export async function sendChatMessage(
+  uid: string,
+  data: Omit<ChatMessage, 'id' | 'createdBy' | 'createdAt'>
+): Promise<string> {
+  const path = 'chatMessages';
+  try {
+    const cleanText = clampString(data.text, 1000);
+    if (!cleanText) {
+      throw new Error('Nachricht darf nicht leer sein.');
+    }
+    const ref = await addDoc(collection(db, path), {
+      channel: data.channel,
+      priority: data.priority,
+      text: cleanText,
+      senderName: clampString(data.senderName, 100) || 'Führungskraft',
+      senderRole: clampString(data.senderRole, 80),
+      incidentId: clampString(data.incidentId, 128),
+      tenantId: clampString(data.tenantId, 64) || DEFAULT_TENANT_ID,
+      createdBy: uid,
+      createdAt: serverTimestamp(),
+    });
+    return ref.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteChatMessage(id: string): Promise<void> {
+  const path = `chatMessages/${id}`;
+  try {
+    await deleteDoc(doc(db, 'chatMessages', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 
 

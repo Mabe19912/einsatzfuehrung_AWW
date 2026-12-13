@@ -2,17 +2,20 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Database,
+  FileDown,
   FilePlus2,
+  Flame,
   GitBranch,
   Map as MapIcon,
+  MessageSquare,
   Plus,
+  Printer,
   Radio,
   Trash2,
+  Truck,
 } from 'lucide-react';
 import {
   INCIDENT_STATUS_META,
-  REGIONAL_HIGHLIGHTS,
-  getBrigadeById,
   getGermanWeekNumber,
   isBrigadeLeaderRole,
 } from '../data/warnowWest';
@@ -24,6 +27,7 @@ import {
   AnnouncementPriority,
   AppSection,
   BrigadeId,
+  ChatMessage,
   CommandOrder,
   CommandStructureItem,
   IncidentReport,
@@ -34,8 +38,9 @@ import {
   Vehicle,
   WorkScope,
 } from '../types';
-import { DEFAULT_TENANT_ID, TENANT_TYPE_LABELS } from '../data/tenants';
+import { DEFAULT_TENANT_ID } from '../data/tenants';
 import { RegionalStatusPanel } from './RegionalStatusPanel';
+import { LiveChatPanel } from './LiveChatPanel';
 
 interface DashboardViewProps {
   currentUser: UserProfile;
@@ -47,6 +52,8 @@ interface DashboardViewProps {
   markers: TacticalMarker[];
   drawings: MapDrawing[];
   announcements: Announcement[];
+  chatMessages: ChatMessage[];
+  chatError?: string | null;
   commandStructures?: CommandStructureItem[];
   commandOrders?: CommandOrder[];
   baselineSeeded: boolean;
@@ -55,9 +62,10 @@ interface DashboardViewProps {
   onRefresh: () => Promise<void>;
   onNavigate: (section: AppSection) => void;
   onOpenNewIncident: () => void;
-  onJumpToHotspot: (hotspotId: string) => void;
   onFocusCoordinates: (lat: number, lng: number, zoom?: number) => void;
   onOpenIncidentOnMap: (incident: IncidentReport) => void;
+  onExportFallbackPdf: (incidentId?: string) => void;
+  onPrintFallback: (incidentId?: string) => void;
 }
 
 const CATEGORY_LABELS: Record<AnnouncementCategory, string> = {
@@ -84,6 +92,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   markers,
   drawings,
   announcements,
+  chatMessages,
+  chatError,
   commandStructures = [],
   commandOrders = [],
   baselineSeeded,
@@ -92,15 +102,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onRefresh,
   onNavigate,
   onOpenNewIncident,
-  onJumpToHotspot,
   onFocusCoordinates,
   onOpenIncidentOnMap,
+  onExportFallbackPdf,
+  onPrintFallback,
 }) => {
   const [now, setNow] = useState(() => new Date());
   const [showNewNotice, setShowNewNotice] = useState(false);
   const [noticeTitle, setNoticeTitle] = useState('');
   const [noticeBody, setNoticeBody] = useState('');
-  const [noticeCategory, setNoticeCategory] = useState<AnnouncementCategory>('verkehr');
+  const [noticeCategory, setNoticeCategory] = useState<AnnouncementCategory>('einsatzinfo');
   const [noticePriority, setNoticePriority] = useState<AnnouncementPriority>('normal');
   const [noticeScope, setNoticeScope] = useState<WorkScope>(workMode);
   const [savingNotice, setSavingNotice] = useState(false);
@@ -128,9 +139,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   }).format(now);
 
   const weekNumber = getGermanWeekNumber(now);
-  const activeBrigade = getBrigadeById(activeBrigadeId);
 
-  const activeIncidents = incidents.filter((i) => i.status === 'aktiv');
+  const activeIncidents = useMemo(
+    () => incidents.filter((i) => i.status === 'aktiv'),
+    [incidents]
+  );
   const boundMap = useMemo(() => buildBoundMarkersMap(vehicles, markers), [vehicles, markers]);
   const tenantVehicles = useMemo(
     () => vehicles.filter((v) => (v.tenantId || DEFAULT_TENANT_ID) === activeTenant.id),
@@ -140,16 +153,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     () => vehicles.filter((v) => boundMap.has(v.id)),
     [vehicles, boundMap]
   );
-  const totalWaterLiters = useMemo(
-    () => tenantVehicles.reduce((sum, v) => sum + (v.waterLiters || 0), 0),
-    [tenantVehicles]
+  const urgentChatCount = useMemo(
+    () => chatMessages.filter((m) => m.priority === 'dringend' || m.channel === 'dringend').length,
+    [chatMessages]
   );
 
-  const trafficAnnouncements = announcements.filter((a) => a.category === 'verkehr');
+  const trafficAnnouncements = useMemo(
+    () => announcements.filter((a) => a.category === 'verkehr'),
+    [announcements]
+  );
 
-  const sortedIncidents = [...incidents]
-    .sort((a, b) => b.alarmTime.localeCompare(a.alarmTime))
-    .slice(0, 5);
+  const sortedIncidents = useMemo(
+    () => [...incidents].sort((a, b) => b.alarmTime.localeCompare(a.alarmTime)).slice(0, 5),
+    [incidents]
+  );
+
+  const primaryIncidentId = activeIncidents[0]?.id || sortedIncidents[0]?.id;
 
   const handleCreateNotice = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -169,7 +188,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         priority: noticePriority,
         brigadeId: targetBrigade,
         scope: noticeScope,
-        authorName: `${currentUser.displayName} (${getBrigadeById(currentUser.brigadeId).shortName})`,
+        authorName: currentUser.displayName,
       });
       setNoticeTitle('');
       setNoticeBody('');
@@ -186,13 +205,92 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   };
 
   const isAdmin = currentUser.role === 'amtswehrfuehrer';
-  const isWarnowWest = activeTenant.id === DEFAULT_TENANT_ID;
+
+  const platformModules = [
+    {
+      id: 'fwdv100',
+      title: 'Führungsvorgang (FwDV 100)',
+      subtitle: `${commandStructures.length} EA/BR/SK · ${commandOrders.length} Befehle`,
+      description:
+        'Strukturierter Führungskreislauf mit 4A-1C-4E Gefahrenmatrix, Abschnitten, Bereitstellungsräumen, Schadenskonten und 5-Punkte-Befehlsbuch.',
+      icon: GitBranch,
+      accentClass: 'text-amber-400',
+      actionLabel: 'Führung öffnen',
+      onClick: () => onNavigate('fwdv100'),
+    },
+    {
+      id: 'map',
+      title: 'Digitale Lagekarte (DV 102)',
+      subtitle: `${markers.length} Zeichen · ${drawings.length} Skizzen`,
+      description:
+        'Satelliten-, Straßen- und Weißes-Blatt-Ansicht mit DV-102-Symbolen, Freihand-Zeichnungen und direkter Kopplung an Einsatznotizen.',
+      icon: MapIcon,
+      accentClass: 'text-sky-400',
+      actionLabel: 'Lagekarte öffnen',
+      onClick: () => onNavigate('map'),
+    },
+    {
+      id: 'chat',
+      title: 'Echtzeit-Kommunikation',
+      subtitle:
+        urgentChatCount > 0
+          ? `${chatMessages.length} Meldungen · ${urgentChatCount} dringend`
+          : `${chatMessages.length} Meldungen im Direktkanal`,
+      description:
+        'Schriftlicher Just-in-Time-Austausch für alle angemeldeten Kräfte – gegliedert nach Führung, Lagekarte, Logistik und Dringend.',
+      icon: MessageSquare,
+      accentClass: 'text-emerald-400',
+      actionLabel: 'Einsatz-Chat öffnen',
+      onClick: () => onNavigate('chat'),
+    },
+    {
+      id: 'vehicles',
+      title: 'Fahrzeuge & Kräftebindung',
+      subtitle: `${tenantVehicles.length} im Amt · ${boundVehicles.length} gebunden`,
+      description:
+        'Zentrale Fahrzeugverwaltung mit eigenen Fahrzeuggrafiken und automatischer Kennzeichnung, sobald ein Fahrzeug auf der Lagekarte gebunden ist.',
+      icon: Truck,
+      accentClass: 'text-blue-400',
+      actionLabel: 'Fahrzeuge verwalten',
+      onClick: () => onNavigate('vehicles'),
+    },
+    {
+      id: 'fallback',
+      title: 'Analog-Rückfall (Magnettafel & Folie)',
+      subtitle: 'A4-Querformat · Suchraster A1–H6',
+      description:
+        'Sofortiger PDF-Export oder Direktdruck von Lagekarte, Zeichen-Index, FwDV-100-Gliederung und Befehlsbuch für den nahtlosen Übergang bei Technikausfall.',
+      icon: FileDown,
+      accentClass: 'text-rose-400',
+      actionLabel: 'PDF-Lagekarte laden',
+      onClick: () => onExportFallbackPdf(primaryIncidentId),
+      secondaryAction: {
+        label: 'Drucken',
+        onClick: () => onPrintFallback(primaryIncidentId),
+      },
+    },
+    {
+      id: 'support',
+      title: 'Einsatzunterstützung & Gefahrgut',
+      subtitle: 'UN/ADR · Hydranten · Rettungskarten',
+      description:
+        'Schneller Zugriff auf Einsatzberichte-Notizen, Hydrantenkarte, BAM-Gefahrgutdatenbank sowie PKW- und E-Auto-Rettungskarten.',
+      icon: Flame,
+      accentClass: 'text-orange-400',
+      actionLabel: 'Gefahrgut öffnen',
+      onClick: () => onNavigate('hazmat'),
+      secondaryAction: {
+        label: 'Rettungskarten',
+        onClick: () => onNavigate('rescueSheets'),
+      },
+    },
+  ];
 
   return (
     <div className="space-y-7">
-      {/* Operational Command Header */}
-      <section className="bg-[#0b1224] text-white border border-slate-800/90 rounded-xl p-6 sm:p-7">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+      {/* Modern Operational Platform Header */}
+      <section className="relative overflow-hidden bg-gradient-to-br from-[#0b1328] via-[#091022] to-[#060b18] text-white border border-slate-800/90 rounded-2xl p-6 sm:p-8">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-6">
           <div className="flex items-start sm:items-center gap-4 sm:gap-5 min-w-0">
             {activeTenant.crestUrl ? (
               <img
@@ -206,66 +304,67 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 {activeTenant.shortName.slice(0, 2).toUpperCase()}
               </div>
             )}
-            <div className="space-y-1.5 min-w-0">
+
+            <div className="space-y-2 min-w-0">
               <div className="text-xs font-medium text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="text-sky-400 font-semibold">{activeTenant.name}</span>
+                <span aria-hidden="true">·</span>
                 <span>{formattedDate}</span>
                 <span aria-hidden="true">·</span>
                 <span className="font-mono-tabular text-slate-300">KW {weekNumber}</span>
-                <span aria-hidden="true">·</span>
-                <span className="text-sky-400 font-semibold">
-                  {isWarnowWest
-                    ? workMode === 'amt'
-                      ? `Amtsverbund ${activeTenant.name} (${activeTenant.brigadeCount} Ortsfeuerwehren)`
-                      : `Autark-Modus · ${activeBrigade.name}`
-                    : `${TENANT_TYPE_LABELS[activeTenant.type]} · Sitz ${activeTenant.seat} (${activeTenant.brigadeCount} Wehren/Orte)`}
-                </span>
               </div>
               <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-                {isWarnowWest
-                  ? workMode === 'amt'
-                    ? `Einsatzführung ${activeTenant.name}`
-                    : `Einsatzführung ${activeBrigade.name}`
-                  : `Einsatzführung ${activeTenant.name}`}
+                Einsatzführung Online · {activeTenant.name}
               </h1>
-              <p className="text-sm text-slate-400 max-w-2xl">
-                {activeTenant.keyRisks.length > 0
-                  ? `Schwerpunkte: ${activeTenant.keyRisks.join(' · ')}`
-                  : `${activeTenant.address || activeTenant.seat}`}
+              <p className="text-sm text-slate-300 max-w-2xl leading-relaxed">
+                Digitale Führungs- und Lageplattform nach FwDV 100 &amp; DV 102: Lagekarte,
+                Abschnittsgliederung, Fahrzeugbindung, schriftliche Echtzeit-Kommunikation und
+                Analog-Rückfall per PDF oder Ausdruck.
               </p>
             </div>
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-center gap-4 shrink-0">
-            <div className="sm:text-right sm:pr-4 sm:border-r border-slate-800">
-              <div className="text-xs text-slate-400">Ortszeit</div>
+            <div className="sm:text-right sm:pr-5 sm:border-r border-slate-800">
+              <div className="text-xs text-slate-400">Einsatzzeit</div>
               <div className="text-3xl font-bold tracking-tight text-sky-400 font-mono-tabular">
                 {formattedTime}
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2.5">
+
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={onOpenNewIncident}
+                onClick={() => onNavigate('map')}
                 className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg transition-colors whitespace-nowrap shrink-0"
               >
-                <FilePlus2 className="w-4 h-4" />
-                Einsatznotiz anlegen
+                <MapIcon className="w-4 h-4" />
+                Lagekarte
               </button>
               <button
                 type="button"
                 onClick={() => onNavigate('fwdv100')}
-                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-slate-100 bg-[#080e1d] hover:bg-[#121d38] border border-slate-700/90 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-2 px-3.5 py-2.5 text-sm font-medium text-slate-100 bg-[#080e1d] hover:bg-[#121d38] border border-slate-700/90 rounded-lg transition-colors whitespace-nowrap shrink-0"
               >
                 <GitBranch className="w-4 h-4 text-amber-400" />
                 FwDV 100
               </button>
               <button
                 type="button"
-                onClick={() => onNavigate('map')}
-                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-slate-100 bg-[#080e1d] hover:bg-[#121d38] border border-slate-700/90 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                onClick={() => onExportFallbackPdf(primaryIncidentId)}
+                className="inline-flex items-center gap-2 px-3.5 py-2.5 text-sm font-medium text-slate-100 bg-[#080e1d] hover:bg-[#121d38] border border-slate-700/90 rounded-lg transition-colors whitespace-nowrap shrink-0"
               >
-                <MapIcon className="w-4 h-4 text-sky-400" />
-                Lagekarte
+                <FileDown className="w-4 h-4 text-rose-400" />
+                PDF-Rückfall
+              </button>
+              <button
+                type="button"
+                onClick={() => onPrintFallback(primaryIncidentId)}
+                title="Analog-Rückfallbogen direkt ausdrucken"
+                className="inline-flex items-center gap-2 px-3 py-2.5 text-sm font-medium text-slate-200 bg-[#080e1d] hover:bg-[#121d38] border border-slate-700/90 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <Printer className="w-4 h-4 text-slate-300" />
+                Drucken
               </button>
             </div>
           </div>
@@ -275,9 +374,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         {isAdmin && !baselineSeeded && vehicles.length === 0 && (
           <div className="mt-6 pt-5 border-t border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="text-sm text-slate-300">
-              <span className="font-semibold text-sky-400">Ersteinrichtung Amt Warnow-West:</span>{' '}
-              Laden Sie einmalig realistische Stammdaten (Fahrzeuge aller 7 Wehren, A20/B103-Lagen,
-              Taktische Zeichen und Gemeinde-Ansprechpartner).
+              <span className="font-semibold text-sky-400">
+                Ersteinrichtung {activeTenant.name}:
+              </span>{' '}
+              Laden Sie einmalig Stammdaten (Fahrzeuge, Lagen, Taktische Zeichen und
+              Ansprechpartner).
             </div>
             <button
               type="button"
@@ -286,15 +387,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
               <Database className="w-3.5 h-3.5" />
-              {seeding ? 'Daten werden angelegt...' : 'Amt Warnow-West Stammdaten laden'}
+              {seeding ? 'Daten werden angelegt...' : `${activeTenant.name} Stammdaten laden`}
             </button>
           </div>
         )}
       </section>
 
-      {/* 4-Column Operational Metrics Strip (Single Flat Elevation, Hairline Dividers) */}
+      {/* 4-Column Operational KPI Strip */}
       <section className="grid grid-cols-2 lg:grid-cols-4 bg-[#0b1224] border border-slate-800/90 rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-slate-800/90">
-        <div className="p-5">
+        <button
+          type="button"
+          onClick={() => onNavigate('incidents')}
+          className="p-5 text-left hover:bg-[#101a31] transition-colors"
+        >
           <div className="text-xs font-medium text-slate-400">Aktive Einsätze</div>
           <div className="mt-2 flex items-baseline gap-2">
             <span
@@ -306,22 +411,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </span>
             <span className="text-xs text-slate-400">von {incidents.length} Notizen</span>
           </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('vehicles')}
-          className="p-5 text-left hover:bg-[#101a31] transition-colors"
-        >
-          <div className="text-xs font-medium text-slate-400">
-            Fahrzeuge ({activeTenant.shortName})
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-3xl font-bold font-mono-tabular text-emerald-400">
-              {tenantVehicles.length}
-            </span>
-            <span className="text-xs text-slate-400">LK Rostock: {vehicles.length}</span>
-          </div>
         </button>
 
         <button
@@ -329,13 +418,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           onClick={() => onNavigate(boundVehicles.length > 0 ? 'vehicles' : 'map')}
           className={`p-5 text-left transition-colors ${
             boundVehicles.length > 0
-              ? 'bg-amber-950/45 hover:bg-amber-950/65'
+              ? 'bg-amber-950/35 hover:bg-amber-950/55'
               : 'hover:bg-[#101a31]'
           }`}
         >
           <div className="text-xs font-medium text-slate-400 flex items-center gap-1.5">
             {boundVehicles.length > 0 && (
-              <Radio className="w-3.5 h-3.5 text-amber-400 animate-pulse shrink-0" />
+              <Radio className="w-3.5 h-3.5 text-amber-400 shrink-0" />
             )}
             <span className={boundVehicles.length > 0 ? 'text-amber-200 font-semibold' : ''}>
               Im Einsatz gebunden
@@ -376,48 +465,140 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               EA/BR/SK · {commandOrders.length} Befehle
             </span>
           </div>
-          <div className="mt-1 text-[11px] font-mono-tabular text-slate-500 truncate">
-            Löschwasser: {totalWaterLiters.toLocaleString('de-DE')} L ({activeTenant.shortName})
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('chat')}
+          className="p-5 text-left hover:bg-[#101a31] transition-colors"
+        >
+          <div className="text-xs font-medium text-slate-400">Einsatz-Chat (Echtzeit)</div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="text-3xl font-bold font-mono-tabular text-emerald-400">
+              {chatMessages.length}
+            </span>
+            <span className="text-xs text-slate-400">
+              {urgentChatCount > 0 ? `${urgentChatCount} dringend` : 'Just-in-Time aktiv'}
+            </span>
           </div>
         </button>
       </section>
 
-      {/* Hourly Live Weather (Kritzmow Central) & Traffic Alerts (Amt Warnow-West) */}
+      {/* What This Platform Does: Clean 6-Module Architecture Overview */}
+      <section className="bg-[#0b1224] border border-slate-800/90 rounded-xl overflow-hidden">
+        <div className="px-6 py-4 border-b border-slate-800/90 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-white">
+              Funktionsumfang · Einsatzführung Online
+            </h2>
+            <p className="text-xs text-slate-400">
+              Alle Werkzeuge für strukturierte Einsatzleitung, digitale Lageführung,
+              Sofortkommunikation und analogen Rückfall im Überblick
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenNewIncident}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
+          >
+            <FilePlus2 className="w-3.5 h-3.5" />
+            Neue Einsatznotiz
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 divide-y md:divide-y-0 md:gap-px bg-slate-800/70">
+          {platformModules.map((mod) => {
+            const Icon = mod.icon;
+            return (
+              <div
+                key={mod.id}
+                className="bg-[#0b1224] hover:bg-[#0e172d] transition-colors p-6 flex flex-col justify-between gap-4"
+              >
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Icon className={`w-4 h-4 shrink-0 ${mod.accentClass}`} />
+                      <h3 className="text-sm font-semibold text-white truncate">{mod.title}</h3>
+                    </div>
+                  </div>
+                  <div className="text-[11px] font-mono-tabular text-slate-400">
+                    {mod.subtitle}
+                  </div>
+                  <p className="text-xs text-slate-300 leading-relaxed">{mod.description}</p>
+                </div>
+
+                <div className="flex items-center gap-4 pt-1">
+                  <button
+                    type="button"
+                    onClick={mod.onClick}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-400 hover:text-sky-300 whitespace-nowrap"
+                  >
+                    {mod.actionLabel}
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                  {mod.secondaryAction && (
+                    <button
+                      type="button"
+                      onClick={mod.secondaryAction.onClick}
+                      className="text-xs font-medium text-slate-400 hover:text-white whitespace-nowrap"
+                    >
+                      {mod.secondaryAction.label}
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Hourly Live Weather & Regional Traffic Alerts */}
       <RegionalStatusPanel
         variant="dashboard"
         localTrafficNotices={trafficAnnouncements}
         onFocusCoordinates={onFocusCoordinates}
       />
 
-      {/* Main Two-Column Content: Aktuelles (Left 7) + Einsatzschwerpunkte Warnow-West (Right 5) */}
+      {/* Real-Time Communication (Left 7) + Aktuelles & Lagemeldungen (Right 5) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Aktuelles & Meldungen */}
-        <section className="lg:col-span-7 bg-[#0b1224] border border-slate-800/90 rounded-xl overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-800/90 flex items-center justify-between gap-4">
-            <div>
-              <h2 className="text-base font-semibold text-white">
-                Aktuelles & Lagemeldungen
+        <div className="lg:col-span-7">
+          <LiveChatPanel
+            currentUser={currentUser}
+            activeTenant={activeTenant}
+            incidents={incidents}
+            messages={chatMessages}
+            chatError={chatError}
+            variant="compact"
+            onExpandFull={() => onNavigate('chat')}
+          />
+        </div>
+
+        <section className="lg:col-span-5 bg-[#0b1224] border border-slate-800/90 rounded-xl overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-slate-800/90 flex items-center justify-between gap-3 bg-[#080e1d]">
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-semibold text-white truncate">
+                Aktuelles &amp; Lagemeldungen
               </h2>
-              <p className="text-xs text-slate-400">
-                Verkehrshinweise (A20/B103), Dienstbetrieb und wichtige Amtsmeldungen
+              <p className="text-xs text-slate-400 truncate">
+                Hinweise, Verkehrsmeldungen &amp; Dienstbetrieb · {activeTenant.name}
               </p>
             </div>
             <button
               type="button"
               onClick={() => setShowNewNotice((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-100 bg-[#080e1d] border border-slate-700/90 hover:bg-[#121d38] rounded-lg transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-100 bg-[#0b1224] border border-slate-700/90 hover:bg-[#121d38] rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
               <Plus className="w-3.5 h-3.5 text-sky-400" />
-              Meldung erfassen
+              Meldung
             </button>
           </div>
 
           {showNewNotice && (
             <form
               onSubmit={handleCreateNotice}
-              className="p-6 bg-[#080e1d] border-b border-slate-800/90 space-y-4"
+              className="p-5 bg-[#080e1d] border-b border-slate-800/90 space-y-3"
             >
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">
                     Kategorie
@@ -425,7 +606,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <select
                     value={noticeCategory}
                     onChange={(e) => setNoticeCategory(e.target.value as AnnouncementCategory)}
-                    className="w-full px-3 py-2 text-xs border border-slate-700 rounded-lg bg-[#0b1224] text-slate-100 focus:outline-none focus:border-blue-500"
+                    className="w-full px-2.5 py-1.5 text-xs border border-slate-700 rounded-lg bg-[#0b1224] text-slate-100 focus:outline-none focus:border-blue-500"
                   >
                     {Object.entries(CATEGORY_LABELS).map(([k, label]) => (
                       <option key={k} value={k}>
@@ -441,24 +622,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <select
                     value={noticePriority}
                     onChange={(e) => setNoticePriority(e.target.value as AnnouncementPriority)}
-                    className="w-full px-3 py-2 text-xs border border-slate-700 rounded-lg bg-[#0b1224] text-slate-100 focus:outline-none focus:border-blue-500"
+                    className="w-full px-2.5 py-1.5 text-xs border border-slate-700 rounded-lg bg-[#0b1224] text-slate-100 focus:outline-none focus:border-blue-500"
                   >
                     <option value="normal">Hinweis</option>
                     <option value="wichtig">Wichtig</option>
                     <option value="eilmeldung">Eilmeldung</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">
-                    Sichtbarkeit
-                  </label>
-                  <select
-                    value={noticeScope}
-                    onChange={(e) => setNoticeScope(e.target.value as WorkScope)}
-                    className="w-full px-3 py-2 text-xs border border-slate-700 rounded-lg bg-[#0b1224] text-slate-100 focus:outline-none focus:border-blue-500"
-                  >
-                    <option value="amt">Amtsweit (Alle 7 Wehren)</option>
-                    <option value="brigade">Nur eigene Wehr (Autark)</option>
                   </select>
                 </div>
               </div>
@@ -471,8 +639,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   maxLength={160}
                   value={noticeTitle}
                   onChange={(e) => setNoticeTitle(e.target.value)}
-                  placeholder="z. B. Vollsperrung L10 zwischen Lambrechtshagen und Stäbelow"
-                  className="w-full px-3 py-2 text-sm border border-slate-700 rounded-lg bg-[#0b1224] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+                  placeholder="z. B. Vollsperrung L10 oder Hinweis zur Wasserversorgung"
+                  className="w-full px-3 py-2 text-xs sm:text-sm border border-slate-700 rounded-lg bg-[#0b1224] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
                 />
               </div>
 
@@ -486,8 +654,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   maxLength={2000}
                   value={noticeBody}
                   onChange={(e) => setNoticeBody(e.target.value)}
-                  placeholder="Details zu Umleitungen, Wasserversorgung, Ausbildungszeiten..."
-                  className="w-full px-3 py-2 text-sm border border-slate-700 rounded-lg bg-[#0b1224] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+                  placeholder="Details zu Sperrungen, Einsatzschwerpunkten oder Organisation..."
+                  className="w-full px-3 py-2 text-xs sm:text-sm border border-slate-700 rounded-lg bg-[#0b1224] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
                 />
               </div>
 
@@ -495,16 +663,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowNewNotice(false)}
-                  className="px-3.5 py-2 text-xs font-medium text-slate-400 hover:text-white"
+                  className="px-3 py-1.5 text-xs font-medium text-slate-400 hover:text-white"
                 >
                   Abbrechen
                 </button>
                 <button
                   type="submit"
                   disabled={savingNotice}
-                  className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg disabled:opacity-60 whitespace-nowrap"
+                  className="px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg disabled:opacity-60 whitespace-nowrap"
                 >
-                  {savingNotice ? 'Wird veröffentlicht...' : 'Veröffentlichen'}
+                  {savingNotice ? 'Wird gespeichert...' : 'Veröffentlichen'}
                 </button>
               </div>
             </form>
@@ -515,7 +683,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               Derzeit liegen keine aktuellen Meldungen vor.
             </div>
           ) : (
-            <div className="divide-y divide-slate-800/80">
+            <div className="divide-y divide-slate-800/80 max-h-[430px] overflow-y-auto">
               {announcements.map((item) => {
                 const canDelete =
                   isAdmin ||
@@ -523,27 +691,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   (isBrigadeLeaderRole(currentUser.role) &&
                     item.brigadeId === currentUser.brigadeId);
                 return (
-                  <article key={item.id} className="p-6 hover:bg-[#101a31] transition-colors">
-                    <div className="flex items-start justify-between gap-4">
-                      <div className="space-y-1.5 min-w-0">
-                        <div className="text-xs text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <article key={item.id} className="p-4 sm:p-5 hover:bg-[#101a31] transition-colors">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="space-y-1 min-w-0">
+                        <div className="text-[11px] text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                           <span className={PRIORITY_LABELS[item.priority].className}>
                             {PRIORITY_LABELS[item.priority].label}
                           </span>
                           <span aria-hidden="true">·</span>
                           <span>{CATEGORY_LABELS[item.category]}</span>
                           <span aria-hidden="true">·</span>
-                          <span>
-                            {item.scope === 'amt'
-                              ? 'Amt Warnow-West'
-                              : getBrigadeById(item.brigadeId).name}
-                          </span>
+                          <span>{activeTenant.name}</span>
                         </div>
                         <h3 className="text-sm font-semibold text-white leading-snug">
                           {item.title}
                         </h3>
-                        <p className="text-sm text-slate-300 leading-relaxed">{item.body}</p>
-                        <div className="text-xs text-slate-500 pt-1">
+                        <p className="text-xs text-slate-300 leading-relaxed">{item.body}</p>
+                        <div className="text-[11px] text-slate-500 pt-0.5">
                           Erfasst von {item.authorName}
                         </div>
                       </div>
@@ -552,9 +716,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           type="button"
                           onClick={() => void handleDeleteNotice(item.id)}
                           title="Meldung löschen"
-                          className="p-1.5 text-slate-500 hover:text-red-400 rounded-md transition-colors shrink-0"
+                          className="p-1 text-slate-500 hover:text-red-400 rounded-md transition-colors shrink-0"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       )}
                     </div>
@@ -564,96 +728,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           )}
         </section>
-
-        {/* Regional Schwerpunkte */}
-        <section className="lg:col-span-5 bg-[#0b1224] border border-slate-800/90 rounded-xl overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-800/90">
-            <h2 className="text-base font-semibold text-white">
-              {isWarnowWest
-                ? 'Einsatzschwerpunkte Amt Warnow-West'
-                : `Gebietsprofil ${activeTenant.name}`}
-            </h2>
-            <p className="text-xs text-slate-400">
-              {isWarnowWest
-                ? 'Direktzugriff auf kritische Verkehrsachsen und Risikobereiche'
-                : 'Vorbereitete Gemeinden, Schwerpunkte und Kartenmittelpunkt'}
-            </p>
-          </div>
-          {isWarnowWest ? (
-            <div className="divide-y divide-slate-800/80">
-              {REGIONAL_HIGHLIGHTS.map((item) => (
-                <div
-                  key={item.id}
-                  className="p-5 flex items-start justify-between gap-4 hover:bg-[#101a31] transition-colors"
-                >
-                  <div className="space-y-1">
-                    <h3 className="text-sm font-semibold text-white">{item.title}</h3>
-                    <p className="text-xs text-slate-400 leading-relaxed">{item.detail}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onJumpToHotspot(item.hotspotId)}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-sky-400 hover:text-sky-300 whitespace-nowrap shrink-0 pt-0.5"
-                  >
-                    Karte
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="p-5 space-y-4">
-              <div>
-                <div className="text-xs font-semibold text-slate-400 mb-1.5">
-                  Zugehörige Gemeinden / Ortsteile ({activeTenant.municipalities.length})
-                </div>
-                <div className="text-sm text-slate-200 leading-relaxed">
-                  {activeTenant.municipalities.join(' · ') || activeTenant.seat}
-                </div>
-              </div>
-              {activeTenant.keyRisks.length > 0 && (
-                <div>
-                  <div className="text-xs font-semibold text-slate-400 mb-1.5">
-                    Vorbereitete Schwerpunkte
-                  </div>
-                  <div className="text-sm text-slate-300 leading-relaxed">
-                    {activeTenant.keyRisks.join(' · ')}
-                  </div>
-                </div>
-              )}
-              <div className="pt-2 flex items-center justify-between gap-3 border-t border-slate-800/80">
-                <span className="text-xs font-mono-tabular text-slate-400">
-                  {activeTenant.centerLat.toFixed(4)}, {activeTenant.centerLng.toFixed(4)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onFocusCoordinates(
-                      activeTenant.centerLat,
-                      activeTenant.centerLng,
-                      activeTenant.defaultZoom
-                    )
-                  }
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-400 hover:text-sky-300 whitespace-nowrap"
-                >
-                  Gebiet auf Lagekarte öffnen
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          )}
-        </section>
       </div>
 
       {/* Recent Einsatzberichte-Notizen */}
       <section className="bg-[#0b1224] border border-slate-800/90 rounded-xl overflow-hidden">
         <div className="px-6 py-4 border-b border-slate-800/90 flex items-center justify-between gap-4">
           <div>
-            <h2 className="text-base font-semibold text-white">
-              Letzte Einsatzberichte-Notizen
-            </h2>
+            <h2 className="text-base font-semibold text-white">Letzte Einsatzberichte-Notizen</h2>
             <p className="text-xs text-slate-400">
-              Gekoppelt mit Lagekarte, eingesetzten Mitteln und dokumentierten Maßnahmen
+              Gekoppelt mit Lagekarte, FwDV-100-Gliederung und direktem Analog-Rückfall-Export
             </p>
           </div>
           <button
@@ -669,7 +752,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         {sortedIncidents.length === 0 ? (
           <div className="p-10 text-center space-y-3">
             <p className="text-sm text-slate-400">
-              Noch keine Einsatzberichte-Notizen im aktuellen Modus erfasst.
+              Noch keine Einsatzberichte-Notizen angelegt.
             </p>
             <button
               type="button"
@@ -686,10 +769,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <thead>
                 <tr className="border-b border-slate-800 bg-[#080e1d] text-xs font-semibold text-slate-400">
                   <th className="py-3 px-6">Einsatz-Nr.</th>
-                  <th className="py-3 px-4">Stichwort & Notiz</th>
-                  <th className="py-3 px-4">Gemeinde / Kopplung</th>
+                  <th className="py-3 px-4">Stichwort &amp; Notiz</th>
+                  <th className="py-3 px-4">Ort / Kopplung</th>
                   <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-6 text-right">Lagekarte</th>
+                  <th className="py-3 px-6 text-right">Aktionen</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/80 text-sm">
@@ -713,23 +796,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           {linkedMarkersCount} Zeichen · {linkedDrawingsCount} Linien ·{' '}
                           {inc.involvedVehicles?.length || 0} Fzg.
                         </div>
-                        {inc.involvedVehicles?.length > 0 && (
-                          <div className="mt-1 flex flex-wrap gap-1">
-                            {inc.involvedVehicles.slice(0, 3).map((entry, idx) => (
-                              <span
-                                key={`${entry}_${idx}`}
-                                className="px-1.5 py-0.25 rounded bg-[#071126] border border-sky-500/40 text-[10px] font-mono-tabular text-sky-300 max-w-[160px] truncate"
-                              >
-                                {entry}
-                              </span>
-                            ))}
-                            {inc.involvedVehicles.length > 3 && (
-                              <span className="text-[10px] text-slate-400 font-mono-tabular">
-                                +{inc.involvedVehicles.length - 3}
-                              </span>
-                            )}
-                          </div>
-                        )}
                       </td>
                       <td className="py-3.5 px-4 text-xs whitespace-nowrap">
                         <span className={INCIDENT_STATUS_META[inc.status].textClass}>
@@ -737,14 +803,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         </span>
                       </td>
                       <td className="py-3.5 px-6 text-right">
-                        <button
-                          type="button"
-                          onClick={() => onOpenIncidentOnMap(inc)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-[#080e1d] border border-slate-700/80 hover:bg-[#121d38] rounded-md whitespace-nowrap"
-                        >
-                          <MapIcon className="w-3.5 h-3.5 text-sky-400" />
-                          Auf Karte
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onOpenIncidentOnMap(inc)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-[#080e1d] border border-slate-700/80 hover:bg-[#121d38] rounded-md whitespace-nowrap"
+                          >
+                            <MapIcon className="w-3.5 h-3.5 text-sky-400" />
+                            Karte
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onExportFallbackPdf(inc.id)}
+                            title="Als PDF-Lagekarte (Analog-Rückfall) herunterladen"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-[#080e1d] border border-slate-700/80 hover:bg-[#121d38] rounded-md whitespace-nowrap"
+                          >
+                            <FileDown className="w-3.5 h-3.5 text-rose-400" />
+                            PDF
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );

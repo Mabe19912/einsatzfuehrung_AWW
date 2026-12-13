@@ -5,10 +5,12 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Edit3,
+  FileDown,
   GitBranch,
   Layers,
   MapPin,
   Plus,
+  Printer,
   Radio,
   RefreshCw,
   Save,
@@ -69,6 +71,8 @@ interface Fwdv100ViewProps {
   onRefresh: () => Promise<void>;
   onPlaceStructureOnMap: (item: CommandStructureItem) => void;
   onOpenIncidentOnMap: (incident: IncidentReport) => void;
+  onExportFallbackPdf?: (incidentId?: string) => void;
+  onPrintFallback?: (incidentId?: string) => void;
 }
 
 type FwdvSubTab = 'kreislauf' | 'abschnitte' | 'raeume_konten' | 'befehle_organigramm';
@@ -212,6 +216,8 @@ export const Fwdv100View: React.FC<Fwdv100ViewProps> = ({
   onRefresh,
   onPlaceStructureOnMap,
   onOpenIncidentOnMap,
+  onExportFallbackPdf,
+  onPrintFallback,
 }) => {
   const isAdmin = currentUser.role === 'amtswehrfuehrer';
   const defaultBrigadeId: BrigadeId =
@@ -1077,6 +1083,28 @@ export const Fwdv100View: React.FC<Fwdv100ViewProps> = ({
               >
                 <MapPin className="w-3.5 h-3.5 text-sky-400" />
                 Lagekarte öffnen
+              </button>
+            )}
+
+            {onExportFallbackPdf && (
+              <button
+                type="button"
+                onClick={() => onExportFallbackPdf(selectedIncidentId || undefined)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-100 bg-[#080e1d] border border-slate-700 hover:border-rose-400/70 hover:bg-[#121d38] rounded-lg whitespace-nowrap"
+              >
+                <FileDown className="w-3.5 h-3.5 text-rose-400" />
+                PDF-Rückfall
+              </button>
+            )}
+
+            {onPrintFallback && (
+              <button
+                type="button"
+                onClick={() => onPrintFallback(selectedIncidentId || undefined)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-100 bg-[#080e1d] border border-slate-700 hover:bg-[#121d38] rounded-lg whitespace-nowrap"
+              >
+                <Printer className="w-3.5 h-3.5 text-slate-300" />
+                Drucken
               </button>
             )}
           </div>

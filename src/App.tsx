@@ -10,6 +10,7 @@ import {
   Car,
   Droplets,
   Eye,
+  FileDown,
   FileText,
   Flame,
   GitBranch,
@@ -17,6 +18,8 @@ import {
   LogOut,
   Map as MapIcon,
   Menu,
+  MessageSquare,
+  Printer,
   RefreshCw,
   Shield,
   Truck,
@@ -42,13 +45,17 @@ import {
   listVehicles,
   saveTenantConfig,
   seedAmtWarnowWestBaseline,
+  subscribeChatMessages,
 } from './lib/firestoreService';
+import {
+  TacticalFallbackExportPayload,
+  exportTacticalFallbackPdf,
+} from './lib/tacticalExport';
 import { mergeCatalogWithFirestoreVehicles } from './lib/vehicleBinding';
 import { ROSTOCK_VEHICLES_CATALOG } from './data/rostockVehiclesCatalog';
 import {
   APP_BRAND_NAME,
   LOCAL_BRIGADES,
-  MAP_HOTSPOTS,
   ROLE_LABELS,
   getBrigadeById,
 } from './data/warnowWest';
@@ -57,6 +64,7 @@ import {
   Announcement,
   AppSection,
   BrigadeId,
+  ChatMessage,
   CommandOrder,
   CommandPlan,
   CommandStructureItem,
@@ -82,6 +90,8 @@ import { RescueSheetsView } from './components/RescueSheetsView';
 import { ContactsView } from './components/ContactsView';
 import { UsersView } from './components/UsersView';
 import { TenantsAdminView } from './components/TenantsAdminView';
+import { LiveChatPanel } from './components/LiveChatPanel';
+import { AnalogPrintSheet } from './components/AnalogPrintSheet';
 
 const NAV_ITEMS: {
   id: AppSection;
@@ -92,6 +102,7 @@ const NAV_ITEMS: {
   { id: 'dashboard', label: 'Startseite', icon: Home },
   { id: 'fwdv100', label: 'Führung (FwDV 100)', icon: GitBranch },
   { id: 'map', label: 'Lagekarte', icon: MapIcon },
+  { id: 'chat', label: 'Einsatz-Chat', icon: MessageSquare },
   { id: 'incidents', label: 'Einsatzberichte-Notizen', icon: FileText },
   { id: 'vehicles', label: 'Fahrzeuge', icon: Truck },
   { id: 'hazmat', label: 'Gefahrgutdatenbank', icon: Flame },
@@ -106,6 +117,7 @@ const SECTION_BREADCRUMBS: Record<AppSection, string> = {
   dashboard: 'Startseite & Aktuelles',
   fwdv100: 'Führungsvorgang & Gliederung (FwDV 100)',
   map: 'Lagekarte (DV 102)',
+  chat: 'Einsatz-Chat (Echtzeit)',
   incidents: 'Einsatzberichte-Notizen',
   vehicles: 'Fahrzeugverwaltung (LK Rostock)',
   hazmat: 'Gefahrgutdatenbank (ADR / UN)',
@@ -151,6 +163,13 @@ function AppContent() {
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
   const [baselineSeeded, setBaselineSeeded] = useState(true);
   const [seeding, setSeeding] = useState(false);
+
+  // Real-time Team Chat (Just-in-Time)
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [chatError, setChatError] = useState<string | null>(null);
+  const [chatDrawerOpen, setChatDrawerOpen] = useState(false);
+  const [lastReadChatCount, setLastReadChatCount] = useState(0);
+  const [printIncidentId, setPrintIncidentId] = useState<string | undefined>(undefined);
 
   // Cross-view triggers
   const [openNewIncidentFlag, setOpenNewIncidentFlag] = useState(false);
@@ -276,6 +295,31 @@ function AppContent() {
     }
   }, [authReady, profile, workMode, effectiveBrigadeId, refreshOperationalData]);
 
+  // Real-time subscription for just-in-time written team communication
+  useEffect(() => {
+    if (!authReady || !profile || profile.status !== 'active') {
+      setChatMessages([]);
+      setChatError(null);
+      return;
+    }
+    const unsubscribe = subscribeChatMessages(
+      (msgs) => {
+        setChatMessages(msgs);
+        setChatError(null);
+      },
+      (err) => {
+        setChatError(err.message || 'Echtzeit-Verbindung zum Einsatz-Chat unterbrochen.');
+      }
+    );
+    return unsubscribe;
+  }, [authReady, profile]);
+
+  useEffect(() => {
+    if (activeSection === 'chat' || chatDrawerOpen) {
+      setLastReadChatCount(chatMessages.length);
+    }
+  }, [activeSection, chatDrawerOpen, chatMessages.length]);
+
   const handleRegisteredProfile = (created: UserProfile) => {
     setProfile(created);
     setSelectedBrigadeId(created.brigadeId === 'amt' ? 'staebelow' : created.brigadeId);
@@ -286,6 +330,9 @@ function AppContent() {
     setProfile(null);
     setActiveTenantId(DEFAULT_TENANT_ID);
     setActiveSection('dashboard');
+    setChatDrawerOpen(false);
+    setChatMessages([]);
+    setLastReadChatCount(0);
     setVehicles([]);
     setIncidents([]);
     setMarkers([]);
@@ -338,18 +385,6 @@ function AppContent() {
     } finally {
       setSeeding(false);
     }
-  };
-
-  const handleJumpToHotspot = (hotspotId: string) => {
-    const spot = MAP_HOTSPOTS.find((h) => h.id === hotspotId);
-    if (!spot) return;
-    setMapFocusTarget({
-      lat: spot.lat,
-      lng: spot.lng,
-      zoom: spot.zoom,
-      nonce: Date.now(),
-    });
-    setActiveSection('map');
   };
 
   const handleFocusCoordinates = (lat: number, lng: number, zoom = 13) => {
@@ -580,9 +615,7 @@ function AppContent() {
             </div>
           )
         ) : (
-          <div className="text-[11px] text-slate-400 truncate">
-            {activeTenant.name} · {activeTenant.brigadeCount} Wehren
-          </div>
+          <div className="text-[11px] text-slate-400 truncate">{activeTenant.name}</div>
         )}
       </div>
 
@@ -636,11 +669,59 @@ function AppContent() {
     </div>
   );
 
-  return (
-    <div className="min-h-screen bg-[#050914] text-slate-100 flex flex-col">
-      {quotaBanner}
+  const unreadChatCount = Math.max(0, chatMessages.length - lastReadChatCount);
 
-      <div className="flex-1 flex min-h-0">
+  const buildFallbackExportPayload = (incidentId?: string): TacticalFallbackExportPayload => {
+    const targetIncident = incidentId
+      ? incidents.find((i) => i.id === incidentId) || null
+      : null;
+    const scopedMarkers = targetIncident
+      ? markers.filter((m) => m.incidentId === targetIncident.id || !m.incidentId)
+      : markers;
+    const scopedDrawings = targetIncident
+      ? drawings.filter((d) => d.incidentId === targetIncident.id || !d.incidentId)
+      : drawings;
+    const scopedPlan = targetIncident
+      ? commandPlans.find((p) => p.incidentId === targetIncident.id) || null
+      : commandPlans[0] || null;
+    const scopedStructures = targetIncident
+      ? commandStructures.filter((s) => s.incidentId === targetIncident.id)
+      : commandStructures;
+    const scopedOrders = targetIncident
+      ? commandOrders.filter((o) => o.incidentId === targetIncident.id)
+      : commandOrders;
+
+    return {
+      tenant: activeTenant,
+      incident: targetIncident,
+      markers: scopedMarkers,
+      drawings: scopedDrawings,
+      vehicles: mergedVehicles,
+      commandPlan: scopedPlan,
+      commandStructures: scopedStructures,
+      commandOrders: scopedOrders,
+    };
+  };
+
+  const handleExportFallbackPdf = (incidentId?: string) => {
+    exportTacticalFallbackPdf(buildFallbackExportPayload(incidentId));
+  };
+
+  const handlePrintFallback = (incidentId?: string) => {
+    setPrintIncidentId(incidentId);
+    window.setTimeout(() => {
+      window.print();
+    }, 80);
+  };
+
+  const printPayload = buildFallbackExportPayload(printIncidentId);
+
+  return (
+    <>
+      <div className="no-print min-h-screen bg-[#050914] text-slate-100 flex flex-col">
+        {quotaBanner}
+
+        <div className="flex-1 flex min-h-0">
         {/* Desktop Sidebar (260px) */}
         <aside className="hidden lg:block w-[264px] shrink-0 sticky top-0 h-screen">
           {sidebarContent}
@@ -692,6 +773,40 @@ function AppContent() {
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
+                onClick={() => handleExportFallbackPdf(undefined)}
+                title="PDF-Lagekarte & FwDV 100 Analog-Rückfall herunterladen"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-200 bg-[#0b1224] border border-slate-700/80 hover:bg-[#121d38] rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <FileDown className="w-3.5 h-3.5 text-rose-400" />
+                PDF-Rückfall
+              </button>
+              <button
+                type="button"
+                onClick={() => handlePrintFallback(undefined)}
+                title="Analog-Rückfallbogen drucken"
+                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-200 bg-[#0b1224] border border-slate-700/80 hover:bg-[#121d38] rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <Printer className="w-3.5 h-3.5 text-slate-300" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setChatDrawerOpen((o) => !o)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                  chatDrawerOpen
+                    ? 'bg-blue-600 border-blue-500 text-white'
+                    : 'bg-[#0b1224] border-slate-700/80 text-slate-200 hover:bg-[#121d38]'
+                }`}
+              >
+                <MessageSquare className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Chat</span>
+                {unreadChatCount > 0 && (
+                  <span className="font-mono-tabular text-[11px] font-bold text-emerald-300">
+                    +{unreadChatCount}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
                 onClick={() => void refreshOperationalData()}
                 disabled={loadingData}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-200 bg-[#0b1224] border border-slate-700/80 hover:bg-[#121d38] rounded-lg transition-colors whitespace-nowrap shrink-0"
@@ -699,7 +814,7 @@ function AppContent() {
                 <RefreshCw
                   className={`w-3.5 h-3.5 text-sky-400 ${loadingData ? 'animate-spin' : ''}`}
                 />
-                Aktualisieren
+                <span className="hidden sm:inline">Aktualisieren</span>
               </button>
             </div>
           </header>
@@ -748,6 +863,8 @@ function AppContent() {
                 markers={markers}
                 drawings={drawings}
                 announcements={announcements}
+                chatMessages={chatMessages}
+                chatError={chatError}
                 commandStructures={commandStructures}
                 commandOrders={commandOrders}
                 baselineSeeded={baselineSeeded}
@@ -756,9 +873,10 @@ function AppContent() {
                 onRefresh={refreshOperationalData}
                 onNavigate={setActiveSection}
                 onOpenNewIncident={handleOpenNewIncident}
-                onJumpToHotspot={handleJumpToHotspot}
                 onFocusCoordinates={handleFocusCoordinates}
                 onOpenIncidentOnMap={handleOpenIncidentOnMap}
+                onExportFallbackPdf={handleExportFallbackPdf}
+                onPrintFallback={handlePrintFallback}
               />
             )}
 
@@ -778,6 +896,8 @@ function AppContent() {
                 onRefresh={refreshOperationalData}
                 onPlaceStructureOnMap={handlePlaceStructureOnMap}
                 onOpenIncidentOnMap={handleOpenIncidentOnMap}
+                onExportFallbackPdf={handleExportFallbackPdf}
+                onPrintFallback={handlePrintFallback}
               />
             )}
 
@@ -799,6 +919,19 @@ function AppContent() {
                 onConsumePendingStructure={() => setPendingStructureToPlace(null)}
                 onRefresh={refreshOperationalData}
                 onOpenIncidentNote={handleOpenIncidentNote}
+                onExportFallbackPdf={handleExportFallbackPdf}
+                onPrintFallback={handlePrintFallback}
+              />
+            )}
+
+            {activeSection === 'chat' && (
+              <LiveChatPanel
+                currentUser={profile}
+                activeTenant={activeTenant}
+                incidents={incidents}
+                messages={chatMessages}
+                chatError={chatError}
+                variant="full"
               />
             )}
 
@@ -879,7 +1012,42 @@ function AppContent() {
           </main>
         </div>
       </div>
+
+      {/* Global Slide-Over Real-Time Chat Drawer */}
+      {chatDrawerOpen && (
+        <div className="fixed inset-0 z-50 flex justify-end">
+          <div
+            className="flex-1 bg-black/55"
+            onClick={() => setChatDrawerOpen(false)}
+            aria-hidden="true"
+          />
+          <div className="w-full max-w-[440px] h-full border-l border-slate-800 shadow-2xl">
+            <LiveChatPanel
+              currentUser={profile}
+              activeTenant={activeTenant}
+              incidents={incidents}
+              messages={chatMessages}
+              chatError={chatError}
+              variant="drawer"
+              onClose={() => setChatDrawerOpen(false)}
+            />
+          </div>
+        </div>
+      )}
     </div>
+
+    {/* Dedicated A4-Landscape Print Sheet for Analog Fallback (Magnetic Board / Foils) */}
+    <AnalogPrintSheet
+      tenant={printPayload.tenant}
+      incident={printPayload.incident}
+      markers={printPayload.markers}
+      drawings={printPayload.drawings}
+      vehicles={printPayload.vehicles}
+      commandPlan={printPayload.commandPlan}
+      commandStructures={printPayload.commandStructures}
+      commandOrders={printPayload.commandOrders}
+    />
+  </>
   );
 }
 

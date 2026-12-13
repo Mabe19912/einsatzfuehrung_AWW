@@ -5,13 +5,14 @@ import {
   Building2,
   Car,
   CheckCircle2,
-  Droplets,
-  FileText,
+  FileDown,
   Flame,
+  GitBranch,
   KeyRound,
   LogIn,
   Mail,
   Map as MapIcon,
+  MessageSquare,
   Shield,
   Truck,
   UserPlus,
@@ -280,15 +281,15 @@ export const LoginView: React.FC<LoginViewProps> = ({
               <div className="lg:col-span-7 flex flex-col justify-between gap-8 py-2">
                 <div className="space-y-6">
                   <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-sky-400">
-                    <span>Digitale Einsatzleitung</span>
+                    <span>FwDV 100 &amp; DV 102</span>
                     <span aria-hidden="true" className="text-slate-600">
                       ·
                     </span>
-                    <span>DV 102 &amp; Weißes Blatt</span>
+                    <span>Echtzeit-Kommunikation</span>
                     <span aria-hidden="true" className="text-slate-600">
                       ·
                     </span>
-                    <span>Für Feuerwehren, Ämter &amp; Kommunen</span>
+                    <span>Analog-Rückfall (PDF &amp; Druck)</span>
                   </div>
 
                   <h1
@@ -298,16 +299,16 @@ export const LoginView: React.FC<LoginViewProps> = ({
                       textWrap: 'balance',
                     }}
                   >
-                    Klare Lage. Schnelle Entscheidungen im Einsatz.
+                    Digitale Einsatzführung. Klar im Bild, sicher im Rückfall.
                   </h1>
 
                   <p className="text-base text-slate-300 leading-relaxed max-w-2xl">
-                    <strong className="text-white font-semibold">{APP_BRAND_NAME}</strong> bündelt
-                    digitale Lagekarten, Taktische Zeichen, Einsatzberichte-Notizen,
-                    Fahrzeugverwaltung mit Live-Einsatzbindung, BAM-Gefahrgutdaten,
-                    OpenFireMap-Hydrantenkarten und Fahrzeug-Rettungskarten in einer schnellen,
-                    mandantenfähigen Führungsplattform — sofort nutzbar im ELW, im Gerätehaus oder
-                    mobil an der Einsatzstelle.
+                    <strong className="text-white font-semibold">{APP_BRAND_NAME}</strong> bildet
+                    den vollständigen Führungsvorgang nach FwDV 100, die digitale Lagekarte nach
+                    DV 102 (Karte, Satellit &amp; Weißes Blatt), schriftliche
+                    Just-in-Time-Kommunikation für alle Kräfte, Fahrzeugbindung mit eigenen
+                    Grafiken sowie den 1-Klick-Export als PDF-Lagekarte oder Ausdruck für
+                    Magnettafel und Folie in einer Plattform ab.
                   </p>
 
                   <div className="flex flex-wrap items-center gap-4 pt-1">
@@ -323,7 +324,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                       href="#module"
                       className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-slate-300 hover:text-white transition-colors whitespace-nowrap"
                     >
-                      Einsatzmodule ansehen
+                      Was wir abbilden
                       <ArrowDown className="w-4 h-4 text-sky-400" />
                     </a>
                   </div>
@@ -339,17 +340,19 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   />
                   <div className="space-y-1 min-w-0">
                     <div className="text-xs font-medium text-slate-400 flex flex-wrap items-center gap-2">
-                      <span className="text-emerald-400 font-semibold">Aktiver Pilotbetrieb</span>
+                      <span className="text-emerald-400 font-semibold">Aktiver Führungsbereich</span>
                       <span aria-hidden="true">·</span>
-                      <span>{publicTenants.length === 1 ? 'Amt Warnow-West' : `${publicTenants.length} freigegebene Bereiche`}</span>
+                      <span className="text-white font-semibold">
+                        {publicTenants.length === 1 ? 'Amt Warnow-West' : `${publicTenants.length} freigegebene Bereiche`}
+                      </span>
                     </div>
                     <div className="text-base font-semibold text-white">
-                      Autark in jeder Ortsfeuerwehr — gemeinsam im Amtsverbund.
+                      Digital im Einsatz führen — bei Technikausfall nahtlos analog weiterarbeiten.
                     </div>
                     <p className="text-xs text-slate-400 leading-relaxed max-w-xl">
-                      Jedes freigeschaltete Amt arbeitet im eigenen, klar abgegrenzten
-                      Führungsbereich. Weitere Ämter, Städte und Gemeinden werden schrittweise nach
-                      individueller Einrichtung freigegeben.
+                      Alle Lagekarten, Abschnitte, Bereitstellungsräume, Schadenskonten und Befehle
+                      lassen sich jederzeit als A4-PDF oder Druckbogen mit Suchraster A1–H6 für
+                      Magnettafel und Klarsichtfolie ausgeben.
                     </p>
                   </div>
                 </div>
@@ -763,27 +766,27 @@ export const LoginView: React.FC<LoginViewProps> = ({
             {/* Full-Width 4-Column Factual Capability Strip below Hero Split */}
             <div className="mt-8 grid grid-cols-2 lg:grid-cols-4 bg-[#0b1224] border border-slate-800/90 rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-slate-800/90">
               <div className="p-5">
-                <div className="text-2xl font-bold font-mono-tabular text-white">60+</div>
+                <div className="text-2xl font-bold font-mono-tabular text-amber-400">FwDV 100</div>
                 <div className="text-xs text-slate-400 mt-1">
-                  Taktische Zeichen (DV 102) &amp; Objekt-Symbolbilder
+                  Führungskreislauf, Abschnitte (EA/UA), Bereitstellungsräume &amp; Schadenskonten
                 </div>
               </div>
               <div className="p-5">
-                <div className="text-2xl font-bold font-mono-tabular text-sky-400">BAM DGG</div>
+                <div className="text-2xl font-bold font-mono-tabular text-sky-400">DV 102</div>
                 <div className="text-xs text-slate-400 mt-1">
-                  Live-Gefahrgutdatenbank nach UN-Nummer &amp; ADR
+                  60+ Taktische Zeichen, Karte, Satellit &amp; Weißes Blatt
                 </div>
               </div>
               <div className="p-5">
-                <div className="text-2xl font-bold font-mono-tabular text-white">OpenFireMap</div>
+                <div className="text-2xl font-bold font-mono-tabular text-emerald-400">Just-in-Time</div>
                 <div className="text-xs text-slate-400 mt-1">
-                  Hydranten- &amp; Löschwasserkarte je Gemeinde
+                  Schriftlicher Echtzeit-Chat für alle beteiligten Kräfte
                 </div>
               </div>
               <div className="p-5">
-                <div className="text-2xl font-bold font-mono-tabular text-sky-400">ISO 17840</div>
+                <div className="text-2xl font-bold font-mono-tabular text-rose-400">PDF &amp; Druck</div>
                 <div className="text-xs text-slate-400 mt-1">
-                  Rettungskarten-Datenbank für Verkehrsunfälle
+                  Analog-Rückfall (A1–H6) für Magnettafel &amp; Klarsichtfolie
                 </div>
               </div>
             </div>
@@ -844,47 +847,49 @@ export const LoginView: React.FC<LoginViewProps> = ({
               {/* Right Stacked Capability Modules */}
               <div className="lg:col-span-5 grid grid-cols-1 gap-5">
                 <div className="bg-[#0b1224] border border-slate-800/90 rounded-xl p-6 space-y-2.5">
-                  <div className="flex items-center gap-2 text-xs font-medium text-sky-400">
-                    <FileText className="w-4 h-4" />
-                    <span>Gekoppelte Dokumentation &amp; Fahrzeugbindung</span>
+                  <div className="flex items-center gap-2 text-xs font-medium text-amber-400">
+                    <GitBranch className="w-4 h-4" />
+                    <span>Konformität nach FwDV 100</span>
                   </div>
                   <h3 className="text-base font-bold text-white">
-                    Einsatzberichte-Notizen &amp; Fahrzeugbestand
+                    Führungsvorgang, Abschnitte &amp; 5-Punkte-Befehle
                   </h3>
                   <p className="text-sm text-slate-400 leading-relaxed">
-                    Erfassen Sie Einsatzstichwort, Kräfte, eingesetzte Fahrzeuge und Maßnahmen
-                    direkt gekoppelt an die Lagekarte. Auf der Karte platzierte Fahrzeuge werden in
-                    allen Listen automatisch farblich als „Im Einsatz gebunden“ hervorgehoben.
+                    Bilden Sie Lagefeststellung (4A-1C-4E), Beurteilung, Entschluss, Einsatzabschnitte
+                    (EA/UA), Bereitstellungsräume (BR) und Schadenskonten (SK) strukturiert ab und
+                    setzen Sie jede Struktur direkt als DV-102-Zeichen auf die Lagekarte.
                   </p>
                 </div>
 
                 <div className="bg-[#0b1224] border border-slate-800/90 rounded-xl p-6 space-y-2.5">
-                  <div className="flex items-center gap-2 text-xs font-medium text-sky-400">
-                    <Flame className="w-4 h-4" />
-                    <span>Sofortwissen an der Einsatzstelle</span>
+                  <div className="flex items-center gap-2 text-xs font-medium text-emerald-400">
+                    <MessageSquare className="w-4 h-4" />
+                    <span>Schriftlich &amp; Just-in-Time</span>
                   </div>
                   <h3 className="text-base font-bold text-white">
-                    BAM-Gefahrgutdatenbank &amp; Rettungskarten
+                    Echtzeit-Kommunikation für alle Kräfte
                   </h3>
                   <p className="text-sm text-slate-400 leading-relaxed">
-                    Suchen Sie Gefahrstoffe sekundenschnell nach UN-Nummer, Stoffname oder
-                    ADR-Code über die BAM-Datenbank (DGG) und rufen Sie herstellerspezifische
-                    Rettungskarten bei Verkehrsunfällen direkt auf.
+                    Alle angemeldeten Benutzer tauschen Lagemeldungen, Nachforderungen und
+                    Kartenhinweise schriftlich in Echtzeit aus — sortiert nach Führung, Lagekarte,
+                    Logistik und Dringend sowie jederzeit als Seitenpanel erreichbar.
                   </p>
                 </div>
               </div>
 
               {/* Bottom Asymmetric Row */}
               <div className="lg:col-span-5 bg-[#0b1224] border border-slate-800/90 rounded-xl p-6 space-y-2.5">
-                <div className="flex items-center gap-2 text-xs font-medium text-sky-400">
-                  <Droplets className="w-4 h-4" />
-                  <span>Löschwasserversorgung</span>
+                <div className="flex items-center gap-2 text-xs font-medium text-rose-400">
+                  <FileDown className="w-4 h-4" />
+                  <span>Ausfallsicherheit im Einsatz</span>
                 </div>
-                <h3 className="text-base font-bold text-white">Hydranten Karte (OpenFireMap)</h3>
+                <h3 className="text-base font-bold text-white">
+                  Analog-Rückfall: PDF-Lagekarte &amp; Direktdruck
+                </h3>
                 <p className="text-sm text-slate-400 leading-relaxed">
-                  Gemeindebezogene Übersicht aller Unterflur- und Überflurhydranten,
-                  Löschwasserzisternen, Saugstellen und Defibrillatoren (AED) mit direkter
-                  Koordinaten- und Entfernungsanzeige.
+                  Mit einem Klick erzeugen Führungskräfte ein kontrastreiches A4-Querformat-PDF
+                  oder einen Sofortausdruck mit Suchraster A1–H6, Zeichen-Index, gebundenen
+                  Fahrzeugen und FwDV-100-Gliederung für Magnettafel und Klarsichtfolie.
                 </p>
               </div>
 
@@ -893,17 +898,16 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 className="lg:col-span-7 bg-[#0b1224] border border-slate-800/90 rounded-xl p-6 space-y-2.5"
               >
                 <div className="flex items-center gap-2 text-xs font-medium text-sky-400">
-                  <Building2 className="w-4 h-4" />
-                  <span>Skalierbare Mandanten-Architektur</span>
+                  <Flame className="w-4 h-4" />
+                  <span>Einsatzunterstützung vor Ort</span>
                 </div>
                 <h3 className="text-base font-bold text-white">
-                  Autark je Ortswehr, gemeinsam im Amt — bereit für weitere Kommunen
+                  Fahrzeuge, Hydrantenkarte, BAM-Gefahrgut &amp; Rettungskarten
                 </h3>
                 <p className="text-sm text-slate-400 leading-relaxed">
-                  Jede Feuerwehr entscheidet mit einem Klick zwischen eigenständigem Autark-Modus
-                  und gemeinsamem Amtsverbund. Neue Ämter, Städte und Gemeinden werden zentral
-                  durch die Plattform-Administration vorbereitet und erst nach individueller
-                  Abstimmung gezielt freigeschaltet.
+                  Integrierte Einsatznotizen, Fahrzeugverwaltung mit eigenen Fahrzeuggrafiken und
+                  Bindungshinweis, OpenFireMap-Hydrantenkarte, BAM-Gefahrgutdatenbank (UN/ADR)
+                  sowie PKW- und E-Auto-Rettungskarten (ISO 17840) — alles ohne Systemwechsel.
                 </p>
               </div>
             </div>
@@ -969,40 +973,9 @@ export const LoginView: React.FC<LoginViewProps> = ({
                       </div>
                     </div>
 
-                    {tenant.id === DEFAULT_TENANT_ID ? (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-px bg-slate-800/80 border border-slate-800 rounded-lg overflow-hidden">
-                        {LOCAL_BRIGADES.map((b) => (
-                          <div
-                            key={b.id}
-                            className="bg-[#080e1d] px-3 py-2 flex items-center justify-between gap-2"
-                          >
-                            <span className="text-xs font-semibold text-white truncate">
-                              {b.name}
-                            </span>
-                            <span className="text-[11px] font-mono-tabular text-sky-400 shrink-0">
-                              {b.radioPrefix.replace('Florian Rostock ', 'FR ')}
-                            </span>
-                          </div>
-                        ))}
-                        <div className="bg-[#080e1d] px-3 py-2 flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-blue-400 truncate">
-                            Amtsverbund
-                          </span>
-                          <span className="text-[11px] font-mono-tabular text-slate-400 shrink-0">
-                            7 Wehren
-                          </span>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="text-xs text-slate-400 leading-relaxed">
-                        <span className="text-slate-300 font-medium">Gemeinden / Orte: </span>
-                        {tenant.municipalities.join(', ') || tenant.seat}
-                      </div>
-                    )}
-
-                    <div className="flex items-center justify-between pt-1">
-                      <span className="text-xs text-slate-500 font-mono-tabular">
-                        {tenant.brigadeCount} {tenant.brigadeCount === 1 ? 'Wehr' : 'Wehren'}
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-800/80">
+                      <span className="text-xs text-slate-400">
+                        FwDV 100 · Lagekarte · Echtzeit-Chat · Analog-Rückfall
                       </span>
                       <button
                         type="button"
@@ -1010,9 +983,9 @@ export const LoginView: React.FC<LoginViewProps> = ({
                           setSelectedTenantId(tenant.id);
                           focusLoginPanel();
                         }}
-                        className="text-xs font-semibold text-sky-400 hover:text-sky-300 transition-colors"
+                        className="text-xs font-semibold text-sky-400 hover:text-sky-300 transition-colors whitespace-nowrap"
                       >
-                        Für diesen Bereich anmelden
+                        Anmelden
                       </button>
                     </div>
                   </div>
@@ -1061,7 +1034,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                       <span>Klare Rollen</span>
                     </div>
                     <p className="text-xs text-slate-400 leading-relaxed">
-                      Getrennte Rechte für Amts-, Gemeinde- und Ortswehrführung sowie Einsatzkräfte.
+                      Rollenbasierter Zugang für Führungskräfte, Abschnittsleitung und Einsatzkräfte.
                     </p>
                   </div>
                 </div>
@@ -1077,10 +1050,10 @@ export const LoginView: React.FC<LoginViewProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-semibold text-slate-300">{APP_BRAND_NAME}</span>
             <span aria-hidden="true">·</span>
-            <span>Digitale Einsatzführung für Feuerwehren, Ämter und Kommunen</span>
+            <span>Digitale Einsatzführung für Ämter und Kommunen</span>
           </div>
           <div className="font-mono-tabular text-slate-400">
-            DV 102 · Lagekarte · BAM DGG · OpenFireMap · ISO 17840
+            FwDV 100 · DV 102 · Echtzeit-Chat · PDF-Rückfall · BAM DGG · OpenFireMap
           </div>
         </div>
       </footer>
