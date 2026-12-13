@@ -239,7 +239,7 @@ service cloud.firestore {
           'createdBy', 'createdAt', 'updatedAt'
         ])
         && isValidString(data.symbolType, 2, 50)
-        && data.category in ['fuehrung', 'einheiten', 'gefahren', 'wasser', 'verkehr']
+        && data.category in ['fuehrung', 'einheiten', 'gefahren', 'wasser', 'verkehr', 'gebaeude', 'zivilfahrzeuge', 'infrastruktur']
         && isValidString(data.label, 1, 100)
         && isValidString(data.callSign, 0, 80)
         && isValidString(data.notes, 0, 500)
@@ -271,7 +271,7 @@ service cloud.firestore {
         && data.points[0].keys().hasOnly(['lat', 'lng'])
         && data.points[0].lat is number && data.points[0].lat >= 53.0 && data.points[0].lat <= 55.0
         && data.points[0].lng is number && data.points[0].lng >= 10.5 && data.points[0].lng <= 13.5
-        && data.color in ['#ef4444', '#3b82f6', '#facc15', '#22c55e', '#f97316', '#ffffff']
+        && data.color in ['#ef4444', '#3b82f6', '#facc15', '#22c55e', '#f97316', '#ffffff', '#0f172a']
         && data.strokeWeight is number && data.strokeWeight >= 2 && data.strokeWeight <= 12
         && isValidString(data.label, 0, 100)
         && isValidBrigadeId(data.brigadeId)

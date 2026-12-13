@@ -13,7 +13,10 @@ export interface TacticalSymbolDefinition {
 
 export const TACTICAL_CATEGORY_LABELS: Record<TacticalCategory, string> = {
   fuehrung: 'Führung & Räume',
-  einheiten: 'Fahrzeuge & Fachdienste',
+  einheiten: 'Einsatzfahrzeuge & Dienste',
+  gebaeude: 'Gebäude & Objekte',
+  zivilfahrzeuge: 'PKW, LKW & Fahrzeuge',
+  infrastruktur: 'Infrastruktur & Anlagen',
   gefahren: 'Schaden & Gefahren',
   wasser: 'Wasserversorgung',
   verkehr: 'Verkehr & A20 / B103',
@@ -294,6 +297,257 @@ export const TACTICAL_SYMBOLS: TacticalSymbolDefinition[] = [
     defaultLabel: 'Zufahrt Einsatzkräfte',
     description: 'Vorgegebene Anfahrtsachse (drehbar)',
     rotatable: true,
+  },
+
+  // Gebäude & Objekte (Symbolbilder)
+  {
+    type: 'WOHNHAUS',
+    shortCode: 'HAUS',
+    label: 'Wohnhaus / Einfamilienhaus',
+    category: 'gebaeude',
+    defaultLabel: 'Wohnhaus',
+    description: 'Einfamilienhaus, Doppelhaus oder Wohngebäude',
+  },
+  {
+    type: 'MEHRFAMILIENHAUS',
+    shortCode: 'MFH',
+    label: 'Mehrfamilienhaus / Wohnblock',
+    category: 'gebaeude',
+    defaultLabel: 'Mehrfamilienhaus',
+    description: 'Mehrgeschossiges Wohngebäude / Reihenhauszeile',
+  },
+  {
+    type: 'HOCHHAUS',
+    shortCode: 'HH',
+    label: 'Hochhaus / Großobjekt',
+    category: 'gebaeude',
+    defaultLabel: 'Hochhaus / Objekt',
+    description: 'Sonderbau, Hochhaus oder Einkaufszentrum (z. B. Ostsee-Park)',
+  },
+  {
+    type: 'INDUSTRIEHALLE',
+    shortCode: 'HALLE',
+    label: 'Industrie- / Gewerbehalle',
+    category: 'gebaeude',
+    defaultLabel: 'Gewerbehalle',
+    description: 'Lagerhalle, Werkstatt, Produktions- oder Gewerbeobjekt',
+  },
+  {
+    type: 'SCHEUNE',
+    shortCode: 'SCHEUNE',
+    label: 'Scheune / Stall / Landwirtschaft',
+    category: 'gebaeude',
+    defaultLabel: 'Scheune / Stall',
+    description: 'Landwirtschaftliches Gebäude, Stallung oder Strohlager',
+  },
+  {
+    type: 'SCHULE_KITA',
+    shortCode: 'SCHULE',
+    label: 'Schule / Kita / Versammlung',
+    category: 'gebaeude',
+    defaultLabel: 'Schule / Kita',
+    description: 'Schulgebäude, Kindergarten oder Gemeindezentrum',
+  },
+  {
+    type: 'KRANKENHAUS',
+    shortCode: 'KH',
+    label: 'Krankenhaus / Pflegeheim',
+    category: 'gebaeude',
+    defaultLabel: 'Pflegeheim / Klinik',
+    description: 'Seniorenheim, Pflegeeinrichtung oder medizinisches Objekt',
+  },
+  {
+    type: 'TANKSTELLE',
+    shortCode: 'TANK',
+    label: 'Tankstelle / Kraftstofflager',
+    category: 'gebaeude',
+    defaultLabel: 'Tankstelle',
+    description: 'Tankstelle, Zapfsäulen oder Kraftstoff-/Öltank',
+  },
+  {
+    type: 'BIOGAS',
+    shortCode: 'BIOGAS',
+    label: 'Biogasanlage / Silo',
+    category: 'gebaeude',
+    defaultLabel: 'Biogasanlage',
+    description: 'Biogas-Fermenter, Güllelager oder landwirtschaftliches Silo',
+  },
+  {
+    type: 'WALD_FLAECHE',
+    shortCode: 'WALD',
+    label: 'Wald / Feld / Vegetation',
+    category: 'gebaeude',
+    defaultLabel: 'Wald / Vegetationsfläche',
+    description: 'Waldstück, Küstenwald, Acker oder Böschungsfläche',
+  },
+
+  // Zivile Fahrzeuge (Symbolbilder, drehbar für VU-Lageskizzen)
+  {
+    type: 'PKW',
+    shortCode: 'PKW',
+    label: 'PKW / Auto',
+    category: 'zivilfahrzeuge',
+    defaultLabel: 'PKW',
+    description: 'Beteiligter PKW / Unfallfahrzeug (drehbar)',
+    rotatable: true,
+  },
+  {
+    type: 'PKW_E',
+    shortCode: 'E-PKW',
+    label: 'Elektro- / Hybridfahrzeug (HV)',
+    category: 'zivilfahrzeuge',
+    defaultLabel: 'E-Auto (HV)',
+    description: 'Hochvolt-PKW / Elektro- oder Hybridfahrzeug (drehbar)',
+    rotatable: true,
+  },
+  {
+    type: 'LKW',
+    shortCode: 'LKW',
+    label: 'LKW / Sattelzug',
+    category: 'zivilfahrzeuge',
+    defaultLabel: 'LKW / Sattelzug',
+    description: 'Schwerlast-LKW, Gliederzug oder Sattelauflieger (drehbar)',
+    rotatable: true,
+  },
+  {
+    type: 'GEFAHRGUT_LKW',
+    shortCode: 'ADR-LKW',
+    label: 'Gefahrgut-LKW / Tankwagen',
+    category: 'zivilfahrzeuge',
+    defaultLabel: 'Tank- / Gefahrgut-LKW',
+    description: 'Tankfahrzeug oder Gefahrguttransporter mit Warntafel (drehbar)',
+    rotatable: true,
+  },
+  {
+    type: 'BUS',
+    shortCode: 'BUS',
+    label: 'Linien- / Reisebus',
+    category: 'zivilfahrzeuge',
+    defaultLabel: 'Bus',
+    description: 'Linienbus, Schulbus oder Reisebus (MANV-Potenzial, drehbar)',
+    rotatable: true,
+  },
+  {
+    type: 'TRANSPORTER',
+    shortCode: 'VAN',
+    label: 'Transporter / Wohnmobil',
+    category: 'zivilfahrzeuge',
+    defaultLabel: 'Transporter / Camper',
+    description: 'Kleintransporter, Lieferwagen oder Wohnmobil (drehbar)',
+    rotatable: true,
+  },
+  {
+    type: 'TRAKTOR',
+    shortCode: 'AGRAR',
+    label: 'Traktor / Landmaschine',
+    category: 'zivilfahrzeuge',
+    defaultLabel: 'Traktor / Maschine',
+    description: 'Traktor, Mähdrescher oder Baumaschine (drehbar)',
+    rotatable: true,
+  },
+  {
+    type: 'MOTORRAD',
+    shortCode: 'KRAD',
+    label: 'Motorrad / Zweirad',
+    category: 'zivilfahrzeuge',
+    defaultLabel: 'Motorrad',
+    description: 'Motorrad, Roller oder Fahrrad bei VU (drehbar)',
+    rotatable: true,
+  },
+  {
+    type: 'ZUG_BAHN',
+    shortCode: 'ZUG',
+    label: 'Zug / Schienenfahrzeug',
+    category: 'zivilfahrzeuge',
+    defaultLabel: 'Zug / Bahn',
+    description: 'Regionalzug, Güterzug oder Triebwagen auf Bahnstrecke',
+    rotatable: true,
+  },
+
+  // Infrastruktur & Anlagen (Symbolbilder)
+  {
+    type: 'STRASSE_A20',
+    shortCode: 'STR',
+    label: 'Straße / Autobahnabschnitt',
+    category: 'infrastruktur',
+    defaultLabel: 'Fahrbahn / Straße',
+    description: 'Fahrbahn, Kreuzung oder A20/B103-Spur für Skizzen (drehbar)',
+    rotatable: true,
+  },
+  {
+    type: 'BRUECKE',
+    shortCode: 'BRÜCKE',
+    label: 'Brücke / Überführung',
+    category: 'infrastruktur',
+    defaultLabel: 'Brücke / Überführung',
+    description: 'Straßen-, Autobahn- oder Warnow-Brücke (drehbar)',
+    rotatable: true,
+  },
+  {
+    type: 'BAHNSTRECKE',
+    shortCode: 'BAHN',
+    label: 'Bahnstrecke / Bahnübergang',
+    category: 'infrastruktur',
+    defaultLabel: 'Bahnübergang / Gleis',
+    description: 'DB-Gleisanlage, Oberleitung oder Bahnübergang (drehbar)',
+    rotatable: true,
+  },
+  {
+    type: 'STROM_TRAFO',
+    shortCode: 'TRAFO',
+    label: 'Trafostation / Hochspannung',
+    category: 'infrastruktur',
+    defaultLabel: 'Strom / Trafo',
+    description: 'Trafostation, Freileitung oder Hochspannungsgefahr',
+  },
+  {
+    type: 'GASLEITUNG',
+    shortCode: 'GAS',
+    label: 'Gasleitung / Absperrschieber',
+    category: 'infrastruktur',
+    defaultLabel: 'Gasleitung / Schieber',
+    description: 'Gas-Hauptleitung, Hausanschluss oder Absperrarmatur',
+  },
+  {
+    type: 'WINDKRAFT',
+    shortCode: 'WEA',
+    label: 'Windkraftanlage (WEA)',
+    category: 'infrastruktur',
+    defaultLabel: 'Windkraftanlage',
+    description: 'Windenergieanlage (z. B. Stäbelow / Ziesendorf / Kritzmow)',
+  },
+  {
+    type: 'PV_ANLAGE',
+    shortCode: 'PV',
+    label: 'Photovoltaik / Solarpark',
+    category: 'infrastruktur',
+    defaultLabel: 'PV-Anlage / Solar',
+    description: 'Photovoltaik-Dachanlage, Freiflächen-Solarpark oder Batteriespeicher',
+  },
+  {
+    type: 'GEWAESSER',
+    shortCode: 'FLUSS',
+    label: 'Fluss / Graben / Gewässer',
+    category: 'infrastruktur',
+    defaultLabel: 'Gewässer / Graben',
+    description: 'Warnow, Bachlauf, Graben oder Überflutungsbereich (drehbar)',
+    rotatable: true,
+  },
+  {
+    type: 'HUBSCHRAUBER_LP',
+    shortCode: 'H-LP',
+    label: 'Hubschrauber-Landeplatz (H)',
+    category: 'infrastruktur',
+    defaultLabel: 'Landeplatz (H)',
+    description: 'Ausgeleuchteter & gesicherter Hubschrauber-Landeplatz',
+  },
+  {
+    type: 'PERSON_VERMISST',
+    shortCode: 'PERS',
+    label: 'Person / Verletzte / Betroffene',
+    category: 'infrastruktur',
+    defaultLabel: 'Person / Betroffene',
+    description: 'Standort vermisster, verletzter oder zu betreuender Personen',
   },
 ];
 
@@ -977,6 +1231,420 @@ export const TacticalSymbolSvg: React.FC<TacticalSymbolSvgProps> = ({
             <line x1="24" y1="35" x2="24" y2="14" stroke="#FFFFFF" strokeWidth="3.5" strokeLinecap="round" />
             <polygon points="24,9 16,19 32,19" fill="#FFFFFF" />
           </g>
+        </svg>
+      );
+
+    // Gebäude & Objekte (Symbolbilder)
+    case 'WOHNHAUS':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <rect x="10" y="21" width="28" height="21" rx="1.5" fill="#F8FAFC" stroke="#0F172A" strokeWidth="2.2" />
+          <polygon points="5,23 24,7 43,23" fill="#DC2626" stroke="#0F172A" strokeWidth="2.2" strokeLinejoin="round" />
+          <rect x="31" y="10" width="5" height="9" fill="#991B1B" stroke="#0F172A" strokeWidth="1.8" />
+          <rect x="20" y="30" width="8" height="12" rx="1" fill="#92400E" stroke="#0F172A" strokeWidth="1.6" />
+          <rect x="13" y="25" width="5" height="5" fill="#38BDF8" stroke="#0F172A" strokeWidth="1.4" />
+          <rect x="30" y="25" width="5" height="5" fill="#38BDF8" stroke="#0F172A" strokeWidth="1.4" />
+        </svg>
+      );
+
+    case 'MEHRFAMILIENHAUS':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <rect x="7" y="9" width="34" height="34" rx="2" fill="#E2E8F0" stroke="#0F172A" strokeWidth="2.2" />
+          <rect x="7" y="9" width="34" height="5" fill="#475569" stroke="#0F172A" strokeWidth="1.8" />
+          <rect x="11" y="17" width="5" height="4.5" fill="#0284C7" stroke="#0F172A" strokeWidth="1.2" />
+          <rect x="21.5" y="17" width="5" height="4.5" fill="#0284C7" stroke="#0F172A" strokeWidth="1.2" />
+          <rect x="32" y="17" width="5" height="4.5" fill="#0284C7" stroke="#0F172A" strokeWidth="1.2" />
+          <rect x="11" y="25" width="5" height="4.5" fill="#0284C7" stroke="#0F172A" strokeWidth="1.2" />
+          <rect x="21.5" y="25" width="5" height="4.5" fill="#0284C7" stroke="#0F172A" strokeWidth="1.2" />
+          <rect x="32" y="25" width="5" height="4.5" fill="#0284C7" stroke="#0F172A" strokeWidth="1.2" />
+          <rect x="11" y="33" width="5" height="4.5" fill="#0284C7" stroke="#0F172A" strokeWidth="1.2" />
+          <rect x="32" y="33" width="5" height="4.5" fill="#0284C7" stroke="#0F172A" strokeWidth="1.2" />
+          <rect x="20.5" y="33" width="7" height="10" fill="#64748B" stroke="#0F172A" strokeWidth="1.5" />
+        </svg>
+      );
+
+    case 'HOCHHAUS':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <line x1="24" y1="3" x2="24" y2="9" stroke="#0F172A" strokeWidth="2.2" strokeLinecap="round" />
+          <rect x="12" y="8" width="24" height="35" rx="1.5" fill="#CBD5E1" stroke="#0F172A" strokeWidth="2.2" />
+          <rect x="6" y="23" width="6" height="20" fill="#94A3B8" stroke="#0F172A" strokeWidth="2" />
+          <rect x="36" y="19" width="6" height="24" fill="#94A3B8" stroke="#0F172A" strokeWidth="2" />
+          <rect x="16" y="12" width="4" height="3.5" fill="#0369A1" />
+          <rect x="22" y="12" width="4" height="3.5" fill="#0369A1" />
+          <rect x="28" y="12" width="4" height="3.5" fill="#0369A1" />
+          <rect x="16" y="18.5" width="4" height="3.5" fill="#0369A1" />
+          <rect x="22" y="18.5" width="4" height="3.5" fill="#0369A1" />
+          <rect x="28" y="18.5" width="4" height="3.5" fill="#0369A1" />
+          <rect x="16" y="25" width="4" height="3.5" fill="#0369A1" />
+          <rect x="22" y="25" width="4" height="3.5" fill="#0369A1" />
+          <rect x="28" y="25" width="4" height="3.5" fill="#0369A1" />
+          <rect x="16" y="31.5" width="4" height="3.5" fill="#0369A1" />
+          <rect x="28" y="31.5" width="4" height="3.5" fill="#0369A1" />
+          <rect x="21" y="35" width="6" height="8" fill="#1E293B" />
+        </svg>
+      );
+
+    case 'INDUSTRIEHALLE':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <rect x="34" y="6" width="5.5" height="17" fill="#64748B" stroke="#0F172A" strokeWidth="2" />
+          <polygon
+            points="5,23 15,15 15,23 25,15 25,23 35,15 43,23 43,42 5,42"
+            fill="#CBD5E1"
+            stroke="#0F172A"
+            strokeWidth="2.2"
+            strokeLinejoin="round"
+          />
+          <rect x="10" y="29" width="14" height="13" fill="#475569" stroke="#0F172A" strokeWidth="1.8" />
+          <line x1="10" y1="33" x2="24" y2="33" stroke="#CBD5E1" strokeWidth="1.3" />
+          <line x1="10" y1="37" x2="24" y2="37" stroke="#CBD5E1" strokeWidth="1.3" />
+          <rect x="28" y="27" width="10" height="5" fill="#38BDF8" stroke="#0F172A" strokeWidth="1.5" />
+        </svg>
+      );
+
+    case 'SCHEUNE':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <polygon
+            points="6,24 12,13 24,7 36,13 42,24 40,24 40,42 8,42 8,24"
+            fill="#B45309"
+            stroke="#0F172A"
+            strokeWidth="2.2"
+            strokeLinejoin="round"
+          />
+          <rect x="15" y="25" width="18" height="17" fill="#FDE68A" stroke="#0F172A" strokeWidth="1.8" />
+          <line x1="15" y1="25" x2="33" y2="42" stroke="#78350F" strokeWidth="1.8" />
+          <line x1="33" y1="25" x2="15" y2="42" stroke="#78350F" strokeWidth="1.8" />
+          <rect x="20" y="15" width="8" height="6" fill="#1E293B" stroke="#F8FAFC" strokeWidth="1.2" />
+        </svg>
+      );
+
+    case 'SCHULE_KITA':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <rect x="6" y="20" width="36" height="22" rx="1.5" fill="#FEF3C7" stroke="#0F172A" strokeWidth="2.2" />
+          <polygon points="14,20 24,10 34,20" fill="#2563EB" stroke="#0F172A" strokeWidth="2" strokeLinejoin="round" />
+          <circle cx="24" cy="16.5" r="2.6" fill="#FFFFFF" stroke="#0F172A" strokeWidth="1.2" />
+          <rect x="20" y="30" width="8" height="12" fill="#1D4ED8" stroke="#0F172A" strokeWidth="1.6" />
+          <rect x="10" y="25" width="6" height="5" fill="#38BDF8" stroke="#0F172A" strokeWidth="1.4" />
+          <rect x="32" y="25" width="6" height="5" fill="#38BDF8" stroke="#0F172A" strokeWidth="1.4" />
+          <line x1="24" y1="10" x2="24" y2="4" stroke="#0F172A" strokeWidth="2" />
+          <polygon points="24,4 32,6.5 24,9" fill="#EF4444" stroke="#0F172A" strokeWidth="1" />
+        </svg>
+      );
+
+    case 'KRANKENHAUS':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <rect x="7" y="10" width="34" height="32" rx="2.5" fill="#FFFFFF" stroke="#0F172A" strokeWidth="2.3" />
+          <rect x="21" y="15" width="6" height="16" fill="#DC2626" />
+          <rect x="16" y="20" width="16" height="6" fill="#DC2626" />
+          <rect x="19" y="34" width="10" height="8" fill="#CBD5E1" stroke="#0F172A" strokeWidth="1.6" />
+        </svg>
+      );
+
+    case 'TANKSTELLE':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <rect x="6" y="8" width="36" height="7" rx="1.5" fill="#DC2626" stroke="#0F172A" strokeWidth="2" />
+          <rect x="13" y="19" width="16" height="23" rx="2" fill="#F8FAFC" stroke="#0F172A" strokeWidth="2.2" />
+          <rect x="16" y="22" width="10" height="7" fill="#38BDF8" stroke="#0F172A" strokeWidth="1.4" />
+          <path d="M29 24 H35 V36 C35 38.5, 39 38.5, 39 36 V22 L35 18" fill="none" stroke="#0F172A" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+          <rect x="10" y="40" width="22" height="3.5" fill="#475569" stroke="#0F172A" strokeWidth="1.5" />
+        </svg>
+      );
+
+    case 'BIOGAS':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <path d="M7 24 C7 12, 33 12, 33 24 Z" fill="#16A34A" stroke="#0F172A" strokeWidth="2.2" />
+          <rect x="7" y="24" width="26" height="17" fill="#94A3B8" stroke="#0F172A" strokeWidth="2.2" />
+          <rect x="33" y="17" width="9" height="24" rx="1.5" fill="#CBD5E1" stroke="#0F172A" strokeWidth="2" />
+          <text x="20" y="36" textAnchor="middle" fontSize="8.5" fontWeight="800" fill="#0F172A" fontFamily="JetBrains Mono, monospace">
+            GAS
+          </text>
+        </svg>
+      );
+
+    case 'WALD_FLAECHE':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <ellipse cx="24" cy="40" rx="19" ry="4" fill="#15803D" stroke="#0F172A" strokeWidth="1.6" />
+          <polygon points="15,12 23,28 7,28" fill="#16A34A" stroke="#0F172A" strokeWidth="2" strokeLinejoin="round" />
+          <polygon points="15,20 24,35 6,35" fill="#15803D" stroke="#0F172A" strokeWidth="2" strokeLinejoin="round" />
+          <rect x="13" y="35" width="4" height="5" fill="#78350F" />
+          <polygon points="32,8 41,25 23,25" fill="#22C55E" stroke="#0F172A" strokeWidth="2" strokeLinejoin="round" />
+          <polygon points="32,17 42,34 22,34" fill="#16A34A" stroke="#0F172A" strokeWidth="2" strokeLinejoin="round" />
+          <rect x="30" y="34" width="4" height="6" fill="#78350F" />
+        </svg>
+      );
+
+    // Zivile Fahrzeuge (Symbolbilder, drehbar)
+    case 'PKW':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <g transform={rotTransform}>
+            <path
+              d="M7 28 L10 18 C11 15.5, 14 14, 18 14 H30 C34 14, 37 15.5, 38 18 L41 28 V35 H7 Z"
+              fill="#3B82F6"
+              stroke="#0F172A"
+              strokeWidth="2.2"
+              strokeLinejoin="round"
+            />
+            <polygon points="13,24 15.5,17 32.5,17 35,24" fill="#E0F2FE" stroke="#0F172A" strokeWidth="1.6" />
+            <circle cx="15" cy="36" r="4.2" fill="#1E293B" stroke="#FFFFFF" strokeWidth="1.8" />
+            <circle cx="33" cy="36" r="4.2" fill="#1E293B" stroke="#FFFFFF" strokeWidth="1.8" />
+            <rect x="38" y="27" width="3" height="3.5" fill="#FEF08A" />
+          </g>
+        </svg>
+      );
+
+    case 'PKW_E':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <g transform={rotTransform}>
+            <path
+              d="M7 28 L10 18 C11 15.5, 14 14, 18 14 H30 C34 14, 37 15.5, 38 18 L41 28 V35 H7 Z"
+              fill="#10B981"
+              stroke="#0F172A"
+              strokeWidth="2.2"
+              strokeLinejoin="round"
+            />
+            <polygon points="13,24 15.5,17 32.5,17 35,24" fill="#D1FAE5" stroke="#0F172A" strokeWidth="1.5" />
+            <circle cx="15" cy="36" r="4.2" fill="#1E293B" stroke="#FFFFFF" strokeWidth="1.8" />
+            <circle cx="33" cy="36" r="4.2" fill="#1E293B" stroke="#FFFFFF" strokeWidth="1.8" />
+            <circle cx="35" cy="13" r="8" fill="#FACC15" stroke="#0F172A" strokeWidth="1.8" />
+            <polygon points="36,7 31.5,14 35,14 33.5,19 38.5,12 35,12" fill="#0F172A" />
+          </g>
+        </svg>
+      );
+
+    case 'LKW':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <g transform={rotTransform}>
+            <rect x="4" y="13" width="27" height="21" rx="1.5" fill="#E2E8F0" stroke="#0F172A" strokeWidth="2.2" />
+            <path d="M31 18 H40 L44 24 V34 H31 Z" fill="#2563EB" stroke="#0F172A" strokeWidth="2.2" strokeLinejoin="round" />
+            <polygon points="34,20 39.5,20 41.5,24.5 34,24.5" fill="#BAE6FD" stroke="#0F172A" strokeWidth="1.3" />
+            <circle cx="12" cy="36" r="4" fill="#1E293B" stroke="#FFFFFF" strokeWidth="1.6" />
+            <circle cx="22" cy="36" r="4" fill="#1E293B" stroke="#FFFFFF" strokeWidth="1.6" />
+            <circle cx="37" cy="36" r="4" fill="#1E293B" stroke="#FFFFFF" strokeWidth="1.6" />
+          </g>
+        </svg>
+      );
+
+    case 'GEFAHRGUT_LKW':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <g transform={rotTransform}>
+            <rect x="4" y="14" width="27" height="17" rx="7" fill="#CBD5E1" stroke="#0F172A" strokeWidth="2.2" />
+            <rect x="11" y="18" width="13" height="9" fill="#F97316" stroke="#0F172A" strokeWidth="1.6" />
+            <line x1="11" y1="22.5" x2="24" y2="22.5" stroke="#0F172A" strokeWidth="1.4" />
+            <path d="M31 19 H40 L44 25 V34 H31 Z" fill="#DC2626" stroke="#0F172A" strokeWidth="2.2" strokeLinejoin="round" />
+            <polygon points="34,21 39,21 41,25 34,25" fill="#FEF08A" stroke="#0F172A" strokeWidth="1.2" />
+            <rect x="5" y="31" width="26" height="3" fill="#475569" />
+            <circle cx="12" cy="36" r="3.8" fill="#1E293B" stroke="#FFFFFF" strokeWidth="1.6" />
+            <circle cx="22" cy="36" r="3.8" fill="#1E293B" stroke="#FFFFFF" strokeWidth="1.6" />
+            <circle cx="37" cy="36" r="3.8" fill="#1E293B" stroke="#FFFFFF" strokeWidth="1.6" />
+          </g>
+        </svg>
+      );
+
+    case 'BUS':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <g transform={rotTransform}>
+            <rect x="5" y="13" width="38" height="21" rx="3.5" fill="#F59E0B" stroke="#0F172A" strokeWidth="2.2" />
+            <rect x="8" y="17" width="7" height="7" rx="1" fill="#E0F2FE" stroke="#0F172A" strokeWidth="1.3" />
+            <rect x="17" y="17" width="7" height="7" rx="1" fill="#E0F2FE" stroke="#0F172A" strokeWidth="1.3" />
+            <rect x="26" y="17" width="7" height="7" rx="1" fill="#E0F2FE" stroke="#0F172A" strokeWidth="1.3" />
+            <rect x="35" y="17" width="5.5" height="9" rx="1" fill="#BAE6FD" stroke="#0F172A" strokeWidth="1.3" />
+            <circle cx="14" cy="36" r="4" fill="#1E293B" stroke="#FFFFFF" strokeWidth="1.6" />
+            <circle cx="34" cy="36" r="4" fill="#1E293B" stroke="#FFFFFF" strokeWidth="1.6" />
+          </g>
+        </svg>
+      );
+
+    case 'TRANSPORTER':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <g transform={rotTransform}>
+            <path
+              d="M6 15 H31 L39 22 L42 25 V35 H6 Z"
+              fill="#F8FAFC"
+              stroke="#0F172A"
+              strokeWidth="2.2"
+              strokeLinejoin="round"
+            />
+            <polygon points="29,18 35.5,24 29,24" fill="#38BDF8" stroke="#0F172A" strokeWidth="1.4" />
+            <line x1="25" y1="15" x2="25" y2="35" stroke="#94A3B8" strokeWidth="1.5" />
+            <circle cx="15" cy="36" r="4" fill="#1E293B" stroke="#FFFFFF" strokeWidth="1.6" />
+            <circle cx="34" cy="36" r="4" fill="#1E293B" stroke="#FFFFFF" strokeWidth="1.6" />
+          </g>
+        </svg>
+      );
+
+    case 'TRAKTOR':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <g transform={rotTransform}>
+            <rect x="11" y="11" width="14" height="14" rx="1.5" fill="#16A34A" stroke="#0F172A" strokeWidth="2" />
+            <rect x="14" y="14" width="8" height="7" fill="#BAE6FD" stroke="#0F172A" strokeWidth="1.3" />
+            <rect x="25" y="20" width="15" height="10" rx="1.5" fill="#15803D" stroke="#0F172A" strokeWidth="2" />
+            <line x1="34" y1="20" x2="34" y2="11" stroke="#0F172A" strokeWidth="2.5" strokeLinecap="round" />
+            <circle cx="16" cy="33" r="7.5" fill="#1E293B" stroke="#FACC15" strokeWidth="2.2" />
+            <circle cx="16" cy="33" r="2.5" fill="#FACC15" />
+            <circle cx="36" cy="35" r="4.5" fill="#1E293B" stroke="#FACC15" strokeWidth="1.8" />
+          </g>
+        </svg>
+      );
+
+    case 'MOTORRAD':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <g transform={rotTransform}>
+            <circle cx="12" cy="33" r="6.5" fill="#1E293B" stroke="#FFFFFF" strokeWidth="2" />
+            <circle cx="36" cy="33" r="6.5" fill="#1E293B" stroke="#FFFFFF" strokeWidth="2" />
+            <path d="M12 33 L21 22 H30 L36 33 M27 16 L32 16 L36 33 M16 25 L26 25" fill="none" stroke="#EF4444" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+            <rect x="20" y="19" width="9" height="4.5" rx="2" fill="#0F172A" />
+          </g>
+        </svg>
+      );
+
+    case 'ZUG_BAHN':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <g transform={rotTransform}>
+            <rect x="11" y="7" width="26" height="28" rx="5" fill="#DC2626" stroke="#0F172A" strokeWidth="2.2" />
+            <rect x="15" y="12" width="18" height="10" rx="2" fill="#E0F2FE" stroke="#0F172A" strokeWidth="1.6" />
+            <circle cx="17" cy="29" r="2.5" fill="#FEF08A" stroke="#0F172A" strokeWidth="1.2" />
+            <circle cx="31" cy="29" r="2.5" fill="#FEF08A" stroke="#0F172A" strokeWidth="1.2" />
+            <line x1="15" y1="35" x2="10" y2="43" stroke="#0F172A" strokeWidth="2.8" strokeLinecap="round" />
+            <line x1="33" y1="35" x2="38" y2="43" stroke="#0F172A" strokeWidth="2.8" strokeLinecap="round" />
+            <line x1="11" y1="40" x2="37" y2="40" stroke="#475569" strokeWidth="2.4" />
+          </g>
+        </svg>
+      );
+
+    // Infrastruktur & Anlagen (Symbolbilder)
+    case 'STRASSE_A20':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <g transform={rotTransform}>
+            <rect x="4" y="12" width="40" height="24" rx="2" fill="#334155" stroke="#0F172A" strokeWidth="2.2" />
+            <line x1="4" y1="15.5" x2="44" y2="15.5" stroke="#FFFFFF" strokeWidth="1.5" />
+            <line x1="4" y1="32.5" x2="44" y2="32.5" stroke="#FFFFFF" strokeWidth="1.5" />
+            <line x1="7" y1="24" x2="41" y2="24" stroke="#FACC15" strokeWidth="2.2" strokeDasharray="6 4" />
+          </g>
+        </svg>
+      );
+
+    case 'BRUECKE':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <g transform={rotTransform}>
+            <rect x="4" y="17" width="40" height="6" fill="#64748B" stroke="#0F172A" strokeWidth="2" />
+            <path d="M8 23 V37 H14 V31 C14 25, 34 25, 34 31 V37 H40 V23 Z" fill="#94A3B8" stroke="#0F172A" strokeWidth="2" strokeLinejoin="round" />
+            <line x1="6" y1="13" x2="42" y2="13" stroke="#0F172A" strokeWidth="2" />
+            <line x1="10" y1="13" x2="10" y2="17" stroke="#0F172A" strokeWidth="2" />
+            <line x1="24" y1="13" x2="24" y2="17" stroke="#0F172A" strokeWidth="2" />
+            <line x1="38" y1="13" x2="38" y2="17" stroke="#0F172A" strokeWidth="2" />
+          </g>
+        </svg>
+      );
+
+    case 'BAHNSTRECKE':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <g transform={rotTransform}>
+            <rect x="4" y="15" width="40" height="18" rx="2" fill="#E2E8F0" stroke="#0F172A" strokeWidth="1.8" />
+            <line x1="4" y1="19.5" x2="44" y2="19.5" stroke="#0F172A" strokeWidth="2.4" />
+            <line x1="4" y1="28.5" x2="44" y2="28.5" stroke="#0F172A" strokeWidth="2.4" />
+            <line x1="10" y1="16.5" x2="10" y2="31.5" stroke="#475569" strokeWidth="2.2" />
+            <line x1="19" y1="16.5" x2="19" y2="31.5" stroke="#475569" strokeWidth="2.2" />
+            <line x1="29" y1="16.5" x2="29" y2="31.5" stroke="#475569" strokeWidth="2.2" />
+            <line x1="38" y1="16.5" x2="38" y2="31.5" stroke="#475569" strokeWidth="2.2" />
+            <line x1="17" y1="8" x2="31" y2="20" stroke="#DC2626" strokeWidth="3.2" strokeLinecap="round" />
+            <line x1="31" y1="8" x2="17" y2="20" stroke="#DC2626" strokeWidth="3.2" strokeLinecap="round" />
+          </g>
+        </svg>
+      );
+
+    case 'STROM_TRAFO':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <polygon points="24,5 43,40 5,40" fill="#FACC15" stroke="#0F172A" strokeWidth="2.6" strokeLinejoin="round" />
+          <polygon points="26,15 17,28 24,28 21,37 31,24 24,24" fill="#0F172A" />
+        </svg>
+      );
+
+    case 'GASLEITUNG':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <rect x="4" y="25" width="40" height="10" rx="2" fill="#FACC15" stroke="#0F172A" strokeWidth="2.2" />
+          <rect x="19" y="22" width="10" height="16" rx="1.5" fill="#EAB308" stroke="#0F172A" strokeWidth="2" />
+          <line x1="24" y1="22" x2="24" y2="12" stroke="#0F172A" strokeWidth="3" />
+          <ellipse cx="24" cy="11" rx="9" ry="3.5" fill="#DC2626" stroke="#0F172A" strokeWidth="2" />
+        </svg>
+      );
+
+    case 'WINDKRAFT':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <circle cx="24" cy="24" r="20" fill="#EFF6FF" stroke="#0F172A" strokeWidth="2" />
+          <line x1="24" y1="22" x2="24" y2="42" stroke="#475569" strokeWidth="3.2" strokeLinecap="round" />
+          <line x1="18" y1="42" x2="30" y2="42" stroke="#0F172A" strokeWidth="2.4" strokeLinecap="round" />
+          <line x1="24" y1="22" x2="24" y2="7" stroke="#0284C7" strokeWidth="3.2" strokeLinecap="round" />
+          <line x1="24" y1="22" x2="37" y2="29" stroke="#0284C7" strokeWidth="3.2" strokeLinecap="round" />
+          <line x1="24" y1="22" x2="11" y2="29" stroke="#0284C7" strokeWidth="3.2" strokeLinecap="round" />
+          <circle cx="24" cy="22" r="3" fill="#0F172A" />
+        </svg>
+      );
+
+    case 'PV_ANLAGE':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <circle cx="38" cy="10" r="5" fill="#FACC15" stroke="#0F172A" strokeWidth="1.6" />
+          <polygon points="10,16 38,16 43,36 5,36" fill="#1D4ED8" stroke="#0F172A" strokeWidth="2.2" strokeLinejoin="round" />
+          <line x1="8" y1="26" x2="40" y2="26" stroke="#93C5FD" strokeWidth="1.6" />
+          <line x1="19" y1="16" x2="17" y2="36" stroke="#93C5FD" strokeWidth="1.6" />
+          <line x1="29" y1="16" x2="31" y2="36" stroke="#93C5FD" strokeWidth="1.6" />
+          <line x1="24" y1="36" x2="24" y2="42" stroke="#0F172A" strokeWidth="2.6" />
+          <line x1="17" y1="42" x2="31" y2="42" stroke="#0F172A" strokeWidth="2.4" strokeLinecap="round" />
+        </svg>
+      );
+
+    case 'GEWAESSER':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <g transform={rotTransform}>
+            <rect x="4" y="13" width="40" height="22" rx="5" fill="#0284C7" stroke="#0F172A" strokeWidth="2.2" />
+            <path d="M8 21 Q13 17 18 21 T28 21 T38 21" fill="none" stroke="#FFFFFF" strokeWidth="2.4" strokeLinecap="round" />
+            <path d="M10 28 Q15 24 20 28 T30 28 T40 28" fill="none" stroke="#BAE6FD" strokeWidth="2.2" strokeLinecap="round" />
+          </g>
+        </svg>
+      );
+
+    case 'HUBSCHRAUBER_LP':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <circle cx="24" cy="24" r="19" fill="#16A34A" stroke="#FFFFFF" strokeWidth="2.5" />
+          <circle cx="24" cy="24" r="19" fill="none" stroke="#0F172A" strokeWidth="1.6" />
+          <circle cx="24" cy="24" r="14" fill="none" stroke="#FFFFFF" strokeWidth="2" strokeDasharray="4 3" />
+          <text x="24" y="30" textAnchor="middle" fontSize="17" fontWeight="900" fill="#FFFFFF" fontFamily="JetBrains Mono, monospace">
+            H
+          </text>
+        </svg>
+      );
+
+    case 'PERSON_VERMISST':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <circle cx="24" cy="24" r="19" fill="#FEF3C7" stroke="#D97706" strokeWidth="2.4" />
+          <circle cx="24" cy="14.5" r="4.2" fill="#0F172A" />
+          <path d="M16 25 C16 21, 32 21, 32 25 L30 37 H26 V30 H22 V37 H18 Z" fill="#0F172A" />
         </svg>
       );
 

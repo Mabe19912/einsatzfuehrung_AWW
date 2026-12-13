@@ -32,7 +32,8 @@ export const DRAWING_COLORS: { hex: DrawingColor; label: string; hint: string }[
   { hex: '#facc15', label: 'Gelb', hint: 'Führung / Abschnitt' },
   { hex: '#22c55e', label: 'Grün', hint: 'Rettungsweg / Frei' },
   { hex: '#f97316', label: 'Orange', hint: 'Absperrung / ABC' },
-  { hex: '#ffffff', label: 'Weiß', hint: 'Skizze / Kontrast' },
+  { hex: '#0f172a', label: 'Schwarz', hint: 'Skizze / Weißes Blatt' },
+  { hex: '#ffffff', label: 'Weiß', hint: 'Kontrast / Satellit' },
 ];
 
 // Amtlich geprüfte Adressen & OSM-verifizierte Gebäudekoordinaten aller 7 Ortsfeuerwehren im Amt Warnow-West

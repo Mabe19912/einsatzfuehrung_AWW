@@ -13,15 +13,19 @@ import {
   Crosshair,
   Eraser,
   FilePlus2,
+  FileText,
+  Grid3X3,
   GripVertical,
   Hand,
   Layers,
   Link2,
+  Map as MapIcon,
   PenTool,
   Plus,
   Radar,
   RotateCcw,
   Save,
+  Search,
   Trash2,
   Truck,
   Undo2,
@@ -83,7 +87,13 @@ interface TacticalMapViewProps {
   onOpenIncidentNote?: (incidentId: string) => void;
 }
 
-const GOOGLE_MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
+const RAW_GOOGLE_MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '').trim();
+const GOOGLE_MAPS_API_KEY =
+  RAW_GOOGLE_MAPS_API_KEY.length >= 20 &&
+  !RAW_GOOGLE_MAPS_API_KEY.toUpperCase().includes('MY_GOOGLE_MAPS') &&
+  !RAW_GOOGLE_MAPS_API_KEY.toUpperCase().includes('YOUR_API_KEY')
+    ? RAW_GOOGLE_MAPS_API_KEY
+    : '';
 const DND_MIME = 'application/x-elw-tactical-symbol';
 const DND_VEHICLE_MIME = 'application/x-elw-tactical-vehicle';
 
@@ -314,6 +324,8 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
 }) => {
   const isAdmin = currentUser.role === 'amtswehrfuehrer';
 
+  const [surfaceMode, setSurfaceMode] = useState<'map' | 'whiteboard'>('map');
+  const [showWhiteboardGrid, setShowWhiteboardGrid] = useState(true);
   const [mapTypeId, setMapTypeId] = useState<'roadmap' | 'hybrid' | 'satellite' | 'terrain'>(
     'hybrid'
   );
@@ -334,6 +346,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
   const [paletteCategory, setPaletteCategory] = useState<'amtsfahrzeuge' | TacticalCategory>(
     'amtsfahrzeuge'
   );
+  const [symbolSearch, setSymbolSearch] = useState('');
   const [placingPayload, setPlacingPayload] = useState<PlacingPayload | null>(null);
   const [placementScope, setPlacementScope] = useState<WorkScope>(workMode);
   const [selectedCatalogVehicle, setSelectedCatalogVehicle] = useState<string>(
@@ -985,11 +998,31 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
     }
   };
 
-  const paletteSymbols =
-    paletteCategory === 'amtsfahrzeuge'
+  const trimmedSymbolSearch = symbolSearch.trim().toLowerCase();
+  const paletteSymbols = trimmedSymbolSearch
+    ? TACTICAL_SYMBOLS.filter(
+        (s) =>
+          s.label.toLowerCase().includes(trimmedSymbolSearch) ||
+          s.defaultLabel.toLowerCase().includes(trimmedSymbolSearch) ||
+          s.shortCode.toLowerCase().includes(trimmedSymbolSearch) ||
+          s.description.toLowerCase().includes(trimmedSymbolSearch) ||
+          TACTICAL_CATEGORY_LABELS[s.category].toLowerCase().includes(trimmedSymbolSearch)
+      )
+    : paletteCategory === 'amtsfahrzeuge'
       ? []
       : TACTICAL_SYMBOLS.filter((s) => s.category === paletteCategory);
   const canDeleteSelected = selectedMarker ? canDeleteMarker(selectedMarker) : false;
+
+  const handleSwitchSurfaceMode = (nextMode: 'map' | 'whiteboard') => {
+    setSurfaceMode(nextMode);
+    if (nextMode === 'whiteboard') {
+      if (penColor === '#ffffff') {
+        setPenColor('#0f172a');
+      }
+    } else if (penColor === '#0f172a') {
+      setPenColor('#ef4444');
+    }
+  };
 
   const handleSelectDrawing = useCallback((id: string) => {
     setSelectedMarkerId(null);
@@ -1498,13 +1531,40 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
             </button>
           </div>
 
+          {/* Quick Symbol Search across all DV 102, Buildings, Vehicles & Infrastructure */}
+          <div className="px-2.5 pt-2.5 pb-1.5 bg-[#080e1d]/70">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={symbolSearch}
+                onChange={(e) => setSymbolSearch(e.target.value)}
+                placeholder="Zeichen suchen (Haus, LKW, E-Auto, Trafo...)"
+                className="w-full pl-8 pr-7 py-1.5 text-xs border border-slate-700 rounded-md bg-[#0f1930] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+              />
+              {symbolSearch && (
+                <button
+                  type="button"
+                  onClick={() => setSymbolSearch('')}
+                  aria-label="Suche leeren"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
           {/* Category Selector */}
           <div className="p-2.5 border-b border-slate-800 flex flex-wrap gap-1 bg-[#080e1d]/70">
             <button
               type="button"
-              onClick={() => setPaletteCategory('amtsfahrzeuge')}
-              className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-                paletteCategory === 'amtsfahrzeuge'
+              onClick={() => {
+                setSymbolSearch('');
+                setPaletteCategory('amtsfahrzeuge');
+              }}
+              className={`px-2 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap ${
+                !trimmedSymbolSearch && paletteCategory === 'amtsfahrzeuge'
                   ? 'bg-blue-600 text-white'
                   : 'text-sky-300 hover:text-white hover:bg-[#131f3b]'
               }`}
@@ -1515,9 +1575,12 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
               <button
                 key={cat}
                 type="button"
-                onClick={() => setPaletteCategory(cat)}
-                className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-                  paletteCategory === cat
+                onClick={() => {
+                  setSymbolSearch('');
+                  setPaletteCategory(cat);
+                }}
+                className={`px-2 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap ${
+                  !trimmedSymbolSearch && paletteCategory === cat
                     ? 'bg-blue-600 text-white'
                     : 'text-slate-400 hover:text-white hover:bg-[#131f3b]'
                 }`}
@@ -1529,7 +1592,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
 
           {/* Draggable Symbol List */}
           <div className="p-3 space-y-1.5 flex-1 overflow-y-auto max-h-[380px] xl:max-h-[430px]">
-            {paletteCategory === 'amtsfahrzeuge' ? (
+            {!trimmedSymbolSearch && paletteCategory === 'amtsfahrzeuge' ? (
               sortedAmtVehicles.length === 0 ? (
                 <div className="p-4 rounded-lg border border-dashed border-slate-700 bg-[#080e1d]/70 text-center space-y-1">
                   <div className="text-xs font-semibold text-slate-300">
@@ -1591,6 +1654,15 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                   );
                 })
               )
+            ) : paletteSymbols.length === 0 ? (
+              <div className="p-4 rounded-lg border border-dashed border-slate-700 bg-[#080e1d]/70 text-center space-y-1">
+                <div className="text-xs font-semibold text-slate-300">
+                  Kein Symbol für „{symbolSearch}“ gefunden
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  Versuche z. B. Wohnhaus, Halle, PKW, E-Auto, LKW, Brücke, Trafo oder Hydrant.
+                </p>
+              </div>
             ) : (
               paletteSymbols.map((sym) => {
                 const isSelected =
@@ -1647,32 +1719,76 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
           <div className="bg-[#0b1224] border border-slate-800 rounded-xl overflow-hidden flex flex-col">
             {/* Map Top Toolbar: Map Type + Multi-Color Pen Studio */}
             <div className="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-[#080e1d]">
-              {/* Left: Map Type Switcher */}
-              <div className="flex items-center gap-2 text-xs">
-                <Layers className="w-4 h-4 text-blue-400 shrink-0" />
-                <div className="inline-flex items-center p-0.5 bg-[#0f1930] border border-slate-800 rounded-lg">
-                  {(
-                    [
-                      ['hybrid', 'Hybrid'],
-                      ['roadmap', 'Karte'],
-                      ['satellite', 'Satellit'],
-                      ['terrain', 'Gelände'],
-                    ] as const
-                  ).map(([type, label]) => (
-                    <button
-                      key={type}
-                      type="button"
-                      onClick={() => setMapTypeId(type)}
-                      className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-                        mapTypeId === type
-                          ? 'bg-blue-600 text-white'
-                          : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
+              {/* Left: Surface Mode Switcher (Google Maps vs. Weißes Blatt) + Layer Options */}
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <div className="inline-flex items-center p-0.5 bg-[#0f1930] border border-blue-500/40 rounded-lg">
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchSurfaceMode('map')}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                      surfaceMode === 'map'
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    <MapIcon className="w-3.5 h-3.5" />
+                    Google Maps
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchSurfaceMode('whiteboard')}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                      surfaceMode === 'whiteboard'
+                        ? 'bg-white text-slate-950'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    Weißes Blatt
+                  </button>
                 </div>
+
+                {surfaceMode === 'map' ? (
+                  <div className="flex items-center gap-1.5">
+                    <Layers className="w-4 h-4 text-blue-400 shrink-0 hidden sm:block" />
+                    <div className="inline-flex items-center p-0.5 bg-[#0f1930] border border-slate-800 rounded-lg">
+                      {(
+                        [
+                          ['hybrid', 'Hybrid'],
+                          ['roadmap', 'Karte'],
+                          ['satellite', 'Satellit'],
+                          ['terrain', 'Gelände'],
+                        ] as const
+                      ).map(([type, label]) => (
+                        <button
+                          key={type}
+                          type="button"
+                          onClick={() => setMapTypeId(type)}
+                          className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                            mapTypeId === type
+                              ? 'bg-blue-600 text-white'
+                              : 'text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowWhiteboardGrid((g) => !g)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                      showWhiteboardGrid
+                        ? 'bg-sky-500/20 text-sky-200 border-sky-500/50'
+                        : 'bg-[#0f1930] text-slate-300 border-slate-700 hover:text-white'
+                    }`}
+                  >
+                    <Grid3X3 className="w-3.5 h-3.5" />
+                    {showWhiteboardGrid ? 'Karo-Raster: An' : 'Reinweiß'}
+                  </button>
+                )}
               </div>
 
               {/* Right: Pen Tool, Color Palette, Width & Undo/Clear */}
@@ -1820,18 +1936,31 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
 
             {/* Map Legend Bar */}
             <div className="px-4 py-1.5 bg-[#070d1d] border-b border-slate-800/90 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
-              <div className="flex flex-wrap items-center gap-4">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-blue-500 border border-white/80" />
-                  <span>Amt Warnow-West (eigene Wehren)</span>
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-red-500 border border-white/80" />
-                  <span>Nachbar-Feuerwehren im 15-km-Umkreis</span>
-                </span>
-              </div>
+              {surfaceMode === 'whiteboard' ? (
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="font-semibold text-sky-300">
+                    Taktiktafel „Weißes Blatt“ aktiv
+                  </span>
+                  <span>
+                    Gebäude, Fahrzeuge, Infrastruktur & DV-102-Zeichen frei platzieren oder mit dem
+                    Stift skizzieren.
+                  </span>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-4">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-blue-500 border border-white/80" />
+                    <span>Amt Warnow-West (eigene Wehren)</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-red-500 border border-white/80" />
+                    <span>Nachbar-Feuerwehren im 15-km-Umkreis</span>
+                  </span>
+                </div>
+              )}
               <span className="text-slate-500">
-                Mauszeiger über Zeichen/Wache bewegen für Details · Klick auf Zeichen zum Bearbeiten
+                Mauszeiger über Zeichen bewegen für Details · Klick auf Zeichen zum Bearbeiten /
+                Drehen
               </span>
             </div>
 
@@ -1845,8 +1974,10 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                 isDragOverMap ? 'ring-2 ring-inset ring-blue-400' : ''
               }`}
             >
-              {!GOOGLE_MAPS_API_KEY || useFreeMapEngine ? (
+              {surfaceMode === 'whiteboard' || !GOOGLE_MAPS_API_KEY || useFreeMapEngine ? (
                 <LeafletTacticalMapCanvas
+                  surfaceMode={surfaceMode}
+                  showWhiteboardGrid={showWhiteboardGrid}
                   mapTypeId={mapTypeId}
                   penMode={penMode}
                   cameraTarget={cameraTarget}
@@ -1856,8 +1987,10 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                   markers={filteredMarkers}
                   vehicles={vehicles}
                   selectedMarkerId={selectedMarkerId}
-                  showStations={showStations}
-                  showSurroundingStations={showSurroundingStations}
+                  showStations={surfaceMode === 'whiteboard' ? false : showStations}
+                  showSurroundingStations={
+                    surfaceMode === 'whiteboard' ? false : showSurroundingStations
+                  }
                   onMapClickCoords={(lat, lng) => {
                     if (penMode || !placingPayload) return;
                     void placePayloadAtCoords(placingPayload, lat, lng);
@@ -1872,6 +2005,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                   language="de"
                   region="DE"
                   libraries={['marker']}
+                  onError={() => setUseFreeMapEngine(true)}
                 >
                   <GoogleMap
                     mapId="DEMO_MAP_ID"

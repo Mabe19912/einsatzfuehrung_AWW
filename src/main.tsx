@@ -5,7 +5,6 @@ import './index.css';
 // Google Maps Platform Runtime Auth / Quota Defense & Automatic Map Fallback
 (window as unknown as { gm_authFailure?: () => void }).gm_authFailure = () => {
   window.dispatchEvent(new CustomEvent('gmp-map-fallback'));
-  window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
 };
 
 const origConsoleError = console.error;
@@ -16,8 +15,11 @@ console.error = (...args: unknown[]) => {
     msg.includes('InvalidKeyMapError') ||
     msg.includes('RefererNotAllowedMapError') ||
     msg.includes('ApiNotActivatedMapError') ||
+    msg.includes('ApiProjectMapError') ||
+    msg.includes('ApiTargetBlockedMapError') ||
     msg.includes('BillingNotEnabledMapError') ||
-    msg.includes('MissingKeyMapError')
+    msg.includes('MissingKeyMapError') ||
+    msg.includes('RetiredVersion')
   ) {
     window.dispatchEvent(new CustomEvent('gmp-map-fallback'));
   }

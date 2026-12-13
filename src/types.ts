@@ -36,7 +36,15 @@ export type FmsStatus = '1' | '2' | '3' | '4' | '6';
 
 export type IncidentStatus = 'aktiv' | 'in_bearbeitung' | 'abgeschlossen';
 
-export type TacticalCategory = 'fuehrung' | 'einheiten' | 'gefahren' | 'wasser' | 'verkehr';
+export type TacticalCategory =
+  | 'fuehrung'
+  | 'einheiten'
+  | 'gefahren'
+  | 'wasser'
+  | 'verkehr'
+  | 'gebaeude'
+  | 'zivilfahrzeuge'
+  | 'infrastruktur';
 
 export type ContactCategory = 'gemeinde' | 'wehrfuehrung' | 'infrastruktur' | 'ordnungsamt' | 'leitstelle';
 
@@ -141,7 +149,8 @@ export type DrawingColor =
   | '#facc15'
   | '#22c55e'
   | '#f97316'
-  | '#ffffff';
+  | '#ffffff'
+  | '#0f172a';
 
 export interface DrawingPoint {
   lat: number;

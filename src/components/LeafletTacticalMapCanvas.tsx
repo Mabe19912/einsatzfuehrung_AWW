@@ -19,7 +19,11 @@ export type PixelToLatLngFn = (
   height: number
 ) => DrawingPoint | null;
 
+export type TacticalSurfaceMode = 'map' | 'whiteboard';
+
 interface LeafletTacticalMapCanvasProps {
+  surfaceMode?: TacticalSurfaceMode;
+  showWhiteboardGrid?: boolean;
   mapTypeId: TacticalMapTypeId;
   penMode: boolean;
   cameraTarget: { lat: number; lng: number; zoom: number; nonce: number } | null;
@@ -164,6 +168,8 @@ function buildTacticalMarkerIcon(
 }
 
 export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> = ({
+  surfaceMode = 'map',
+  showWhiteboardGrid = true,
   mapTypeId,
   penMode,
   cameraTarget,
@@ -206,9 +212,10 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
       center: [54.065, 12.055],
       zoom: 11,
       zoomControl: true,
+      attributionControl: surfaceMode === 'map',
     });
 
-    const initialLayers = createBaseLayers(mapTypeId);
+    const initialLayers = surfaceMode === 'whiteboard' ? [] : createBaseLayers(mapTypeId);
     initialLayers.forEach((layer) => layer.addTo(map));
     baseLayersRef.current = initialLayers;
 
@@ -260,7 +267,7 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
     }
   }, [penMode]);
 
-  // Switch tile layers when mapTypeId changes
+  // Switch tile layers when mapTypeId or surfaceMode changes
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -268,6 +275,12 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
     for (const oldLayer of baseLayersRef.current) {
       map.removeLayer(oldLayer);
     }
+
+    if (surfaceMode === 'whiteboard') {
+      baseLayersRef.current = [];
+      return;
+    }
+
     const nextLayers = createBaseLayers(mapTypeId);
     nextLayers.forEach((layer) => {
       layer.addTo(map);
@@ -276,7 +289,7 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
       }
     });
     baseLayersRef.current = nextLayers;
-  }, [mapTypeId]);
+  }, [mapTypeId, surfaceMode]);
 
   // Camera pan/zoom updates
   useEffect(() => {
@@ -295,10 +308,15 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
       if (!drawing.points || drawing.points.length < 2) continue;
       const isSelected = drawing.id === selectedDrawingId;
       const latLngs: [number, number][] = drawing.points.map((p) => [p.lat, p.lng]);
+      // Ensure white strokes drawn on dark satellite maps stay clearly legible on the white sheet
+      const effectiveColor =
+        surfaceMode === 'whiteboard' && drawing.color.toLowerCase() === '#ffffff'
+          ? '#334155'
+          : drawing.color;
 
       const line = L.polyline(latLngs, {
-        color: drawing.color,
-        opacity: isSelected ? 1 : 0.92,
+        color: effectiveColor,
+        opacity: isSelected ? 1 : 0.94,
         weight: isSelected ? drawing.strokeWeight + 3 : drawing.strokeWeight,
         interactive: !penMode,
       });
@@ -312,7 +330,7 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
 
       line.addTo(layer);
     }
-  }, [drawings, selectedDrawingId, penMode]);
+  }, [drawings, selectedDrawingId, penMode, surfaceMode]);
 
   // Render Amt Warnow-West stations (blue) & 15-km surrounding stations (red) with hover-only tooltips
   useEffect(() => {
@@ -469,5 +487,12 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
     }
   }, [markers, vehicles, selectedMarkerId, penMode]);
 
-  return <div ref={containerRef} className="w-full h-full z-0 bg-[#080e1d]" />;
+  const containerClasses =
+    surfaceMode === 'whiteboard'
+      ? showWhiteboardGrid
+        ? 'w-full h-full z-0 tactical-whiteboard-grid'
+        : 'w-full h-full z-0 tactical-whiteboard-plain'
+      : 'w-full h-full z-0 bg-[#080e1d]';
+
+  return <div ref={containerRef} className={containerClasses} />;
 };

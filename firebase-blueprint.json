@@ -125,7 +125,10 @@
       "type": "object",
       "properties": {
         "symbolType": { "type": "string", "minLength": 2, "maxLength": 50 },
-        "category": { "type": "string", "enum": ["fuehrung", "einheiten", "gefahren", "wasser", "verkehr"] },
+        "category": {
+          "type": "string",
+          "enum": ["fuehrung", "einheiten", "gefahren", "wasser", "verkehr", "gebaeude", "zivilfahrzeuge", "infrastruktur"]
+        },
         "label": { "type": "string", "minLength": 1, "maxLength": 100 },
         "callSign": { "type": "string", "maxLength": 80 },
         "notes": { "type": "string", "maxLength": 500 },
@@ -152,7 +155,7 @@
         "points": { "type": "array" },
         "color": {
           "type": "string",
-          "enum": ["#ef4444", "#3b82f6", "#facc15", "#22c55e", "#f97316", "#ffffff"]
+          "enum": ["#ef4444", "#3b82f6", "#facc15", "#22c55e", "#f97316", "#ffffff", "#0f172a"]
         },
         "strokeWeight": { "type": "number" },
         "label": { "type": "string", "maxLength": 100 },
