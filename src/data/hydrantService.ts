@@ -6,6 +6,11 @@ import {
   TenantConfig,
 } from '../types';
 import { DEFAULT_TENANT_ID, getDefaultTenant } from './tenants';
+import { getStationsForTenant } from './fireStationsCatalog';
+
+export interface TenantHydrantAreaConfig extends Omit<MunicipalityMapConfig, 'id'> {
+  id: string;
+}
 
 export const AMT_WARNOW_WEST_BBOX = {
   south: 53.972,
@@ -26,15 +31,189 @@ export function getTenantHydrantBbox(tenant: TenantConfig): HydrantBbox {
     return AMT_WARNOW_WEST_BBOX;
   }
   const latSpan =
-    tenant.type === 'stadt' ? 0.065 : tenant.type === 'gemeinde' ? 0.055 : 0.11;
+    tenant.type === 'stadt' ? 0.065 : tenant.type === 'gemeinde' ? 0.055 : 0.095;
   const lngSpan =
-    tenant.type === 'stadt' ? 0.105 : tenant.type === 'gemeinde' ? 0.09 : 0.17;
+    tenant.type === 'stadt' ? 0.105 : tenant.type === 'gemeinde' ? 0.09 : 0.145;
+
+  let south = tenant.centerLat - latSpan;
+  let north = tenant.centerLat + latSpan;
+  let west = tenant.centerLng - lngSpan;
+  let east = tenant.centerLng + lngSpan;
+
+  const { ownStations } = getStationsForTenant(tenant, 15);
+  if (ownStations.length > 0) {
+    const padLat = 0.028;
+    const padLng = 0.044;
+    for (const st of ownStations) {
+      south = Math.min(south, st.lat - padLat);
+      north = Math.max(north, st.lat + padLat);
+      west = Math.min(west, st.lng - padLng);
+      east = Math.max(east, st.lng + padLng);
+    }
+  }
+
   return {
-    south: Number((tenant.centerLat - latSpan).toFixed(5)),
-    west: Number((tenant.centerLng - lngSpan).toFixed(5)),
-    north: Number((tenant.centerLat + latSpan).toFixed(5)),
-    east: Number((tenant.centerLng + lngSpan).toFixed(5)),
+    south: Number(south.toFixed(5)),
+    west: Number(west.toFixed(5)),
+    north: Number(north.toFixed(5)),
+    east: Number(east.toFixed(5)),
   };
+}
+
+/**
+ * Builds the identical municipality / station map card configs for ANY Amt,
+ * amtsfreie Stadt, or amtsfreie Gemeinde (using the exact handcrafted configs
+ * for Amt Warnow-West and station-derived area configs for all other tenants).
+ */
+export function getAreaConfigsForTenant(tenant: TenantConfig): TenantHydrantAreaConfig[] {
+  if (tenant.id === DEFAULT_TENANT_ID) {
+    return MUNICIPALITY_MAP_CONFIGS;
+  }
+
+  const { ownStations } = getStationsForTenant(tenant, 15);
+
+  if (ownStations.length === 0) {
+    const latPad = 0.032;
+    const lngPad = 0.052;
+    return [
+      {
+        id: tenant.id,
+        name: tenant.name,
+        brigadeName: `Feuerwehr ${tenant.shortName}`,
+        stationAddress: tenant.address || tenant.seat,
+        stationLat: tenant.centerLat,
+        stationLng: tenant.centerLng,
+        centerLat: tenant.centerLat,
+        centerLng: tenant.centerLng,
+        previewZoom: Math.max(tenant.defaultZoom, 12),
+        detailZoom: 14,
+        bounds: [
+          [tenant.centerLat - latPad, tenant.centerLng - lngPad],
+          [tenant.centerLat + latPad, tenant.centerLng + lngPad],
+        ],
+        districts: (tenant.municipalities.length > 0
+          ? tenant.municipalities.slice(0, 5)
+          : [tenant.seat]
+        ).map((m) => ({
+          name: m,
+          lat: tenant.centerLat,
+          lng: tenant.centerLng,
+          zoom: 15,
+        })),
+        waterNotes: `Ortsnetz, Hydranten und Löschwasserentnahmestellen im Gebiet ${tenant.name}.`,
+      },
+    ];
+  }
+
+  const isSingleStation = ownStations.length === 1;
+  const latPad = isSingleStation ? 0.032 : 0.022;
+  const lngPad = isSingleStation ? 0.052 : 0.036;
+
+  return ownStations.map((st) => {
+    const cleanLocality = st.name.replace(/^(FF|BF)\s+/i, '').trim();
+    const areaTitle =
+      tenant.type === 'amt' && !/^(stadt|gemeinde|ostseebad|ostseeheilbad)\b/i.test(cleanLocality)
+        ? cleanLocality
+        : cleanLocality;
+
+    // Extract Ortsteil chips cleanly from station name / address (e.g. "(OT Klein Kussewitz)" or "Lüssow/Karow")
+    const districtNames: string[] = [];
+    const addDistrict = (raw: string) => {
+      const cleaned = raw.trim();
+      if (!cleaned) return;
+      if (!districtNames.some((d) => d.toLowerCase() === cleaned.toLowerCase())) {
+        districtNames.push(cleaned);
+      }
+    };
+
+    if (cleanLocality.includes('/')) {
+      for (const part of cleanLocality.split('/')) {
+        addDistrict(part.replace(/\([^)]*\)/g, ''));
+      }
+    } else {
+      addDistrict(st.shortName);
+    }
+
+    const otMatch = st.address.match(/\(OT\s+([^)]+)\)/i);
+    if (otMatch?.[1]) {
+      addDistrict(otMatch[1]);
+    }
+    const parenMatch = cleanLocality.match(/\(([^)]+)\)/);
+    if (parenMatch?.[1]) {
+      addDistrict(parenMatch[1]);
+    }
+
+    // If a single-station city/municipality lists Ortsteile on the tenant, show them as chips too
+    if (isSingleStation && tenant.municipalities.length > 0) {
+      for (const m of tenant.municipalities.slice(0, 5)) {
+        addDistrict(m);
+      }
+    }
+
+    return {
+      id: st.id,
+      name: areaTitle,
+      brigadeName: st.name,
+      stationAddress: st.address,
+      stationLat: st.lat,
+      stationLng: st.lng,
+      centerLat: st.lat,
+      centerLng: st.lng,
+      previewZoom: isSingleStation ? 13 : 12,
+      detailZoom: 14,
+      bounds: [
+        [Number((st.lat - latPad).toFixed(5)), Number((st.lng - lngPad).toFixed(5))],
+        [Number((st.lat + latPad).toFixed(5)), Number((st.lng + lngPad).toFixed(5))],
+      ],
+      districts: districtNames.map((dName) => ({
+        name: dName,
+        lat: st.lat,
+        lng: st.lng,
+        zoom: 16,
+      })),
+      waterNotes: `Ortsnetz, Hydranten & Löschwasserentnahmestellen im Ausrückebereich ${st.name} (${st.address}).`,
+    };
+  });
+}
+
+export function assignFeatureToTenantArea(
+  lat: number,
+  lng: number,
+  areas: TenantHydrantAreaConfig[]
+): string {
+  if (areas.length === 0) return 'amt';
+
+  const containing = areas.filter(
+    (m) =>
+      lat >= m.bounds[0][0] &&
+      lat <= m.bounds[1][0] &&
+      lng >= m.bounds[0][1] &&
+      lng <= m.bounds[1][1]
+  );
+
+  const candidates = containing.length > 0 ? containing : areas;
+
+  let bestId = candidates[0].id;
+  let bestDistSq = Infinity;
+
+  for (const m of candidates) {
+    const refPoints = [
+      { lat: m.centerLat, lng: m.centerLng },
+      { lat: m.stationLat, lng: m.stationLng },
+      ...m.districts.map((d) => ({ lat: d.lat, lng: d.lng })),
+    ];
+    for (const pt of refPoints) {
+      const dLat = pt.lat - lat;
+      const dLng = (pt.lng - lng) * 0.59;
+      const dSq = dLat * dLat + dLng * dLng;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestId = m.id;
+      }
+    }
+  }
+
+  return bestId;
 }
 
 export const AMT_CENTER = {
@@ -434,7 +613,7 @@ function classifyOsmElement(
   };
 }
 
-const CACHE_STORAGE_KEY_PREFIX = 'openfiremap_hydrants_v2_';
+const CACHE_STORAGE_KEY_PREFIX = 'openfiremap_hydrants_v3_';
 const CACHE_TTL_MS = 30 * 60 * 1000; // 30 Minuten
 
 interface CachedHydrantPayload {

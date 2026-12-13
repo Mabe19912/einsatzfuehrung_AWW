@@ -18,6 +18,8 @@ import {
   Grid3X3,
   GripVertical,
   Hand,
+  HeartPulse,
+  Hospital,
   Layers,
   Link2,
   Map as MapIcon,
@@ -45,6 +47,15 @@ import {
   isBrigadeLeaderRole,
 } from '../data/warnowWest';
 import { getStationsForTenant } from '../data/fireStationsCatalog';
+import {
+  MANV_FLEET_CATEGORY_LABELS,
+  MANV_INCIDENT_KEYWORDS,
+  MANV_STRUCTURE_SYMBOL_TYPES,
+  MANV_VEHICLE_PRESETS,
+  ManvFleetCategory,
+  ManvVehiclePreset,
+  getRegionalHospitalsSorted,
+} from '../data/manvCatalog';
 import { DEFAULT_TENANT_ID, getTenantById } from '../data/tenants';
 import {
   createIncident,
@@ -93,9 +104,11 @@ import {
 } from './TacticalSymbolSvg';
 import { VehicleVisual } from './VehicleVisual';
 import { LeafletTacticalMapCanvas } from './LeafletTacticalMapCanvas';
+import { ManvTriageBar } from './ManvTriageBar';
 import { getSymbolTypeForStructure } from './Fwdv100View';
 
 interface TacticalMapViewProps {
+  mapVariant?: 'standard' | 'manv';
   currentUser: UserProfile;
   activeTenant: TenantConfig;
   workMode: WorkScope;
@@ -340,6 +353,7 @@ interface PlacingPayload {
 }
 
 export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
+  mapVariant = 'standard',
   currentUser,
   activeTenant,
   workMode,
@@ -359,6 +373,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
   onExportFallbackPdf,
   onPrintFallback,
 }) => {
+  const isManv = mapVariant === 'manv';
   const isAdmin = currentUser.role === 'amtswehrfuehrer';
   const isWarnowWest = activeTenant.id === DEFAULT_TENANT_ID;
 
@@ -371,6 +386,10 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
     () => getStationsForTenant(activeTenant, 15),
     [activeTenant]
   );
+  const regionalHospitals = useMemo(
+    () => getRegionalHospitalsSorted(activeTenant.centerLat, activeTenant.centerLng),
+    [activeTenant.centerLat, activeTenant.centerLng]
+  );
   const ownStationsButtonLabel =
     activeTenant.type === 'stadt'
       ? 'Stadt-Wehren'
@@ -379,8 +398,9 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         : 'Amt-Wehren';
 
   const [useFreeMapEngine, setUseFreeMapEngine] = useState<boolean>(!GOOGLE_MAPS_API_KEY);
-  const [showStations, setShowStations] = useState(true);
-  const [showSurroundingStations, setShowSurroundingStations] = useState(true);
+  const [showStations, setShowStations] = useState(!isManv);
+  const [showSurroundingStations, setShowSurroundingStations] = useState(!isManv);
+  const [showHospitals, setShowHospitals] = useState(isManv);
 
   useEffect(() => {
     const onFallback = () => setUseFreeMapEngine(true);
@@ -393,15 +413,17 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
   }, []);
   const [incidentFilter, setIncidentFilter] = useState<string>('all');
   const [paletteCategory, setPaletteCategory] = useState<
-    'amtsfahrzeuge' | 'fwdv100' | TacticalCategory
-  >('amtsfahrzeuge');
+    'manv_flotte' | 'manv_struktur' | 'amtsfahrzeuge' | 'fwdv100' | TacticalCategory
+  >(isManv ? 'manv_flotte' : 'amtsfahrzeuge');
+  const [manvFleetCategory, setManvFleetCategory] = useState<ManvFleetCategory>('mtf');
+  const [manvFleetSearch, setManvFleetSearch] = useState('');
   const [paletteVehicleScope, setPaletteVehicleScope] = useState<'tenant' | 'all'>('tenant');
   const [paletteVehicleSearch, setPaletteVehicleSearch] = useState('');
   const [symbolSearch, setSymbolSearch] = useState('');
   const [placingPayload, setPlacingPayload] = useState<PlacingPayload | null>(null);
   const [placementScope, setPlacementScope] = useState<WorkScope>(workMode);
   const [selectedCatalogVehicle, setSelectedCatalogVehicle] = useState<string>(
-    VEHICLE_TYPE_GROUPS[0].types[0]
+    isManv ? 'GW-San MTF (Bund)' : VEHICLE_TYPE_GROUPS[0].types[0]
   );
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [resettingMap, setResettingMap] = useState(false);
@@ -419,7 +441,9 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
   // New Lagekarte (= auto-create coupled Einsatznotiz) inline modal/bar
   const [newMapModalOpen, setNewMapModalOpen] = useState(false);
   const [newMapTitle, setNewMapTitle] = useState('');
-  const [newMapKeyword, setNewMapKeyword] = useState(INCIDENT_KEYWORDS[6]);
+  const [newMapKeyword, setNewMapKeyword] = useState(
+    isManv ? MANV_INCIDENT_KEYWORDS[0] : INCIDENT_KEYWORDS[6]
+  );
   const [newMapLocation, setNewMapLocation] = useState('');
   const [creatingLagekarte, setCreatingLagekarte] = useState(false);
 
@@ -477,8 +501,9 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
   }, [workMode]);
 
   useEffect(() => {
-    setShowStations(true);
-    setShowSurroundingStations(true);
+    setShowStations(!isManv);
+    setShowSurroundingStations(!isManv);
+    setShowHospitals(isManv);
     setIncidentFilter('all');
     setCameraTarget({
       lat: activeTenant.centerLat,
@@ -486,7 +511,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
       zoom: activeTenant.defaultZoom,
       nonce: Date.now(),
     });
-  }, [activeTenant.id, activeTenant.centerLat, activeTenant.centerLng, activeTenant.defaultZoom]);
+  }, [activeTenant.id, activeTenant.centerLat, activeTenant.centerLng, activeTenant.defaultZoom, isManv]);
 
   useEffect(() => {
     if (focusTarget) {
@@ -554,11 +579,16 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         incidentsRef.current.length + 1
       ).padStart(3, '0')}`;
       const alarmTime = nowLocalInputValue();
-      const inferredKeyword = inferKeywordFromSymbol(symbolType);
+      const inferredKeyword = isManv
+        ? MANV_INCIDENT_KEYWORDS[0]
+        : inferKeywordFromSymbol(symbolType);
       const muniName = isWarnowWest
         ? nearest.municipality
         : activeTenant.municipalities[0] || activeTenant.seat;
-      const title = `Lagekarte ${muniName} – ${triggerLabel}`.slice(0, 155);
+      const title = `${isManv ? 'MANV-Lagekarte' : 'Lagekarte'} ${muniName} – ${triggerLabel}`.slice(
+        0,
+        155
+      );
       const locationStr = `${muniName} (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
       const commander = getScopedOperatorIdentity(currentUser, activeTenant).commanderLine;
 
@@ -578,7 +608,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         personnelCount: 0,
         involvedVehicles: [],
         involvedBrigades: [isWarnowWest ? targetBrigade : muniName],
-        summary: `[${formatClockNow()}] Lagekarte automatisch angelegt (Einsatznotiz ${nextNum}).`,
+        summary: `[${formatClockNow()}] ${isManv ? 'MANV-/RD-Lagekarte' : 'Lagekarte'} automatisch angelegt (Einsatznotiz ${nextNum}).`,
         lat: Number(lat.toFixed(6)),
         lng: Number(lng.toFixed(6)),
         tenantId: activeTenant.id,
@@ -603,6 +633,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
       currentUser,
       flashNotice,
       isAdmin,
+      isManv,
       isWarnowWest,
       placementScope,
     ]
@@ -1192,9 +1223,55 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
           s.description.toLowerCase().includes(trimmedSymbolSearch) ||
           TACTICAL_CATEGORY_LABELS[s.category].toLowerCase().includes(trimmedSymbolSearch)
       )
-    : paletteCategory === 'amtsfahrzeuge'
-      ? []
-      : TACTICAL_SYMBOLS.filter((s) => s.category === paletteCategory);
+    : paletteCategory === 'manv_struktur'
+      ? MANV_STRUCTURE_SYMBOL_TYPES.map((t) => getTacticalSymbol(t))
+      : paletteCategory === 'amtsfahrzeuge' ||
+          paletteCategory === 'manv_flotte' ||
+          paletteCategory === 'fwdv100'
+        ? []
+        : TACTICAL_SYMBOLS.filter((s) => s.category === paletteCategory);
+
+  const filteredManvPresets = useMemo(() => {
+    const q = manvFleetSearch.trim().toLowerCase();
+    return MANV_VEHICLE_PRESETS.filter((item) => {
+      if (!q && item.category !== manvFleetCategory) return false;
+      if (!q) return true;
+      return (
+        item.name.toLowerCase().includes(q) ||
+        item.shortLabel.toLowerCase().includes(q) ||
+        item.subGroup.toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q) ||
+        item.defaultCallSign.toLowerCase().includes(q) ||
+        MANV_FLEET_CATEGORY_LABELS[item.category].toLowerCase().includes(q)
+      );
+    });
+  }, [manvFleetCategory, manvFleetSearch]);
+
+  const groupedManvPresets = useMemo(() => {
+    const map = new Map<string, ManvVehiclePreset[]>();
+    for (const preset of filteredManvPresets) {
+      const existing = map.get(preset.subGroup);
+      if (existing) existing.push(preset);
+      else map.set(preset.subGroup, [preset]);
+    }
+    return Array.from(map.entries());
+  }, [filteredManvPresets]);
+
+  const buildManvPresetPayload = useCallback((preset: ManvVehiclePreset): PlacingPayload => {
+    const notesParts = [
+      MANV_FLEET_CATEGORY_LABELS[preset.category],
+      preset.subGroup,
+      preset.capacityNote || '',
+      preset.description,
+    ].filter(Boolean);
+    return {
+      symbol: getTacticalSymbol(preset.symbolType),
+      customLabel: preset.name,
+      customCallSign: preset.defaultCallSign,
+      customNotes: notesParts.join(' · ').slice(0, 480),
+    };
+  }, []);
+
   const canDeleteSelected = selectedMarker ? canDeleteMarker(selectedMarker) : false;
 
   const handleSwitchSurfaceMode = (nextMode: 'map' | 'whiteboard') => {
@@ -1243,6 +1320,31 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
       setLoggingMeasure(false);
     }
   };
+
+  const handleLogTriageSummary = useCallback(
+    async (summaryLine: string) => {
+      const targetIncident =
+        activeIncident ||
+        (await ensureLinkedIncident(
+          activeTenant.centerLat,
+          activeTenant.centerLng,
+          'MANV-Sichtung',
+          'SICHTUNG'
+        ));
+      await logDetailIntoIncident(targetIncident, summaryLine);
+      await onRefresh();
+      flashNotice(`MANV-Sichtungsstand in Einsatznotiz ${targetIncident.incidentNumber} eingetragen.`);
+    },
+    [
+      activeIncident,
+      activeTenant.centerLat,
+      activeTenant.centerLng,
+      ensureLinkedIncident,
+      flashNotice,
+      logDetailIntoIncident,
+      onRefresh,
+    ]
+  );
 
   const handleResetMap = async (clearData: boolean) => {
     setResettingMap(true);
@@ -1449,12 +1551,18 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
       {/* Header & Layer Filters */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">
-            Digitale Lagekarte {activeTenant.name}
+          <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-2.5">
+            {isManv && <HeartPulse className="w-6 h-6 text-rose-400 shrink-0" />}
+            <span>
+              {isManv
+                ? `MANV- & Rettungsdienst-Lagekarte ${activeTenant.name}`
+                : `Digitale Lagekarte ${activeTenant.name}`}
+            </span>
           </h1>
           <p className="text-sm text-slate-400 mt-0.5">
-            Jedes per Drag &amp; Drop eingefügte Zeichen wird automatisch in der gekoppelten
-            Einsatznotiz protokolliert. Details erscheinen beim Überfahren mit der Maus.
+            {isManv
+              ? 'Taktische Raumordnung für MANV & rettungsdienstliche Großlagen inkl. Sichtungstafel, Katastrophenschutz (KatS / SEG), Medical Task Force (MTF Bund) und Zielkrankenhäusern.'
+              : 'Jedes per Drag & Drop eingefügte Zeichen wird automatisch in der gekoppelten Einsatznotiz protokolliert. Details erscheinen beim Überfahren mit der Maus.'}
           </p>
         </div>
 
@@ -1468,7 +1576,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-500 text-white transition-colors whitespace-nowrap"
           >
             <FilePlus2 className="w-3.5 h-3.5" />
-            Neue Lagekarte
+            {isManv ? 'Neue MANV-Lage' : 'Neue Lagekarte'}
           </button>
 
           {onExportFallbackPdf && (
@@ -1539,6 +1647,19 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
 
           <button
             type="button"
+            onClick={() => setShowHospitals((s) => !s)}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+              showHospitals
+                ? 'bg-emerald-700 text-white border-emerald-500'
+                : 'bg-[#0d162c] text-slate-300 border-slate-700 hover:border-emerald-500/60'
+            }`}
+          >
+            <Hospital className="w-3.5 h-3.5" />
+            Kliniken ({regionalHospitals.length})
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShowStations((s) => !s)}
             className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
               showStations
@@ -1573,7 +1694,9 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         >
           <div className="flex items-center justify-between gap-2">
             <div className="text-xs font-bold text-white">
-              Neue Lagekarte anlegen (erstellt automatisch eine gekoppelte Einsatzbericht-Notiz)
+              {isManv
+                ? 'Neue MANV- / Rettungsdienst-Lage anlegen (erstellt automatisch eine gekoppelte Einsatzbericht-Notiz)'
+                : 'Neue Lagekarte anlegen (erstellt automatisch eine gekoppelte Einsatzbericht-Notiz)'}
             </div>
             <button
               type="button"
@@ -1589,7 +1712,11 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
               maxLength={140}
               value={newMapTitle}
               onChange={(e) => setNewMapTitle(e.target.value)}
-              placeholder="Einsatz- / Lagetitel (z. B. VU B103 Kritzmow)"
+              placeholder={
+                isManv
+                  ? 'Lagetitel (z. B. MANV 2 Busunfall BAB A20 AS Rostock-West)'
+                  : 'Einsatz- / Lagetitel (z. B. VU B103 Kritzmow)'
+              }
               className="px-3 py-2 text-xs border border-slate-700 rounded-lg bg-[#080e1d] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
             />
             <select
@@ -1597,11 +1724,22 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
               onChange={(e) => setNewMapKeyword(e.target.value)}
               className="px-3 py-2 text-xs border border-slate-700 rounded-lg bg-[#080e1d] text-slate-100 focus:outline-none focus:border-blue-500"
             >
-              {INCIDENT_KEYWORDS.map((kw) => (
-                <option key={kw} value={kw}>
-                  {kw}
-                </option>
-              ))}
+              {isManv && (
+                <optgroup label="MANV & Rettungsdienstliche Großlagen">
+                  {MANV_INCIDENT_KEYWORDS.map((kw) => (
+                    <option key={kw} value={kw}>
+                      {kw}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              <optgroup label="Allgemeine Einsatzstichworte">
+                {INCIDENT_KEYWORDS.map((kw) => (
+                  <option key={kw} value={kw}>
+                    {kw}
+                  </option>
+                ))}
+              </optgroup>
             </select>
             <input
               type="text"
@@ -1747,12 +1885,57 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         </div>
       )}
 
-      {/* Quick-Jump Hotspots (All Ämter, amtsfreie Städte & Gemeinden) */}
+      {/* Live MANV Sichtungstafel (SK I–IV + Abtransport) */}
+      {isManv && (
+        <ManvTriageBar
+          storageKey={`manv_triage_${activeTenant.id}_${incidentFilter}`}
+          activeIncidentNumber={activeIncident?.incidentNumber}
+          onLogTriageSummary={handleLogTriageSummary}
+        />
+      )}
+
+      {/* Quick-Jump Hotspots (All Ämter, amtsfreie Städte, Gemeinden & Zielkrankenhäuser) */}
       <div className="bg-[#0b1224] border border-slate-800 rounded-xl px-4 py-2.5 flex items-center gap-2 overflow-x-auto">
         <span className="text-xs font-semibold text-blue-400 whitespace-nowrap shrink-0 mr-1">
           Schnellzugriff:
         </span>
-        {isWarnowWest ? (
+        {isManv && (
+          <>
+            <button
+              type="button"
+              onClick={() =>
+                setCameraTarget({
+                  lat: activeTenant.centerLat,
+                  lng: activeTenant.centerLng,
+                  zoom: activeTenant.defaultZoom,
+                  nonce: Date.now(),
+                })
+              }
+              className="px-2.5 py-1.5 text-xs font-semibold text-sky-300 hover:text-white hover:bg-[#162342] rounded-md transition-colors whitespace-nowrap shrink-0"
+            >
+              {activeTenant.shortName} (Gesamt)
+            </button>
+            {regionalHospitals.slice(0, 5).map((hosp) => (
+              <button
+                key={hosp.id}
+                type="button"
+                onClick={() => {
+                  setShowHospitals(true);
+                  setCameraTarget({
+                    lat: hosp.lat,
+                    lng: hosp.lng,
+                    zoom: 14,
+                    nonce: Date.now(),
+                  });
+                }}
+                className="px-2.5 py-1.5 text-xs font-medium text-emerald-300 hover:text-white hover:bg-emerald-950/60 rounded-md transition-colors whitespace-nowrap shrink-0"
+              >
+                + {hosp.shortName} ({hosp.distanceKm.toFixed(0)} km)
+              </button>
+            ))}
+          </>
+        )}
+        {!isManv && isWarnowWest ? (
           MAP_HOTSPOTS.map((spot) => (
             <button
               key={spot.id}
@@ -1770,7 +1953,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
               {spot.label}
             </button>
           ))
-        ) : (
+        ) : !isManv ? (
           <>
             <button
               type="button"
@@ -1804,7 +1987,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
               </button>
             ))}
           </>
-        )}
+        ) : null}
       </div>
 
       {/* Main Tactical Workspace: Palette (Left) + Map Viewport (Center/Right) */}
@@ -1812,9 +1995,13 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         {/* Left: DV 102 Drag & Drop Tactical Symbols Palette + Full Vehicle/Partner Selector */}
         <aside className="xl:col-span-3 bg-[#0b1224] border border-slate-800 rounded-xl flex flex-col overflow-hidden">
           <div className="px-4 py-3.5 border-b border-slate-800 bg-[#080e1d]">
-            <h2 className="text-sm font-bold text-white">Taktische Zeichen (DV 102)</h2>
+            <h2 className="text-sm font-bold text-white">
+              {isManv ? 'MANV · KatS · MTF Zeichen' : 'Taktische Zeichen (DV 102)'}
+            </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Auf die Karte ziehen (Drag & Drop) – wird automatisch im Bericht erfasst
+              {isManv
+                ? 'RD, Katastrophenschutz, MTF-Teileinheiten & MANV-Räume per Drag & Drop setzen'
+                : 'Auf die Karte ziehen (Drag & Drop) – wird automatisch im Bericht erfasst'}
             </p>
           </div>
 
@@ -1955,6 +2142,34 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
               type="button"
               onClick={() => {
                 setSymbolSearch('');
+                setPaletteCategory('manv_flotte');
+              }}
+              className={`px-2 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap ${
+                !trimmedSymbolSearch && paletteCategory === 'manv_flotte'
+                  ? 'bg-rose-600 text-white'
+                  : 'text-rose-300 hover:text-white hover:bg-[#131f3b]'
+              }`}
+            >
+              RD / KatS / MTF ({MANV_VEHICLE_PRESETS.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSymbolSearch('');
+                setPaletteCategory('manv_struktur');
+              }}
+              className={`px-2 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap ${
+                !trimmedSymbolSearch && paletteCategory === 'manv_struktur'
+                  ? 'bg-rose-600 text-white'
+                  : 'text-rose-300 hover:text-white hover:bg-[#131f3b]'
+              }`}
+            >
+              MANV-Räume ({MANV_STRUCTURE_SYMBOL_TYPES.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSymbolSearch('');
                 setPaletteCategory('amtsfahrzeuge');
               }}
               className={`px-2 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap ${
@@ -1963,7 +2178,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                   : 'text-sky-300 hover:text-white hover:bg-[#131f3b]'
               }`}
             >
-              Fahrzeuge ({vehicles.length})
+              FW-Fahrzeuge ({vehicles.length})
             </button>
             <button
               type="button"
@@ -1997,6 +2212,56 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
               </button>
             ))}
           </div>
+
+          {/* Sub-controls when MANV / KatS / MTF Fleet tab is active */}
+          {!trimmedSymbolSearch && paletteCategory === 'manv_flotte' && (
+            <div className="px-2.5 py-2 border-b border-slate-800 bg-[#080e1d]/80 space-y-1.5">
+              <div className="grid grid-cols-3 gap-1 p-0.5 bg-[#050914] border border-slate-800 rounded-md">
+                {(['rettungsdienst', 'katschutz', 'mtf'] as ManvFleetCategory[]).map((cat) => {
+                  const count = MANV_VEHICLE_PRESETS.filter((p) => p.category === cat).length;
+                  const shortName =
+                    cat === 'rettungsdienst' ? 'RD' : cat === 'katschutz' ? 'KatS / SEG' : 'MTF Bund';
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setManvFleetCategory(cat)}
+                      className={`px-1.5 py-1 text-[10px] font-semibold rounded transition-colors truncate ${
+                        manvFleetCategory === cat
+                          ? cat === 'mtf'
+                            ? 'bg-blue-600 text-white'
+                            : cat === 'katschutz'
+                              ? 'bg-orange-600 text-white'
+                              : 'bg-rose-600 text-white'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {shortName} ({count})
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="relative">
+                <Search className="w-3 h-3 text-slate-500 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={manvFleetSearch}
+                  onChange={(e) => setManvFleetSearch(e.target.value)}
+                  placeholder="RTW, GW-San, KTW-B, MTF, Dekon-V..."
+                  className="w-full pl-7 pr-6 py-1 text-[11px] border border-slate-700 rounded bg-[#0f1930] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+                />
+                {manvFleetSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setManvFleetSearch('')}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* Sub-controls when Vehicles tab is active */}
           {!trimmedSymbolSearch && paletteCategory === 'amtsfahrzeuge' && (
@@ -2049,7 +2314,72 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
 
           {/* Draggable Symbol List */}
           <div className="p-3 space-y-1.5 flex-1 overflow-y-auto max-h-[380px] xl:max-h-[430px]">
-            {!trimmedSymbolSearch && paletteCategory === 'amtsfahrzeuge' ? (
+            {!trimmedSymbolSearch && paletteCategory === 'manv_flotte' ? (
+              groupedManvPresets.length === 0 ? (
+                <div className="p-4 rounded-lg border border-dashed border-slate-700 bg-[#080e1d]/70 text-center space-y-1">
+                  <div className="text-xs font-semibold text-slate-300">
+                    Kein Fahrzeug für „{manvFleetSearch}“ gefunden
+                  </div>
+                  <p className="text-[11px] text-slate-400">
+                    Suche leeren oder zwischen RD, KatS und MTF wechseln.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {groupedManvPresets.map(([subGroup, items]) => (
+                    <div key={subGroup} className="space-y-1.5">
+                      <div className="px-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        {subGroup}
+                      </div>
+                      {items.map((preset) => {
+                        const payload = buildManvPresetPayload(preset);
+                        const isSelected = placingPayload?.customLabel === payload.customLabel;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            draggable
+                            onDragStart={(e) => handlePaletteDragStart(e, payload)}
+                            onDragEnd={handlePaletteDragEnd}
+                            onClick={() => {
+                              setPenMode(false);
+                              setPlacingPayload(isSelected ? null : payload);
+                            }}
+                            className={`w-full text-left p-2.5 rounded-lg border flex items-center gap-2.5 transition-colors cursor-grab active:cursor-grabbing ${
+                              isSelected
+                                ? 'border-blue-500 bg-blue-500/15'
+                                : 'border-slate-800 bg-[#0f1930]/70 hover:border-blue-500/50 hover:bg-[#142240]'
+                            }`}
+                          >
+                            <GripVertical className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                            <div className="shrink-0">
+                              <TacticalSymbolSvg
+                                symbolType={preset.symbolType}
+                                badgeText={preset.shortLabel}
+                                size={36}
+                              />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-semibold text-white truncate">
+                                {preset.name}
+                              </div>
+                              <div className="text-[11px] text-slate-400 truncate">
+                                {preset.description}
+                              </div>
+                              {preset.capacityNote && (
+                                <div className="text-[10px] font-mono-tabular text-sky-300 truncate mt-0.5">
+                                  {preset.capacityNote}
+                                </div>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              )
+            ) : !trimmedSymbolSearch && paletteCategory === 'amtsfahrzeuge' ? (
               paletteVehicles.length === 0 ? (
                 <div className="p-4 rounded-lg border border-dashed border-slate-700 bg-[#080e1d]/70 text-center space-y-1">
                   <div className="text-xs font-semibold text-slate-300">
@@ -2514,6 +2844,12 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                     <span className="w-2.5 h-2.5 rounded-full bg-red-500 border border-white/80" />
                     <span>Nachbar-Feuerwehren im 15-km-Umkreis</span>
                   </span>
+                  {showHospitals && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 border border-white/80" />
+                      <span>Zielkrankenhäuser / Kliniken</span>
+                    </span>
+                  )}
                 </div>
               )}
               <span className="text-slate-500">
@@ -2553,6 +2889,8 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                   showSurroundingStations={
                     surfaceMode === 'whiteboard' ? false : showSurroundingStations
                   }
+                  hospitals={regionalHospitals}
+                  showHospitals={surfaceMode === 'whiteboard' ? false : showHospitals}
                   onMapClickCoords={(lat, lng) => {
                     if (penMode || !placingPayload) return;
                     void placePayloadAtCoords(placingPayload, lat, lng);
@@ -2675,6 +3013,53 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                                   : `FW ${station.shortName}`}
                               </div>
                               <div className="w-2.5 h-2.5 rounded-full bg-blue-500 border-2 border-white shadow-sm -mt-0.5" />
+                            </div>
+                          </AdvancedMarker>
+                        );
+                      })}
+
+                    {/* Regional Zielkrankenhäuser / Hospitals (GREEN, Hover-Only Tooltip) */}
+                    {showHospitals &&
+                      regionalHospitals.map((hosp) => {
+                        const hospKey = `hosp_${hosp.id}`;
+                        const isHovered = hoveredStationKey === hospKey;
+                        return (
+                          <AdvancedMarker
+                            key={hospKey}
+                            position={{ lat: hosp.lat, lng: hosp.lng }}
+                            zIndex={isHovered ? 135 : 28}
+                          >
+                            <div
+                              onMouseEnter={() => setHoveredStationKey(hospKey)}
+                              onMouseLeave={() =>
+                                setHoveredStationKey((cur) => (cur === hospKey ? null : cur))
+                              }
+                              className="relative flex flex-col items-center cursor-default"
+                            >
+                              {isHovered && (
+                                <div className="pointer-events-none absolute bottom-full mb-2 left-1/2 -translate-x-1/2 w-64 p-2.5 rounded-lg bg-[#052e16]/95 border border-emerald-500 shadow-xl text-left z-50">
+                                  <div className="text-xs font-bold text-emerald-300 leading-snug">
+                                    {hosp.name}
+                                  </div>
+                                  <div className="text-[11px] text-slate-100 mt-1">
+                                    {hosp.level}
+                                  </div>
+                                  <div className="text-[11px] text-slate-300 mt-0.5">
+                                    {hosp.address}
+                                  </div>
+                                  <div className="text-[10px] text-slate-400 mt-1">
+                                    {hosp.specialties.join(' · ')}
+                                  </div>
+                                  <div className="text-[10px] text-sky-300 font-mono-tabular mt-1">
+                                    ca. {hosp.distanceKm.toFixed(1)} km ·{' '}
+                                    {hosp.hasHeliport ? 'RTH-Landeplatz' : 'Bodengebunden'}
+                                  </div>
+                                </div>
+                              )}
+                              <div className="px-2 py-0.5 rounded bg-[#052e16]/95 text-emerald-300 text-[10px] font-bold tracking-tight border border-emerald-500 shadow-sm whitespace-nowrap">
+                                + {hosp.shortName}
+                              </div>
+                              <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white shadow-sm -mt-0.5" />
                             </div>
                           </AdvancedMarker>
                         );

@@ -56,6 +56,7 @@ export type AppSection =
   | 'dashboard'
   | 'fwdv100'
   | 'map'
+  | 'manvMap'
   | 'chat'
   | 'incidents'
   | 'vehicles'

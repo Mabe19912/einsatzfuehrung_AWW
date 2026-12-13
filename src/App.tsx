@@ -14,6 +14,7 @@ import {
   FileText,
   Flame,
   GitBranch,
+  HeartPulse,
   Home,
   LogOut,
   Map as MapIcon,
@@ -110,6 +111,7 @@ const NAV_ITEMS: {
   { id: 'dashboard', label: 'Startseite', icon: Home },
   { id: 'fwdv100', label: 'Führung (FwDV 100)', icon: GitBranch },
   { id: 'map', label: 'Lagekarte', icon: MapIcon },
+  { id: 'manvMap', label: 'MANV- / RD-Lagekarte', icon: HeartPulse },
   { id: 'chat', label: 'Einsatz-Chat', icon: MessageSquare },
   { id: 'incidents', label: 'Einsatzberichte-Notizen', icon: FileText },
   { id: 'vehicles', label: 'Fahrzeuge', icon: Truck },
@@ -125,6 +127,7 @@ const SECTION_BREADCRUMBS: Record<AppSection, string> = {
   dashboard: 'Startseite & Aktuelles',
   fwdv100: 'Führungsvorgang & Gliederung (FwDV 100)',
   map: 'Lagekarte (DV 102)',
+  manvMap: 'MANV- & Rettungsdienst-Lagekarte (KatS / MTF)',
   chat: 'Einsatz-Chat (Echtzeit)',
   incidents: 'Einsatzberichte-Notizen',
   vehicles: 'Fahrzeugverwaltung (LK Rostock)',
@@ -1114,6 +1117,33 @@ function AppContent() {
 
             {activeSection === 'map' && (
               <TacticalMapView
+                key="standard-tactical-map"
+                mapVariant="standard"
+                currentUser={profile}
+                activeTenant={activeTenant}
+                workMode={workMode}
+                activeBrigadeId={effectiveBrigadeId}
+                markers={markers}
+                drawings={drawings}
+                incidents={incidents}
+                vehicles={mergedVehicles}
+                commandStructures={commandStructures}
+                focusTarget={mapFocusTarget}
+                pendingVehicleToPlace={pendingVehicleToPlace}
+                onConsumePendingVehicle={() => setPendingVehicleToPlace(null)}
+                pendingStructureToPlace={pendingStructureToPlace}
+                onConsumePendingStructure={() => setPendingStructureToPlace(null)}
+                onRefresh={refreshOperationalData}
+                onOpenIncidentNote={handleOpenIncidentNote}
+                onExportFallbackPdf={handleExportFallbackPdf}
+                onPrintFallback={handlePrintFallback}
+              />
+            )}
+
+            {activeSection === 'manvMap' && (
+              <TacticalMapView
+                key="manv-tactical-map"
+                mapVariant="manv"
                 currentUser={profile}
                 activeTenant={activeTenant}
                 workMode={workMode}

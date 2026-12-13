@@ -113,6 +113,134 @@ export const TACTICAL_SYMBOLS: TacticalSymbolDefinition[] = [
     description: 'Behandlungsplatz / Sichtung bei MANV nach DV 102',
   },
   {
+    type: 'SANEL',
+    shortCode: 'SanEL',
+    label: 'Sanitätseinsatzleitung (SanEL)',
+    category: 'fuehrung',
+    defaultLabel: 'SanEL / EL RD',
+    description: 'Führungsstelle Rettungsdienst & Sanitätsdienst (LNA + OrgL)',
+  },
+  {
+    type: 'LNA',
+    shortCode: 'LNA',
+    label: 'Leitender Notarzt (LNA)',
+    category: 'fuehrung',
+    defaultLabel: 'LNA',
+    description: 'Medizinische Einsatzleitung & Sichtungsverantwortung bei MANV',
+  },
+  {
+    type: 'ORGL',
+    shortCode: 'OrgL',
+    label: 'Organisatorischer Leiter RD (OrgL)',
+    category: 'fuehrung',
+    defaultLabel: 'OrgL RD',
+    description: 'Organisatorisch-taktische Leitung Rettungsdienst & Abtransport',
+  },
+  {
+    type: 'PABL',
+    shortCode: 'PAbl',
+    label: 'Patientenablage (PAbl)',
+    category: 'fuehrung',
+    defaultLabel: 'Patientenablage',
+    description: 'Erstablage für Verletzte im Übergang Gefahrenbereich → Sichtung',
+  },
+  {
+    type: 'SICHTUNG',
+    shortCode: 'TRIAGE',
+    label: 'Sichtungsstelle / Triage',
+    category: 'fuehrung',
+    defaultLabel: 'Sichtung / Triage',
+    description: 'Eingangssichtung nach SK I (Rot), SK II (Gelb), SK III (Grün), SK IV (Blau)',
+  },
+  {
+    type: 'BHP25',
+    shortCode: 'BHP 25',
+    label: 'Behandlungsplatz BHP 25 (KatS)',
+    category: 'fuehrung',
+    defaultLabel: 'BHP 25',
+    description: 'Behandlungsplatz für bis zu 25 Patienten pro Stunde (KatS / SEG)',
+  },
+  {
+    type: 'BHP50',
+    shortCode: 'BHP 50',
+    label: 'Behandlungsplatz BHP 50 (MTF)',
+    category: 'fuehrung',
+    defaultLabel: 'BHP 50 (MTF)',
+    description: 'Großbehandlungsplatz der Medical Task Force (Bund / BBK)',
+  },
+  {
+    type: 'SK1_ROT',
+    shortCode: 'SK I',
+    label: 'Behandlungszone SK I – Rot (Sofort)',
+    category: 'fuehrung',
+    defaultLabel: 'Zone SK I (Rot)',
+    description: 'Akute Lebensgefahr – Sofortbehandlung & prioritärer Abtransport',
+  },
+  {
+    type: 'SK2_GELB',
+    shortCode: 'SK II',
+    label: 'Behandlungszone SK II – Gelb (Dringend)',
+    category: 'fuehrung',
+    defaultLabel: 'Zone SK II (Gelb)',
+    description: 'Schwer verletzt – aufgeschobene Behandlungsdringlichkeit',
+  },
+  {
+    type: 'SK3_GRUEN',
+    shortCode: 'SK III',
+    label: 'Behandlungszone SK III – Grün (Leicht)',
+    category: 'fuehrung',
+    defaultLabel: 'Zone SK III (Grün)',
+    description: 'Leicht verletzt – spätere ambulante Behandlung / Sammelbereich',
+  },
+  {
+    type: 'SK4_BLAU',
+    shortCode: 'SK IV',
+    label: 'Behandlungszone SK IV – Blau (Abwartend)',
+    category: 'fuehrung',
+    defaultLabel: 'Zone SK IV (Blau)',
+    description: 'Ohne Überlebenschance / abwartende palliative Betreuung',
+  },
+  {
+    type: 'TOTENSAMMEL',
+    shortCode: 'EX/†',
+    label: 'Totensammelstelle (Schwarz)',
+    category: 'fuehrung',
+    defaultLabel: 'Totensammelstelle',
+    description: 'Abgeschirmter Bereich für Verstorbene (Übergabe Polizei / Bestatter)',
+  },
+  {
+    type: 'RMHP',
+    shortCode: 'RMHP',
+    label: 'Rettungsmittelhalteplatz (RMHP)',
+    category: 'fuehrung',
+    defaultLabel: 'RMHP',
+    description: 'Halte- und Bereitstellungsplatz für anrückende RTW / KTW / KTW-B',
+  },
+  {
+    type: 'LADEZONE',
+    shortCode: 'LADE',
+    label: 'Ladezone / Patientenabtransport',
+    category: 'fuehrung',
+    defaultLabel: 'Ladezone Abtransport',
+    description: 'Übergabe- und Einladezone für den geregelten Patientenabtransport',
+  },
+  {
+    type: 'BETREUUNG',
+    shortCode: 'BtP',
+    label: 'Betreuungsplatz / Unverletzte',
+    category: 'fuehrung',
+    defaultLabel: 'Betreuungsplatz',
+    description: 'Sammel- und Betreuungsstelle für unverletzte Betroffene & Angehörige',
+  },
+  {
+    type: 'DEKON_V',
+    shortCode: 'DEK-V',
+    label: 'Verletzten-Dekontamination (Dekon-V)',
+    category: 'fuehrung',
+    defaultLabel: 'Dekon-V (Verletzte)',
+    description: 'Dekontaminationsstelle für verletzte Personen (KatS / MTF CBRN)',
+  },
+  {
     type: 'DEKON',
     shortCode: 'DEKON',
     label: 'Dekontaminationsplatz',
@@ -211,12 +339,76 @@ export const TACTICAL_SYMBOLS: TacticalSymbolDefinition[] = [
     description: 'Luftrettung / Hubschrauberlandeplatz absichern',
   },
   {
+    type: 'GRTW',
+    shortCode: 'GRTW',
+    label: 'Großraumrettungswagen (GRTW)',
+    category: 'einheiten',
+    defaultLabel: 'GRTW',
+    description: 'MANV-Großraumrettungswagen für mehrere liegende oder sitzende Patienten',
+  },
+  {
+    type: 'GW_SAN',
+    shortCode: 'GW-San',
+    label: 'GW-San / SEG-Behandlung (KatS)',
+    category: 'einheiten',
+    defaultLabel: 'GW-San',
+    description: 'Gerätewagen Sanität / Behandlungsplatz-Komponente Katastrophenschutz',
+  },
+  {
+    type: 'KTW_B',
+    shortCode: 'KTW-B',
+    label: 'KTW Typ B / NKTW (KatS)',
+    category: 'einheiten',
+    defaultLabel: 'KTW Typ B',
+    description: 'Katastrophenschutz-Krankentransportwagen für 2 liegende Patienten',
+  },
+  {
     type: 'KATS',
     shortCode: 'KatS',
-    label: 'Katastrophenschutz (San/Bt/ABC)',
+    label: 'Katastrophenschutz (San/Bt/Verpfl)',
     category: 'einheiten',
     defaultLabel: 'KatS-Einheit',
-    description: 'GW-San, Betreuungszug, Dekon-P oder ABC-Erkunder',
+    description: 'GW-Bt, Verpflegung, TeSi, ELW KatS oder ABC-Erkunder',
+  },
+  {
+    type: 'MTF_FUE',
+    shortCode: 'MTF Fü',
+    label: 'MTF Führung (FüKW / ELW / KdoW)',
+    category: 'einheiten',
+    defaultLabel: 'MTF Führung',
+    description: 'Medical Task Force (Bund / BBK) – Teileinheit Führung',
+  },
+  {
+    type: 'MTF_BEH',
+    shortCode: 'MTF Beh',
+    label: 'MTF Behandlung (GW-San / LKW-BHP / ArztTrKW)',
+    category: 'einheiten',
+    defaultLabel: 'MTF Behandlung',
+    description: 'Medical Task Force (Bund / BBK) – Teileinheit Behandlung (BHP 50)',
+  },
+  {
+    type: 'MTF_TRANS',
+    shortCode: 'MTF Tr',
+    label: 'MTF Patiententransport (KTW-B ZS)',
+    category: 'einheiten',
+    defaultLabel: 'MTF Transport',
+    description: 'Medical Task Force (Bund / BBK) – Teileinheit Patiententransport',
+  },
+  {
+    type: 'MTF_DEKON',
+    shortCode: 'MTF Dek',
+    label: 'MTF Dekon-V (GW-Dekon V)',
+    category: 'einheiten',
+    defaultLabel: 'MTF Dekon-V',
+    description: 'Medical Task Force (Bund / BBK) – Teileinheit Verletzten-Dekontamination',
+  },
+  {
+    type: 'MTF_LOG',
+    shortCode: 'MTF Log',
+    label: 'MTF Logistik & Versorgung (GW-Log)',
+    category: 'einheiten',
+    defaultLabel: 'MTF Logistik',
+    description: 'Medical Task Force (Bund / BBK) – Teileinheit Logistik & Technik',
   },
   {
     type: 'THW',
@@ -671,26 +863,47 @@ export function getTacticalSymbol(type: string): TacticalSymbolDefinition {
 
 export function mapVehicleTypeToTacticalSymbol(vehicleType: string): string {
   const upper = vehicleType.toUpperCase();
-  if (
-    upper.includes('ELW-RD') ||
-    upper.includes('ORGL') ||
-    upper.includes('LNA') ||
-    upper.includes('NEF') ||
-    upper.includes('NAW')
-  )
-    return 'NEF';
+
+  // Medical Task Force (MTF / Bund) — check before generic KatS/MTW/ELW rules
+  if (upper.includes('MTF') && !upper.includes('MTF / MTW')) {
+    if (upper.includes('DEKON')) return 'MTF_DEKON';
+    if (upper.includes('LOG') || upper.includes('TECHNIK') || upper.includes('VERS')) return 'MTF_LOG';
+    if (upper.includes('KTW') || upper.includes('TRANS')) return 'MTF_TRANS';
+    if (upper.includes('SAN') || upper.includes('BHP') || upper.includes('ARZT') || upper.includes('BEH'))
+      return 'MTF_BEH';
+    return 'MTF_FUE';
+  }
+  if (upper.includes('ARZTTRKW') || upper.includes('LKW-BHP')) return 'MTF_BEH';
+  if (upper.includes('GW-DEKON V') || upper.includes('DEKON-V') || upper.includes('DEKON V'))
+    return 'MTF_DEKON';
+
+  // Rettungsdienst Führung & Sonderfahrzeuge
+  if (upper.includes('SANEL')) return 'SANEL';
+  if (upper.includes('LNA')) return 'LNA';
+  if (upper.includes('ORGL')) return 'ORGL';
+  if (upper.includes('GRTW')) return 'GRTW';
+  if (upper.includes('ELW-RD') || upper.includes('NEF') || upper.includes('NAW')) return 'NEF';
   if (upper.includes('RTH') || upper.includes('ITH') || upper.includes('HUBSCHRAUBER')) return 'RTH';
+  if (upper.includes('KTW TYP B') || upper.includes('NKTW') || upper.includes('SEG-TRANS')) return 'KTW_B';
+  if (upper.includes('GW-SAN') || upper.includes('SEG-BEH')) return 'GW_SAN';
   if (upper.includes('RTW') || upper.includes('KTW') || upper.includes('ITW')) return 'RTW';
   if (upper.includes('THW')) return 'THW';
   if (upper.includes('DLRG') || upper.includes('WASSER') || upper.includes('BOOT') || upper.includes('MZB'))
     return 'DLRG';
+  if (upper.includes('SEELSORGE') || upper.includes('PSNV')) return 'PSNV';
   if (
     upper.includes('KATS') ||
     upper.includes('SAN') ||
     upper.includes('BETREU') ||
+    upper.includes('BTKOMBI') ||
+    upper.includes('BTLKW') ||
+    upper.includes('GW-BT') ||
+    upper.includes('GW-TESI') ||
     upper.includes('DEKON') ||
     upper.includes('ABC') ||
     upper.includes('FELDKOCH') ||
+    upper.includes('FKH') ||
+    upper.includes('VERPFLEG') ||
     upper.includes('HUNDE')
   )
     return 'KATS';
@@ -702,7 +915,6 @@ export function mapVehicleTypeToTacticalSymbol(vehicleType: string): string {
   )
     return 'POL';
   if (upper.includes('BESTATT')) return 'BESTATTER';
-  if (upper.includes('SEELSORGE') || upper.includes('PSNV')) return 'PSNV';
   if (upper.includes('ABSCHLEPP') || upper.includes('BERGUNG') || upper.includes('ÖLSPUR'))
     return 'BERGUNG';
   if (
@@ -798,21 +1010,40 @@ export function extractSymbolBadgeText(labelOrType?: string, fallbackCode?: stri
   }
 
   // Shorten a few classic longer vehicle designations neatly
-  if (core.toUpperCase() === 'KTW TYP B') return 'KTW-B';
-  if (core.toUpperCase() === 'GW-DEKON P') return 'DEKON';
-  if (core.toUpperCase() === 'LF 20 KATS') return 'LF KatS';
-  if (core.toUpperCase() === 'DLK 23/12') return 'DLK 23';
-  if (core.toUpperCase() === 'DLK 18/12') return 'DLK 18';
-  if (core.toUpperCase() === 'TLF 16/25') return 'TLF 16';
-  if (core.toUpperCase() === 'LF 16/12') return 'LF 16';
-  if (core.toUpperCase() === 'SW 2000') return 'SW2000';
-  if (core.toUpperCase() === 'ABC-ERKKW') return 'ABC-E';
-  if (core.toUpperCase() === 'TLF 4000 / 3000') return 'TLF';
-  if (core.toUpperCase() === 'RW / THL') return 'RW';
-  if (core.toUpperCase() === 'HLF / LF') return 'HLF';
-  if (core.toUpperCase() === 'RTH / LANDEPLATZ') return 'RTH';
-  if (core.toUpperCase() === 'NEF / NOTARZT') return 'NEF';
-  if (core.toUpperCase() === 'KATS-EINHEIT') return 'KatS';
+  const upperCore = core.toUpperCase();
+  if (upperCore.includes('ARZTTRKW')) return 'ArztKW';
+  if (upperCore.includes('LKW-BHP') || upperCore.includes('BEHANDLUNGSPLATZ')) return 'LKW-BHP';
+  if (upperCore.includes('GW-DEKON V') || upperCore.includes('DEKON V')) return 'Dek-V';
+  if (upperCore.includes('GW-SAN MTF')) return 'GW-San';
+  if (upperCore.includes('FÜKW MTF')) return 'FüKW';
+  if (upperCore.includes('ELW 1 MTF')) return 'ELW MTF';
+  if (upperCore.includes('KDOW MTF')) return 'KdoW';
+  if (upperCore.includes('MTW FÜHRUNG MTF')) return 'MTW Fü';
+  if (upperCore.includes('MTW TRANSPORT')) return 'MTW Tr';
+  if (upperCore.includes('GW-LOGISTIK MTF')) return 'GW-Log';
+  if (upperCore.includes('LKW-TECHNIK')) return 'LKW-Log';
+  if (upperCore.includes('MTW VERSORGUNG')) return 'MTW Log';
+  if (upperCore.includes('KDOW LNA')) return 'LNA';
+  if (upperCore.includes('KDOW ORGL')) return 'OrgL';
+  if (upperCore.includes('SEG-BEHANDL')) return 'SEG-B';
+  if (upperCore.includes('SEG-TRANS')) return 'SEG-T';
+  if (upperCore.includes('GW-TESI')) return 'GW-TeSi';
+  if (upperCore.includes('BTKOMBI')) return 'BtKombi';
+  if (upperCore === 'KTW TYP B') return 'KTW-B';
+  if (upperCore === 'GW-DEKON P') return 'DEKON';
+  if (upperCore === 'LF 20 KATS') return 'LF KatS';
+  if (upperCore === 'DLK 23/12') return 'DLK 23';
+  if (upperCore === 'DLK 18/12') return 'DLK 18';
+  if (upperCore === 'TLF 16/25') return 'TLF 16';
+  if (upperCore === 'LF 16/12') return 'LF 16';
+  if (upperCore === 'SW 2000') return 'SW2000';
+  if (upperCore === 'ABC-ERKKW') return 'ABC-E';
+  if (upperCore === 'TLF 4000 / 3000') return 'TLF';
+  if (upperCore === 'RW / THL') return 'RW';
+  if (upperCore === 'HLF / LF') return 'HLF';
+  if (upperCore === 'RTH / LANDEPLATZ') return 'RTH';
+  if (upperCore === 'NEF / NOTARZT') return 'NEF';
+  if (upperCore === 'KATS-EINHEIT') return 'KatS';
 
   if (core.length <= 8) return core;
   return core.slice(0, 7).trim();
@@ -959,6 +1190,175 @@ export const TacticalSymbolSvg: React.FC<TacticalSymbolSvgProps> = ({
           <path d="M16 17v14M11 24h10" stroke="#DC2626" strokeWidth="3.2" strokeLinecap="square" />
           <text x="32" y="28" textAnchor="middle" fontSize="9.5" fontWeight="800" fill="#0F172A" fontFamily="JetBrains Mono, monospace">
             BHP
+          </text>
+        </svg>
+      );
+
+    case 'SANEL':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <rect x="5" y="9" width="38" height="26" rx="2.5" fill="#FACC15" stroke="#0F172A" strokeWidth="2.4" />
+          <rect x="5" y="9" width="11" height="26" rx="1.5" fill="#FFFFFF" stroke="#0F172A" strokeWidth="1.8" />
+          <path d="M10.5 16v12M6.8 22h7.4" stroke="#DC2626" strokeWidth="2.6" strokeLinecap="square" />
+          <text x="29.5" y="25.5" textAnchor="middle" fontSize="8.5" fontWeight="900" fill="#0F172A" fontFamily="JetBrains Mono, monospace">
+            SanEL
+          </text>
+          <line x1="6" y1="35" x2="6" y2="45" stroke="#0F172A" strokeWidth="2.6" strokeLinecap="round" />
+        </svg>
+      );
+
+    case 'LNA':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <rect x="5" y="9" width="38" height="26" rx="3" fill="#FFFFFF" stroke="#DC2626" strokeWidth="2.5" />
+          <rect x="5" y="9" width="38" height="7" rx="1.5" fill="#FACC15" stroke="#0F172A" strokeWidth="1.5" />
+          <path d="M13 21v10M9 26h8" stroke="#DC2626" strokeWidth="2.8" strokeLinecap="square" />
+          <text x="30" y="29.5" textAnchor="middle" fontSize="10" fontWeight="900" fill="#0F172A" fontFamily="JetBrains Mono, monospace">
+            LNA
+          </text>
+        </svg>
+      );
+
+    case 'ORGL':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <rect x="5" y="9" width="38" height="26" rx="3" fill="#FACC15" stroke="#0F172A" strokeWidth="2.4" />
+          <rect x="5" y="29" width="38" height="6" rx="1" fill="#DC2626" />
+          <text x="24" y="24" textAnchor="middle" fontSize="10.5" fontWeight="900" fill="#0F172A" fontFamily="JetBrains Mono, monospace">
+            OrgL
+          </text>
+        </svg>
+      );
+
+    case 'PABL':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <rect x="5" y="10" width="38" height="28" rx="3" fill="#FFFFFF" stroke="#DC2626" strokeWidth="2.5" strokeDasharray="5 2.5" />
+          <path d="M14 17v14M9.5 24h9" stroke="#DC2626" strokeWidth="2.8" strokeLinecap="square" />
+          <text x="31" y="27.5" textAnchor="middle" fontSize="8.8" fontWeight="800" fill="#0F172A" fontFamily="JetBrains Mono, monospace">
+            PAbl
+          </text>
+        </svg>
+      );
+
+    case 'SICHTUNG':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <rect x="5" y="9" width="38" height="30" rx="3" fill="#0F172A" stroke="#FFFFFF" strokeWidth="2" />
+          <rect x="7" y="11" width="8.5" height="9" fill="#EF4444" />
+          <rect x="15.5" y="11" width="8.5" height="9" fill="#FACC15" />
+          <rect x="24" y="11" width="8.5" height="9" fill="#22C55E" />
+          <rect x="32.5" y="11" width="8.5" height="9" fill="#3B82F6" />
+          <text x="24" y="33" textAnchor="middle" fontSize="8.3" fontWeight="900" fill="#FFFFFF" fontFamily="JetBrains Mono, monospace">
+            TRIAGE
+          </text>
+        </svg>
+      );
+
+    case 'BHP25':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <rect x="4" y="9" width="40" height="30" rx="3" fill="#FFFFFF" stroke="#DC2626" strokeWidth="2.6" />
+          <path d="M13.5 16.5v15M8.5 24h10" stroke="#DC2626" strokeWidth="3" strokeLinecap="square" />
+          <text x="31" y="23" textAnchor="middle" fontSize="8" fontWeight="800" fill="#64748B" fontFamily="JetBrains Mono, monospace">
+            BHP
+          </text>
+          <text x="31" y="33" textAnchor="middle" fontSize="10.5" fontWeight="900" fill="#0F172A" fontFamily="JetBrains Mono, monospace">
+            25
+          </text>
+        </svg>
+      );
+
+    case 'BHP50':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <rect x="4" y="9" width="40" height="30" rx="3" fill="#FFFFFF" stroke="#1D4ED8" strokeWidth="2.8" />
+          <rect x="4" y="9" width="40" height="6.5" rx="1.5" fill="#1D4ED8" />
+          <text x="24" y="14.2" textAnchor="middle" fontSize="5.8" fontWeight="800" fill="#FFFFFF" fontFamily="JetBrains Mono, monospace">
+            MTF · BUND
+          </text>
+          <path d="M13.5 20.5v13M8.5 27h10" stroke="#DC2626" strokeWidth="3" strokeLinecap="square" />
+          <text x="31" y="30.5" textAnchor="middle" fontSize="9.5" fontWeight="900" fill="#0F172A" fontFamily="JetBrains Mono, monospace">
+            BHP50
+          </text>
+        </svg>
+      );
+
+    case 'SK1_ROT':
+    case 'SK2_GELB':
+    case 'SK3_GRUEN':
+    case 'SK4_BLAU':
+    case 'TOTENSAMMEL': {
+      const triageConfig: Record<string, { bg: string; fg: string; stroke: string; code: string }> = {
+        SK1_ROT: { bg: '#DC2626', fg: '#FFFFFF', stroke: '#FFFFFF', code: 'SK I' },
+        SK2_GELB: { bg: '#FACC15', fg: '#0F172A', stroke: '#0F172A', code: 'SK II' },
+        SK3_GRUEN: { bg: '#16A34A', fg: '#FFFFFF', stroke: '#FFFFFF', code: 'SK III' },
+        SK4_BLAU: { bg: '#2563EB', fg: '#FFFFFF', stroke: '#FFFFFF', code: 'SK IV' },
+        TOTENSAMMEL: { bg: '#0F172A', fg: '#F8FAFC', stroke: '#CBD5E1', code: 'EX / †' },
+      };
+      const cfg = triageConfig[symbolType];
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <rect x="5" y="10" width="38" height="28" rx="4" fill={cfg.bg} stroke={cfg.stroke} strokeWidth="2.4" />
+          <text
+            x="24"
+            y="28"
+            textAnchor="middle"
+            fontSize={cfg.code.length > 5 ? '8.5' : '10.5'}
+            fontWeight="900"
+            fill={cfg.fg}
+            fontFamily="JetBrains Mono, monospace"
+          >
+            {cfg.code}
+          </text>
+        </svg>
+      );
+    }
+
+    case 'RMHP':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <rect x="5" y="10" width="38" height="28" rx="4" fill="#FFFFFF" stroke="#DC2626" strokeWidth="2.5" />
+          <rect x="5" y="10" width="38" height="7" rx="2" fill="#DC2626" />
+          <text x="24" y="15.5" textAnchor="middle" fontSize="6" fontWeight="800" fill="#FFFFFF" fontFamily="JetBrains Mono, monospace">
+            HALTEPLATZ
+          </text>
+          <text x="24" y="31.5" textAnchor="middle" fontSize="10.5" fontWeight="900" fill="#0F172A" fontFamily="JetBrains Mono, monospace">
+            RMHP
+          </text>
+        </svg>
+      );
+
+    case 'LADEZONE':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <rect x="5" y="10" width="38" height="28" rx="3" fill="#FFFFFF" stroke="#15803D" strokeWidth="2.6" />
+          <polygon points="34,15 41,24 34,33 34,27 28,27 28,21 34,21" fill="#15803D" />
+          <text x="17" y="27.5" textAnchor="middle" fontSize="8.8" fontWeight="900" fill="#0F172A" fontFamily="JetBrains Mono, monospace">
+            LADE
+          </text>
+        </svg>
+      );
+
+    case 'BETREUUNG':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <rect x="6" y="10" width="36" height="28" rx="3" fill="#FFFFFF" stroke="#DC2626" strokeWidth="2.4" />
+          <polyline points="11,22 24,13 37,22" fill="none" stroke="#DC2626" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+          <text x="24" y="33" textAnchor="middle" fontSize="9.5" fontWeight="900" fill="#0F172A" fontFamily="JetBrains Mono, monospace">
+            BtP
+          </text>
+        </svg>
+      );
+
+    case 'DEKON_V':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <rect x="5" y="10" width="38" height="28" rx="3" fill="#EA580C" stroke="#0F172A" strokeWidth="2.4" />
+          <rect x="7" y="12" width="12" height="24" rx="1.5" fill="#FFFFFF" />
+          <path d="M13 17.5v13M8.8 24h8.4" stroke="#DC2626" strokeWidth="2.8" strokeLinecap="square" />
+          <text x="31" y="27.5" textAnchor="middle" fontSize="8.4" fontWeight="900" fill="#FEF08A" fontFamily="JetBrains Mono, monospace">
+            DEK-V
           </text>
         </svg>
       );
@@ -1160,6 +1560,174 @@ export const TacticalSymbolSvg: React.FC<TacticalSymbolSvgProps> = ({
             fontSize={getFittedFontSize(displayCode)}
             fontWeight="800"
             fill="#0F172A"
+            fontFamily="JetBrains Mono, monospace"
+          >
+            {displayCode}
+          </text>
+        </svg>
+      );
+    }
+
+    case 'GRTW': {
+      const displayCode = extractSymbolBadgeText(badgeText, 'GRTW');
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <path
+            d="M3 12 C14 8, 34 8, 45 12 L45 34 L3 34 Z"
+            fill="#FFFFFF"
+            stroke="#DC2626"
+            strokeWidth="2.5"
+          />
+          <rect x="3" y="29" width="42" height="5" fill="#DC2626" />
+          <circle cx="11" cy="39" r="3.2" fill="#0F172A" />
+          <circle cx="24" cy="39" r="3.2" fill="#0F172A" />
+          <circle cx="37" cy="39" r="3.2" fill="#0F172A" />
+          <text
+            x="24"
+            y="24.5"
+            textAnchor="middle"
+            fontSize={getFittedFontSize(displayCode)}
+            fontWeight="900"
+            fill="#DC2626"
+            fontFamily="JetBrains Mono, monospace"
+          >
+            {displayCode}
+          </text>
+        </svg>
+      );
+    }
+
+    case 'GW_SAN': {
+      const displayCode = extractSymbolBadgeText(badgeText, 'GW-San');
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <path
+            d="M4 13 C14 9, 34 9, 44 13 L44 34 L4 34 Z"
+            fill="#FFFFFF"
+            stroke="#EA580C"
+            strokeWidth="2.6"
+          />
+          <path d="M11.5 18v10M7.5 23h8" stroke="#DC2626" strokeWidth="2.6" strokeLinecap="square" />
+          <circle cx="13" cy="39" r="3.5" fill="#0F172A" />
+          <circle cx="35" cy="39" r="3.5" fill="#0F172A" />
+          <text
+            x="29.5"
+            y="26.5"
+            textAnchor="middle"
+            fontSize={Math.min(7.8, getFittedFontSize(displayCode))}
+            fontWeight="900"
+            fill="#0F172A"
+            fontFamily="JetBrains Mono, monospace"
+          >
+            {displayCode}
+          </text>
+        </svg>
+      );
+    }
+
+    case 'KTW_B': {
+      const displayCode = extractSymbolBadgeText(badgeText, 'KTW-B');
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <path
+            d="M4 13 C14 9, 34 9, 44 13 L44 34 L4 34 Z"
+            fill="#FFF7ED"
+            stroke="#EA580C"
+            strokeWidth="2.5"
+          />
+          <circle cx="13" cy="39" r="3.5" fill="#0F172A" />
+          <circle cx="35" cy="39" r="3.5" fill="#0F172A" />
+          <text
+            x="24"
+            y="26.5"
+            textAnchor="middle"
+            fontSize={getFittedFontSize(displayCode)}
+            fontWeight="900"
+            fill="#C2410C"
+            fontFamily="JetBrains Mono, monospace"
+          >
+            {displayCode}
+          </text>
+        </svg>
+      );
+    }
+
+    case 'MTF_FUE':
+    case 'MTF_BEH':
+    case 'MTF_TRANS':
+    case 'MTF_DEKON':
+    case 'MTF_LOG': {
+      const mtfMap: Record<
+        string,
+        { body: string; band: string; text: string; fallback: string; showCross?: boolean }
+      > = {
+        MTF_FUE: {
+          body: '#FEF08A',
+          band: '#1D4ED8',
+          text: '#0F172A',
+          fallback: 'MTF Fü',
+        },
+        MTF_BEH: {
+          body: '#FFFFFF',
+          band: '#1D4ED8',
+          text: '#0F172A',
+          fallback: 'MTF Beh',
+          showCross: true,
+        },
+        MTF_TRANS: {
+          body: '#EFF6FF',
+          band: '#1D4ED8',
+          text: '#1E3A8A',
+          fallback: 'KTW-B',
+          showCross: true,
+        },
+        MTF_DEKON: {
+          body: '#FFEDD5',
+          band: '#1D4ED8',
+          text: '#9A3412',
+          fallback: 'Dek-V',
+        },
+        MTF_LOG: {
+          body: '#F1F5F9',
+          band: '#1D4ED8',
+          text: '#0F172A',
+          fallback: 'MTF Log',
+        },
+      };
+      const cfg = mtfMap[symbolType];
+      const displayCode = extractSymbolBadgeText(badgeText, cfg.fallback);
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <path
+            d="M4 13 C14 9, 34 9, 44 13 L44 34 L4 34 Z"
+            fill={cfg.body}
+            stroke={cfg.band}
+            strokeWidth="2.5"
+          />
+          <rect x="5" y="13" width="38" height="5.5" fill={cfg.band} />
+          <text
+            x="24"
+            y="17.5"
+            textAnchor="middle"
+            fontSize="5.4"
+            fontWeight="800"
+            fill="#FFFFFF"
+            fontFamily="JetBrains Mono, monospace"
+          >
+            MTF · BUND
+          </text>
+          {cfg.showCross && (
+            <path d="M10.5 22v8M7.5 26h6" stroke="#DC2626" strokeWidth="2.2" strokeLinecap="square" />
+          )}
+          <circle cx="13" cy="39" r="3.5" fill="#0F172A" />
+          <circle cx="35" cy="39" r="3.5" fill="#0F172A" />
+          <text
+            x={cfg.showCross ? '28.5' : '24'}
+            y="29.5"
+            textAnchor="middle"
+            fontSize={Math.min(cfg.showCross ? 7.4 : 8.4, getFittedFontSize(displayCode))}
+            fontWeight="900"
+            fill={cfg.text}
             fontFamily="JetBrains Mono, monospace"
           >
             {displayCode}

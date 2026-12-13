@@ -230,6 +230,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       accentClass: 'text-sky-400',
       actionLabel: 'Lagekarte öffnen',
       onClick: () => onNavigate('map'),
+      secondaryAction: {
+        label: 'MANV / RD',
+        onClick: () => onNavigate('manvMap'),
+      },
     },
     {
       id: 'chat',

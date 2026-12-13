@@ -4,6 +4,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { getBrigadeById } from '../data/warnowWest';
 import { SurroundingFireStation, TenantFireStation } from '../data/fireStationsCatalog';
+import { RegionalHospitalWithDistance } from '../data/manvCatalog';
 import { DrawingPoint, MapDrawing, TacticalMarker, Vehicle } from '../types';
 import { buildMarkerVehicleMap, stripVehicleIdTag } from '../lib/vehicleBinding';
 import { isSafeVehicleImageUrl } from '../lib/vehicleImage';
@@ -37,6 +38,8 @@ interface LeafletTacticalMapCanvasProps {
   surroundingStations: SurroundingFireStation[];
   showStations: boolean;
   showSurroundingStations: boolean;
+  hospitals?: RegionalHospitalWithDistance[];
+  showHospitals?: boolean;
   onMapClickCoords: (lat: number, lng: number) => void;
   onSelectDrawing: (id: string) => void;
   onSelectMarker: (marker: TacticalMarker) => void;
@@ -108,12 +111,20 @@ function createBaseLayers(mapTypeId: TacticalMapTypeId): L.TileLayer[] {
   ];
 }
 
-function buildStationBadgeIcon(label: string, variant: 'amt' | 'external'): L.DivIcon {
+function buildStationBadgeIcon(label: string, variant: 'amt' | 'external' | 'hospital'): L.DivIcon {
   const safeLabel = escapeHtml(label);
-  const bg = variant === 'amt' ? '#080e1d' : 'rgba(34,10,13,0.95)';
-  const text = variant === 'amt' ? '#7dd3fc' : '#fecaca';
-  const border = variant === 'amt' ? '#3b82f6' : '#ef4444';
-  const dot = variant === 'amt' ? '#3b82f6' : '#ef4444';
+  const bg =
+    variant === 'amt'
+      ? '#080e1d'
+      : variant === 'hospital'
+        ? 'rgba(5,46,22,0.95)'
+        : 'rgba(34,10,13,0.95)';
+  const text =
+    variant === 'amt' ? '#7dd3fc' : variant === 'hospital' ? '#86efac' : '#fecaca';
+  const border =
+    variant === 'amt' ? '#3b82f6' : variant === 'hospital' ? '#16a34a' : '#ef4444';
+  const dot =
+    variant === 'amt' ? '#3b82f6' : variant === 'hospital' ? '#22c55e' : '#ef4444';
 
   const html = `
     <div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-100%);pointer-events:auto;">
@@ -203,6 +214,8 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
   surroundingStations,
   showStations,
   showSurroundingStations,
+  hospitals = [],
+  showHospitals = false,
   onMapClickCoords,
   onSelectDrawing,
   onSelectMarker,
@@ -443,7 +456,34 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
         marker.addTo(layer);
       }
     }
-  }, [showStations, showSurroundingStations, ownStations, surroundingStations]);
+
+    if (showHospitals && hospitals.length > 0) {
+      for (const hosp of hospitals) {
+        const label = `+ ${hosp.shortName}`;
+        const marker = L.marker([hosp.lat, hosp.lng], {
+          icon: buildStationBadgeIcon(label, 'hospital'),
+          zIndexOffset: 260,
+        });
+
+        const tooltipHtml = `
+          <div style="min-width:225px;max-width:270px;font-family:ui-sans-serif,system-ui,sans-serif;line-height:1.35;">
+            <div style="font-size:12px;font-weight:700;color:#86efac;">${escapeHtml(hosp.name)}</div>
+            <div style="font-size:11px;color:#e2e8f0;margin-top:3px;">${escapeHtml(hosp.level)}</div>
+            <div style="font-size:11px;color:#cbd5e1;margin-top:2px;">${escapeHtml(hosp.address)}</div>
+            <div style="font-size:10px;color:#94a3b8;margin-top:3px;">${escapeHtml(hosp.specialties.join(' · '))}</div>
+            <div style="font-size:10px;color:#7dd3fc;font-family:ui-monospace,monospace;margin-top:3px;">ca. ${hosp.distanceKm.toFixed(1)} km · ${hosp.hasHeliport ? 'RTH-Landeplatz vorhanden' : 'Bodengebunden'}</div>
+          </div>`;
+
+        marker.bindTooltip(tooltipHtml, {
+          direction: 'top',
+          offset: [0, -24],
+          opacity: 1,
+          className: 'tactical-leaflet-tooltip',
+        });
+        marker.addTo(layer);
+      }
+    }
+  }, [showStations, showSurroundingStations, ownStations, surroundingStations, showHospitals, hospitals]);
 
   // Render placed DV 102 tactical markers (draggable, Funkkenner above symbol, hover-only detail card)
   useEffect(() => {
