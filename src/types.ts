@@ -54,8 +54,9 @@ export type AnnouncementPriority = 'normal' | 'wichtig' | 'eilmeldung';
 
 export type AppSection =
   | 'dashboard'
-  | 'incidents'
+  | 'fwdv100'
   | 'map'
+  | 'incidents'
   | 'vehicles'
   | 'hazmat'
   | 'hydrants'
@@ -427,5 +428,109 @@ export interface RescueSheetBrand {
   extricationNotes: string[];
 }
 
+// =============================================================================
+// FwDV 100 – Führungsvorgang, Gliederung (Abschnitte, BR, Schadenskonten) & Befehle
+// =============================================================================
+export type Fuehrungsstufe = 'A' | 'B' | 'C' | 'D';
 
+export type FuehrungsPhase =
+  | 'lagefeststellung'
+  | 'beurteilung'
+  | 'entschluss'
+  | 'befehlsgebung'
+  | 'kontrolle';
 
+export type GefahrenMatrixKey =
+  | 'atemgifte'
+  | 'angstreaktion'
+  | 'ausbreitung'
+  | 'atomar'
+  | 'chemisch'
+  | 'erkrankung'
+  | 'explosion'
+  | 'einsturz'
+  | 'elektrizitaet';
+
+export type CommandStructureKind =
+  | 'abschnitt'
+  | 'unterabschnitt'
+  | 'bereitstellungsraum'
+  | 'schadenskonto';
+
+export type CommandStructurePriority = 'hoch' | 'mittel' | 'niedrig';
+
+export type CommandStructureStatus = 'geplant' | 'aktiv' | 'abgeschlossen';
+
+export type CommandOrderStatus = 'erteilt' | 'in_ausfuehrung' | 'erledigt' | 'korrektur';
+
+export interface CommandPlan {
+  id: string;
+  incidentId: string;
+  title: string;
+  fuehrungsstufe: Fuehrungsstufe;
+  einsatzleiter: string;
+  fuehrungsassistent: string;
+  s1Personal: string;
+  s2Lage: string;
+  s3Einsatz: string;
+  s4Versorgung: string;
+  s5Presse: string;
+  s6Iuk: string;
+  currentPhase: FuehrungsPhase;
+  lageSchaden: string;
+  lageGefahren: GefahrenMatrixKey[];
+  lageKraefte: string;
+  lageUmfeld: string;
+  beurteilungEntwicklung: string;
+  beurteilungOptionen: string;
+  entschlussZiel: string;
+  entschlussMassnahmen: string;
+  brigadeId: BrigadeId;
+  scope: WorkScope;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface CommandOrder {
+  id: string;
+  planId: string;
+  incidentId: string;
+  einheit: string;
+  auftrag: string;
+  mittel: string;
+  ziel: string;
+  weg: string;
+  status: CommandOrderStatus;
+  feedback: string;
+  issuedAt: string;
+  issuedBy: string;
+  brigadeId: BrigadeId;
+  scope: WorkScope;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface CommandStructureItem {
+  id: string;
+  incidentId: string;
+  kind: CommandStructureKind;
+  code: string;
+  name: string;
+  parentId: string;
+  leader: string;
+  radioChannel: string;
+  location: string;
+  mission: string;
+  priority: CommandStructurePriority;
+  status: CommandStructureStatus;
+  strength: string;
+  capacity: number;
+  assignedVehicles: string[];
+  brigadeId: BrigadeId;
+  scope: WorkScope;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}

@@ -266,6 +266,99 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "name", "shortName", "type", "status", "publicOnLogin", "seat", "address", "regionLabel", "centerLat", "centerLng", "defaultZoom", "radioPrefix", "brigadeCount", "municipalities", "keyRisks", "crestUrl", "contactPerson", "notes", "updatedBy", "updatedAt"]
+    },
+    "CommandPlan": {
+      "title": "CommandPlan",
+      "description": "FwDV 100 command cycle record (Führungsvorgang, Führungsstufe A-D, S1-S6 staff, 4A-1C-4E hazard matrix, assessment and decision).",
+      "type": "object",
+      "properties": {
+        "incidentId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "fuehrungsstufe": { "type": "string", "enum": ["A", "B", "C", "D"] },
+        "einsatzleiter": { "type": "string", "maxLength": 100 },
+        "fuehrungsassistent": { "type": "string", "maxLength": 100 },
+        "s1Personal": { "type": "string", "maxLength": 120 },
+        "s2Lage": { "type": "string", "maxLength": 120 },
+        "s3Einsatz": { "type": "string", "maxLength": 120 },
+        "s4Versorgung": { "type": "string", "maxLength": 120 },
+        "s5Presse": { "type": "string", "maxLength": 120 },
+        "s6Iuk": { "type": "string", "maxLength": 120 },
+        "currentPhase": { "type": "string", "enum": ["lagefeststellung", "beurteilung", "entschluss", "befehlsgebung", "kontrolle"] },
+        "lageSchaden": { "type": "string", "maxLength": 1500 },
+        "lageGefahren": { "type": "array" },
+        "lageKraefte": { "type": "string", "maxLength": 1000 },
+        "lageUmfeld": { "type": "string", "maxLength": 1000 },
+        "beurteilungEntwicklung": { "type": "string", "maxLength": 1500 },
+        "beurteilungOptionen": { "type": "string", "maxLength": 1500 },
+        "entschlussZiel": { "type": "string", "maxLength": 1500 },
+        "entschlussMassnahmen": { "type": "string", "maxLength": 1500 },
+        "brigadeId": {
+          "type": "string",
+          "enum": ["amt", "kritzmow", "elmenhorst", "lambrechtshagen", "papendorf", "poelchow", "staebelow", "ziesendorf"]
+        },
+        "scope": { "type": "string", "enum": ["amt", "brigade"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["incidentId", "title", "fuehrungsstufe", "einsatzleiter", "fuehrungsassistent", "s1Personal", "s2Lage", "s3Einsatz", "s4Versorgung", "s5Presse", "s6Iuk", "currentPhase", "lageSchaden", "lageGefahren", "lageKraefte", "lageUmfeld", "beurteilungEntwicklung", "beurteilungOptionen", "entschlussZiel", "entschlussMassnahmen", "brigadeId", "scope", "createdBy", "createdAt", "updatedAt"]
+    },
+    "CommandOrder": {
+      "title": "CommandOrder",
+      "description": "FwDV 100 5-point operational order (Einheit, Auftrag, Mittel, Ziel, Weg) with feedback control status.",
+      "type": "object",
+      "properties": {
+        "planId": { "type": "string", "maxLength": 128 },
+        "incidentId": { "type": "string", "maxLength": 128 },
+        "einheit": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "auftrag": { "type": "string", "minLength": 2, "maxLength": 400 },
+        "mittel": { "type": "string", "maxLength": 200 },
+        "ziel": { "type": "string", "maxLength": 200 },
+        "weg": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["erteilt", "in_ausfuehrung", "erledigt", "korrektur"] },
+        "feedback": { "type": "string", "maxLength": 400 },
+        "issuedAt": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "issuedBy": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "brigadeId": {
+          "type": "string",
+          "enum": ["amt", "kritzmow", "elmenhorst", "lambrechtshagen", "papendorf", "poelchow", "staebelow", "ziesendorf"]
+        },
+        "scope": { "type": "string", "enum": ["amt", "brigade"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["planId", "incidentId", "einheit", "auftrag", "mittel", "ziel", "weg", "status", "feedback", "issuedAt", "issuedBy", "brigadeId", "scope", "createdBy", "createdAt", "updatedAt"]
+    },
+    "CommandStructureItem": {
+      "title": "CommandStructureItem",
+      "description": "FwDV 100 organizational unit: Einsatzabschnitt (EA), Unterabschnitt (UA), Bereitstellungsraum (BR), or Schadenskonto (SK).",
+      "type": "object",
+      "properties": {
+        "incidentId": { "type": "string", "maxLength": 128 },
+        "kind": { "type": "string", "enum": ["abschnitt", "unterabschnitt", "bereitstellungsraum", "schadenskonto"] },
+        "code": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "parentId": { "type": "string", "maxLength": 128 },
+        "leader": { "type": "string", "maxLength": 100 },
+        "radioChannel": { "type": "string", "maxLength": 60 },
+        "location": { "type": "string", "maxLength": 180 },
+        "mission": { "type": "string", "maxLength": 600 },
+        "priority": { "type": "string", "enum": ["hoch", "mittel", "niedrig"] },
+        "status": { "type": "string", "enum": ["geplant", "aktiv", "abgeschlossen"] },
+        "strength": { "type": "string", "maxLength": 30 },
+        "capacity": { "type": "number" },
+        "assignedVehicles": { "type": "array" },
+        "brigadeId": {
+          "type": "string",
+          "enum": ["amt", "kritzmow", "elmenhorst", "lambrechtshagen", "papendorf", "poelchow", "staebelow", "ziesendorf"]
+        },
+        "scope": { "type": "string", "enum": ["amt", "brigade"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["incidentId", "kind", "code", "name", "parentId", "leader", "radioChannel", "location", "mission", "priority", "status", "strength", "capacity", "assignedVehicles", "brigadeId", "scope", "createdBy", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -308,6 +401,18 @@
     "/tenants/{tenantId}": {
       "schema": { "$ref": "#/entities/TenantConfig" },
       "description": "Platform-managed Ämter, Städte, and Gemeinden with administrator-controlled release status."
+    },
+    "/commandPlans/{planId}": {
+      "schema": { "$ref": "#/entities/CommandPlan" },
+      "description": "FwDV 100 command cycle documentation and S1-S6 leadership structure."
+    },
+    "/commandOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/CommandOrder" },
+      "description": "FwDV 100 5-point orders and control feedback log."
+    },
+    "/commandStructures/{structureId}": {
+      "schema": { "$ref": "#/entities/CommandStructureItem" },
+      "description": "FwDV 100 Einsatzabschnitte (EA), Unterabschnitte (UA), Bereitstellungsräume (BR), and Schadenskonten (SK)."
     },
     "/system/{docId}": {
       "schema": { "$ref": "#/entities/SystemSentinel" },

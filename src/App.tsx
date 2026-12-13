@@ -12,6 +12,7 @@ import {
   Eye,
   FileText,
   Flame,
+  GitBranch,
   Home,
   LogOut,
   Map as MapIcon,
@@ -30,6 +31,9 @@ import {
   isBaselineSeeded,
   listAllTenantsForAdmin,
   listAnnouncements,
+  listCommandOrders,
+  listCommandPlans,
+  listCommandStructures,
   listContacts,
   listIncidents,
   listMapDrawings,
@@ -53,6 +57,9 @@ import {
   Announcement,
   AppSection,
   BrigadeId,
+  CommandOrder,
+  CommandPlan,
+  CommandStructureItem,
   IncidentReport,
   MapDrawing,
   MunicipalContact,
@@ -65,6 +72,7 @@ import {
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginView } from './components/LoginView';
 import { DashboardView } from './components/DashboardView';
+import { Fwdv100View } from './components/Fwdv100View';
 import { IncidentsView } from './components/IncidentsView';
 import { TacticalMapView } from './components/TacticalMapView';
 import { VehiclesView } from './components/VehiclesView';
@@ -82,6 +90,7 @@ const NAV_ITEMS: {
   adminOnly?: boolean;
 }[] = [
   { id: 'dashboard', label: 'Startseite', icon: Home },
+  { id: 'fwdv100', label: 'Führung (FwDV 100)', icon: GitBranch },
   { id: 'map', label: 'Lagekarte', icon: MapIcon },
   { id: 'incidents', label: 'Einsatzberichte-Notizen', icon: FileText },
   { id: 'vehicles', label: 'Fahrzeuge', icon: Truck },
@@ -95,6 +104,7 @@ const NAV_ITEMS: {
 
 const SECTION_BREADCRUMBS: Record<AppSection, string> = {
   dashboard: 'Startseite & Aktuelles',
+  fwdv100: 'Führungsvorgang & Gliederung (FwDV 100)',
   map: 'Lagekarte (DV 102)',
   incidents: 'Einsatzberichte-Notizen',
   vehicles: 'Fahrzeugverwaltung (LK Rostock)',
@@ -135,6 +145,9 @@ function AppContent() {
   const [drawings, setDrawings] = useState<MapDrawing[]>([]);
   const [contacts, setContacts] = useState<MunicipalContact[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [commandPlans, setCommandPlans] = useState<CommandPlan[]>([]);
+  const [commandOrders, setCommandOrders] = useState<CommandOrder[]>([]);
+  const [commandStructures, setCommandStructures] = useState<CommandStructureItem[]>([]);
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
   const [baselineSeeded, setBaselineSeeded] = useState(true);
   const [seeding, setSeeding] = useState(false);
@@ -143,6 +156,8 @@ function AppContent() {
   const [openNewIncidentFlag, setOpenNewIncidentFlag] = useState(false);
   const [focusedIncidentId, setFocusedIncidentId] = useState<string | null>(null);
   const [pendingVehicleToPlace, setPendingVehicleToPlace] = useState<Vehicle | null>(null);
+  const [pendingStructureToPlace, setPendingStructureToPlace] =
+    useState<CommandStructureItem | null>(null);
   const [mapFocusTarget, setMapFocusTarget] = useState<{
     lat: number;
     lng: number;
@@ -211,17 +226,31 @@ function AppContent() {
     if (!profile || profile.status !== 'active') return;
     setLoadingData(true);
     try {
-      const [vList, incList, tmList, drwList, cntList, annList, usrList, seeded] =
-        await Promise.all([
-          listVehicles(profile, workMode, effectiveBrigadeId),
-          listIncidents(profile, workMode, effectiveBrigadeId),
-          listTacticalMarkers(profile, workMode, effectiveBrigadeId),
-          listMapDrawings(profile, workMode, effectiveBrigadeId),
-          listContacts(profile, workMode, effectiveBrigadeId),
-          listAnnouncements(profile, workMode, effectiveBrigadeId),
-          listUsers(profile),
-          isBaselineSeeded(),
-        ]);
+      const [
+        vList,
+        incList,
+        tmList,
+        drwList,
+        cntList,
+        annList,
+        usrList,
+        plansList,
+        ordersList,
+        structuresList,
+        seeded,
+      ] = await Promise.all([
+        listVehicles(profile, workMode, effectiveBrigadeId),
+        listIncidents(profile, workMode, effectiveBrigadeId),
+        listTacticalMarkers(profile, workMode, effectiveBrigadeId),
+        listMapDrawings(profile, workMode, effectiveBrigadeId),
+        listContacts(profile, workMode, effectiveBrigadeId),
+        listAnnouncements(profile, workMode, effectiveBrigadeId),
+        listUsers(profile),
+        listCommandPlans(profile, workMode, effectiveBrigadeId),
+        listCommandOrders(profile, workMode, effectiveBrigadeId),
+        listCommandStructures(profile, workMode, effectiveBrigadeId),
+        isBaselineSeeded(),
+      ]);
       setVehicles(vList);
       setIncidents(incList);
       setMarkers(tmList);
@@ -229,6 +258,9 @@ function AppContent() {
       setContacts(cntList);
       setAnnouncements(annList);
       setUsersList(usrList);
+      setCommandPlans(plansList);
+      setCommandOrders(ordersList);
+      setCommandStructures(structuresList);
       setBaselineSeeded(seeded);
       if (profile.role === 'amtswehrfuehrer') {
         await refreshAdminTenants();
@@ -260,6 +292,9 @@ function AppContent() {
     setDrawings([]);
     setContacts([]);
     setAnnouncements([]);
+    setCommandPlans([]);
+    setCommandOrders([]);
+    setCommandStructures([]);
     setUsersList([]);
   };
 
@@ -361,6 +396,11 @@ function AppContent() {
 
   const handlePlaceVehicleOnMap = (vehicle: Vehicle) => {
     setPendingVehicleToPlace(vehicle);
+    setActiveSection('map');
+  };
+
+  const handlePlaceStructureOnMap = (structure: CommandStructureItem) => {
+    setPendingStructureToPlace(structure);
     setActiveSection('map');
   };
 
@@ -708,6 +748,8 @@ function AppContent() {
                 markers={markers}
                 drawings={drawings}
                 announcements={announcements}
+                commandStructures={commandStructures}
+                commandOrders={commandOrders}
                 baselineSeeded={baselineSeeded}
                 seeding={seeding}
                 onSeedBaseline={handleSeedBaseline}
@@ -716,6 +758,25 @@ function AppContent() {
                 onOpenNewIncident={handleOpenNewIncident}
                 onJumpToHotspot={handleJumpToHotspot}
                 onFocusCoordinates={handleFocusCoordinates}
+                onOpenIncidentOnMap={handleOpenIncidentOnMap}
+              />
+            )}
+
+            {activeSection === 'fwdv100' && (
+              <Fwdv100View
+                currentUser={profile}
+                activeTenant={activeTenant}
+                workMode={workMode}
+                activeBrigadeId={effectiveBrigadeId}
+                incidents={incidents}
+                vehicles={mergedVehicles}
+                markers={markers}
+                commandPlans={commandPlans}
+                commandOrders={commandOrders}
+                commandStructures={commandStructures}
+                loading={loadingData}
+                onRefresh={refreshOperationalData}
+                onPlaceStructureOnMap={handlePlaceStructureOnMap}
                 onOpenIncidentOnMap={handleOpenIncidentOnMap}
               />
             )}
@@ -730,9 +791,12 @@ function AppContent() {
                 drawings={drawings}
                 incidents={incidents}
                 vehicles={mergedVehicles}
+                commandStructures={commandStructures}
                 focusTarget={mapFocusTarget}
                 pendingVehicleToPlace={pendingVehicleToPlace}
                 onConsumePendingVehicle={() => setPendingVehicleToPlace(null)}
+                pendingStructureToPlace={pendingStructureToPlace}
+                onConsumePendingStructure={() => setPendingStructureToPlace(null)}
                 onRefresh={refreshOperationalData}
                 onOpenIncidentNote={handleOpenIncidentNote}
               />

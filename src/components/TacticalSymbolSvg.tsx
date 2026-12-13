@@ -64,8 +64,88 @@ export const TACTICAL_SYMBOLS: TacticalSymbolDefinition[] = [
     defaultLabel: 'Atemschutzsammelplatz',
     description: 'Sammel- und Überwachungspunkt für PA-Trupps',
   },
+  {
+    type: 'FUE_ST',
+    shortCode: 'FüSt',
+    label: 'Führungsstelle (FüSt)',
+    category: 'fuehrung',
+    defaultLabel: 'Führungsstelle',
+    description: 'Eingerichtete Führungsstelle nach FwDV 100 / DV 102',
+  },
+  {
+    type: 'FUEGR',
+    shortCode: 'FüGr',
+    label: 'Führungsgruppe / Führungsstab',
+    category: 'fuehrung',
+    defaultLabel: 'Führungsgruppe',
+    description: 'Führungsgruppe / Führungsunterstützung (DV 102)',
+  },
+  {
+    type: 'UA',
+    shortCode: 'UA',
+    label: 'Unterabschnitt (UAL)',
+    category: 'fuehrung',
+    defaultLabel: 'Unterabschnitt 1.1',
+    description: 'Unterabschnittsleitung innerhalb eines Einsatzabschnitts (FwDV 100)',
+  },
+  {
+    type: 'SK',
+    shortCode: 'SK',
+    label: 'Schadenskonto (SK)',
+    category: 'fuehrung',
+    defaultLabel: 'Schadenskonto 1',
+    description: 'Abgrenzbare Schadensstelle / Schadenskonto nach FwDV 100',
+  },
+  {
+    type: 'SAMMEL',
+    shortCode: 'SR',
+    label: 'Sammelraum / Meldekopf',
+    category: 'fuehrung',
+    defaultLabel: 'Meldekopf / Sammelraum',
+    description: 'Meldekopf am Bereitstellungsraum oder Sammelraum für Betroffene',
+  },
+  {
+    type: 'BHP',
+    shortCode: 'BHP',
+    label: 'Behandlungsplatz (BHP)',
+    category: 'fuehrung',
+    defaultLabel: 'Behandlungsplatz',
+    description: 'Behandlungsplatz / Sichtung bei MANV nach DV 102',
+  },
+  {
+    type: 'DEKON',
+    shortCode: 'DEKON',
+    label: 'Dekontaminationsplatz',
+    category: 'fuehrung',
+    defaultLabel: 'Dekon-Platz',
+    description: 'Dekontaminationsstelle für Personen oder Gerät (ABC / CBRN)',
+  },
 
   // Einheiten, Fahrzeuge, RD, KatS & weitere Einsatzpartner
+  {
+    type: 'TRUPP',
+    shortCode: 'Tr',
+    label: 'Trupp (DV 102 · 1 Punkt)',
+    category: 'einheiten',
+    defaultLabel: 'Angriffstrupp',
+    description: 'Taktische Einheit Trupp (1/1 bis 1/2) nach DV 102',
+  },
+  {
+    type: 'GRUPPE',
+    shortCode: 'Gr',
+    label: 'Gruppe (DV 102 · 2 Punkte)',
+    category: 'einheiten',
+    defaultLabel: 'Löschgruppe 1/8',
+    description: 'Taktische Einheit Gruppe (1/8) nach DV 102',
+  },
+  {
+    type: 'ZUG',
+    shortCode: 'Zug',
+    label: 'Zug (DV 102 · 3 Punkte)',
+    category: 'einheiten',
+    defaultLabel: 'Löschzug 1/3/18',
+    description: 'Taktische Einheit Zug (1/3/18) nach DV 102',
+  },
   {
     type: 'HLF',
     shortCode: 'HLF',
@@ -237,6 +317,32 @@ export const TACTICAL_SYMBOLS: TacticalSymbolDefinition[] = [
     description: 'Rauch- und Schadstoffausbreitung (Winkel einstellbar)',
     rotatable: true,
   },
+  {
+    type: 'ANGRIFF',
+    shortCode: 'ANG',
+    label: 'Angriffsrichtung (DV 102)',
+    category: 'gefahren',
+    defaultLabel: 'Angriffsrichtung',
+    description: 'Hauptangriffsrichtung / Strahlrohrvornahme (drehbar)',
+    rotatable: true,
+  },
+  {
+    type: 'RIEGEL',
+    shortCode: 'RIG',
+    label: 'Riegelstellung / Auffanglinie',
+    category: 'gefahren',
+    defaultLabel: 'Riegelstellung',
+    description: 'Riegelstellung gegen Brandausbreitung (drehbar)',
+    rotatable: true,
+  },
+  {
+    type: 'ABSPERR',
+    shortCode: 'ABS',
+    label: 'Absperrgrenze / Gefahrenbereich',
+    category: 'gefahren',
+    defaultLabel: 'Gefahrenbereich',
+    description: 'Markierung Absperr- und Gefahrenbereich nach DV 102',
+  },
 
   // Wasserversorgung (Blau nach DV 102)
   {
@@ -270,6 +376,14 @@ export const TACTICAL_SYMBOLS: TacticalSymbolDefinition[] = [
     category: 'wasser',
     defaultLabel: 'Löschwasserteich',
     description: 'Unabhängige Löschwasserreserve für Außenbereiche',
+  },
+  {
+    type: 'VERST',
+    shortCode: 'VP',
+    label: 'Verstärkerpumpe (DV 102)',
+    category: 'wasser',
+    defaultLabel: 'Verstärkerpumpe',
+    description: 'Zwischenpumpe / Wasserförderung lange Wegstrecke',
   },
 
   // Verkehr & Autobahn A20 / B103
@@ -778,6 +892,165 @@ export const TacticalSymbolSvg: React.FC<TacticalSymbolSvgProps> = ({
           <text x="24" y="28.5" textAnchor="middle" fontSize="12" fontWeight="800" fill="#0F172A" fontFamily="JetBrains Mono, monospace">
             PA
           </text>
+        </svg>
+      );
+
+    case 'FUE_ST':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <rect x="7" y="10" width="34" height="22" rx="1.5" fill="#FACC15" stroke="#0F172A" strokeWidth="2.4" />
+          <line x1="7" y1="32" x2="7" y2="44" stroke="#0F172A" strokeWidth="3" strokeLinecap="round" />
+          <rect x="7" y="10" width="34" height="4.5" fill="#0F172A" />
+          <circle cx="24" cy="6" r="2.6" fill="#0F172A" />
+          <text x="24" y="26.5" textAnchor="middle" fontSize="10.5" fontWeight="800" fill="#0F172A" fontFamily="JetBrains Mono, monospace">
+            FüSt
+          </text>
+        </svg>
+      );
+
+    case 'FUEGR':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <circle cx="19" cy="9" r="2.6" fill="#0F172A" />
+          <circle cx="29" cy="9" r="2.6" fill="#0F172A" />
+          <rect x="6" y="14" width="36" height="24" rx="2" fill="#FACC15" stroke="#0F172A" strokeWidth="2.4" />
+          <text x="24" y="30" textAnchor="middle" fontSize="10.5" fontWeight="800" fill="#0F172A" fontFamily="JetBrains Mono, monospace">
+            FüGr
+          </text>
+        </svg>
+      );
+
+    case 'UA':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <rect x="7" y="11" width="34" height="22" rx="2" fill="#FEF9C3" stroke="#0F172A" strokeWidth="2.3" strokeDasharray="5 2.5" />
+          <line x1="7" y1="33" x2="7" y2="44" stroke="#0F172A" strokeWidth="2.8" strokeLinecap="round" />
+          <text x="24" y="26.5" textAnchor="middle" fontSize="11.5" fontWeight="800" fill="#0F172A" fontFamily="JetBrains Mono, monospace">
+            UAL
+          </text>
+        </svg>
+      );
+
+    case 'SK':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <polygon points="24,5 43,24 24,43 5,24" fill="#FEE2E2" stroke="#B91C1C" strokeWidth="2.6" strokeLinejoin="round" />
+          <polygon points="24,10 38,24 24,38 10,24" fill="#FFFFFF" stroke="#0F172A" strokeWidth="1.4" />
+          <text x="24" y="28" textAnchor="middle" fontSize="11.5" fontWeight="900" fill="#B91C1C" fontFamily="JetBrains Mono, monospace">
+            SK
+          </text>
+        </svg>
+      );
+
+    case 'SAMMEL':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <ellipse cx="24" cy="24" rx="19" ry="13" fill="#F8FAFC" stroke="#0F172A" strokeWidth="2.4" strokeDasharray="5 2.5" />
+          <text x="24" y="28" textAnchor="middle" fontSize="10.5" fontWeight="800" fill="#0F172A" fontFamily="JetBrains Mono, monospace">
+            MK/SR
+          </text>
+        </svg>
+      );
+
+    case 'BHP':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <rect x="5" y="10" width="38" height="28" rx="3" fill="#FFFFFF" stroke="#DC2626" strokeWidth="2.6" />
+          <path d="M16 17v14M11 24h10" stroke="#DC2626" strokeWidth="3.2" strokeLinecap="square" />
+          <text x="32" y="28" textAnchor="middle" fontSize="9.5" fontWeight="800" fill="#0F172A" fontFamily="JetBrains Mono, monospace">
+            BHP
+          </text>
+        </svg>
+      );
+
+    case 'DEKON':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <rect x="6" y="10" width="36" height="28" rx="3" fill="#EA580C" stroke="#0F172A" strokeWidth="2.4" />
+          <line x1="12" y1="16" x2="36" y2="32" stroke="#FEF08A" strokeWidth="2.2" />
+          <line x1="36" y1="16" x2="12" y2="32" stroke="#FEF08A" strokeWidth="2.2" />
+          <rect x="10" y="18.5" width="28" height="11" rx="1.5" fill="#0F172A" />
+          <text x="24" y="27" textAnchor="middle" fontSize="8" fontWeight="800" fill="#FEF08A" fontFamily="JetBrains Mono, monospace">
+            DEKON
+          </text>
+        </svg>
+      );
+
+    // Taktische Einheiten nach DV 102 (Trupp / Gruppe / Zug)
+    case 'TRUPP':
+    case 'GRUPPE':
+    case 'ZUG': {
+      const dotPositions =
+        symbolType === 'TRUPP'
+          ? [24]
+          : symbolType === 'GRUPPE'
+            ? [18.5, 29.5]
+            : [14, 24, 34];
+      const fallbackText = symbolType === 'TRUPP' ? 'Trupp' : symbolType === 'GRUPPE' ? 'Gruppe' : 'Zug';
+      const displayCode = extractSymbolBadgeText(badgeText, fallbackText);
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          {dotPositions.map((cx) => (
+            <circle key={cx} cx={cx} cy="9" r="2.8" fill="#0F172A" stroke="#FFFFFF" strokeWidth="0.9" />
+          ))}
+          <rect x="6" y="15" width="36" height="24" rx="2" fill="#DC2626" stroke="#0F172A" strokeWidth="2.3" />
+          <text
+            x="24"
+            y="30.5"
+            textAnchor="middle"
+            fontSize={getFittedFontSize(displayCode)}
+            fontWeight="800"
+            fill="#FFFFFF"
+            fontFamily="JetBrains Mono, monospace"
+          >
+            {displayCode}
+          </text>
+        </svg>
+      );
+    }
+
+    case 'ANGRIFF':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <g transform={rotTransform}>
+            <line x1="7" y1="24" x2="32" y2="24" stroke="#DC2626" strokeWidth="5" strokeLinecap="round" />
+            <polygon points="43,24 27,13 27,35" fill="#DC2626" stroke="#0F172A" strokeWidth="1.8" strokeLinejoin="round" />
+            <line x1="7" y1="24" x2="29" y2="24" stroke="#FFFFFF" strokeWidth="1.5" strokeDasharray="4 3" />
+          </g>
+        </svg>
+      );
+
+    case 'RIEGEL':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <g transform={rotTransform}>
+            <line x1="8" y1="28" x2="40" y2="28" stroke="#0F172A" strokeWidth="5.5" strokeLinecap="round" />
+            <line x1="8" y1="28" x2="40" y2="28" stroke="#DC2626" strokeWidth="3.2" strokeLinecap="round" />
+            <line x1="13" y1="28" x2="13" y2="15" stroke="#DC2626" strokeWidth="3" strokeLinecap="round" />
+            <line x1="24" y1="28" x2="24" y2="12" stroke="#DC2626" strokeWidth="3" strokeLinecap="round" />
+            <line x1="35" y1="28" x2="35" y2="15" stroke="#DC2626" strokeWidth="3" strokeLinecap="round" />
+            <polygon points="13,11 9.5,17 16.5,17" fill="#DC2626" />
+            <polygon points="24,8 20.5,14 27.5,14" fill="#DC2626" />
+            <polygon points="35,11 31.5,17 38.5,17" fill="#DC2626" />
+          </g>
+        </svg>
+      );
+
+    case 'ABSPERR':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <rect x="6" y="12" width="36" height="24" rx="3" fill="#FEF3C7" stroke="#DC2626" strokeWidth="2.8" strokeDasharray="6 3" />
+          <text x="24" y="27.5" textAnchor="middle" fontSize="9.5" fontWeight="900" fill="#B91C1C" fontFamily="JetBrains Mono, monospace">
+            SPERRE
+          </text>
+        </svg>
+      );
+
+    case 'VERST':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <circle cx="24" cy="24" r="16" fill="#0284C7" stroke="#0F172A" strokeWidth="2.4" />
+          <polygon points="18,14 35,24 18,34" fill="#FFFFFF" stroke="#0F172A" strokeWidth="1.6" strokeLinejoin="round" />
         </svg>
       );
 

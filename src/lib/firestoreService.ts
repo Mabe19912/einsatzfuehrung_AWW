@@ -25,6 +25,9 @@ import { DEFAULT_TENANT_ID, getDefaultTenant, mergeTenantsWithOverrides } from '
 import {
   Announcement,
   BrigadeId,
+  CommandOrder,
+  CommandPlan,
+  CommandStructureItem,
   IncidentReport,
   MapDrawing,
   MunicipalContact,
@@ -1605,4 +1608,272 @@ export async function deleteCustomTenant(tenantId: string): Promise<void> {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+// =============================================================================
+// FwDV 100 – Command Plans (Führungsvorgang), Orders & Structures (EA/UA/BR/SK)
+// =============================================================================
+const ALLOWED_GEFAHREN_KEYS = new Set([
+  'atemgifte',
+  'angstreaktion',
+  'ausbreitung',
+  'atomar',
+  'chemisch',
+  'erkrankung',
+  'explosion',
+  'einsturz',
+  'elektrizitaet',
+]);
+
+export async function listCommandPlans(
+  profile: UserProfile,
+  workMode: WorkScope,
+  selectedBrigadeId: BrigadeId
+): Promise<CommandPlan[]> {
+  return fetchScopedCollection<CommandPlan>('commandPlans', profile, workMode, selectedBrigadeId, 60);
+}
+
+export async function createCommandPlan(
+  uid: string,
+  data: Omit<CommandPlan, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
+): Promise<string> {
+  const path = 'commandPlans';
+  try {
+    const safeGefahren = (data.lageGefahren || [])
+      .filter((k) => ALLOWED_GEFAHREN_KEYS.has(k))
+      .slice(0, 10);
+    const ref = await addDoc(collection(db, path), {
+      incidentId: clampString(data.incidentId, 128),
+      title: clampString(data.title, 140) || 'Führungsvorgang FwDV 100',
+      fuehrungsstufe: data.fuehrungsstufe,
+      einsatzleiter: clampString(data.einsatzleiter, 100),
+      fuehrungsassistent: clampString(data.fuehrungsassistent, 100),
+      s1Personal: clampString(data.s1Personal, 120),
+      s2Lage: clampString(data.s2Lage, 120),
+      s3Einsatz: clampString(data.s3Einsatz, 120),
+      s4Versorgung: clampString(data.s4Versorgung, 120),
+      s5Presse: clampString(data.s5Presse, 120),
+      s6Iuk: clampString(data.s6Iuk, 120),
+      currentPhase: data.currentPhase,
+      lageSchaden: clampString(data.lageSchaden, 1500),
+      lageGefahren: safeGefahren,
+      lageKraefte: clampString(data.lageKraefte, 1000),
+      lageUmfeld: clampString(data.lageUmfeld, 1000),
+      beurteilungEntwicklung: clampString(data.beurteilungEntwicklung, 1500),
+      beurteilungOptionen: clampString(data.beurteilungOptionen, 1500),
+      entschlussZiel: clampString(data.entschlussZiel, 1500),
+      entschlussMassnahmen: clampString(data.entschlussMassnahmen, 1500),
+      brigadeId: data.brigadeId,
+      scope: data.scope,
+      createdBy: uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return ref.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateCommandPlan(
+  id: string,
+  updates: Partial<Omit<CommandPlan, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>>
+): Promise<void> {
+  const path = `commandPlans/${id}`;
+  try {
+    const clean: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (updates.title !== undefined) clean.title = clampString(updates.title, 140) || 'Führungsvorgang';
+    if (updates.fuehrungsstufe !== undefined) clean.fuehrungsstufe = updates.fuehrungsstufe;
+    if (updates.einsatzleiter !== undefined) clean.einsatzleiter = clampString(updates.einsatzleiter, 100);
+    if (updates.fuehrungsassistent !== undefined)
+      clean.fuehrungsassistent = clampString(updates.fuehrungsassistent, 100);
+    if (updates.s1Personal !== undefined) clean.s1Personal = clampString(updates.s1Personal, 120);
+    if (updates.s2Lage !== undefined) clean.s2Lage = clampString(updates.s2Lage, 120);
+    if (updates.s3Einsatz !== undefined) clean.s3Einsatz = clampString(updates.s3Einsatz, 120);
+    if (updates.s4Versorgung !== undefined) clean.s4Versorgung = clampString(updates.s4Versorgung, 120);
+    if (updates.s5Presse !== undefined) clean.s5Presse = clampString(updates.s5Presse, 120);
+    if (updates.s6Iuk !== undefined) clean.s6Iuk = clampString(updates.s6Iuk, 120);
+    if (updates.currentPhase !== undefined) clean.currentPhase = updates.currentPhase;
+    if (updates.lageSchaden !== undefined) clean.lageSchaden = clampString(updates.lageSchaden, 1500);
+    if (updates.lageGefahren !== undefined) {
+      clean.lageGefahren = updates.lageGefahren
+        .filter((k) => ALLOWED_GEFAHREN_KEYS.has(k))
+        .slice(0, 10);
+    }
+    if (updates.lageKraefte !== undefined) clean.lageKraefte = clampString(updates.lageKraefte, 1000);
+    if (updates.lageUmfeld !== undefined) clean.lageUmfeld = clampString(updates.lageUmfeld, 1000);
+    if (updates.beurteilungEntwicklung !== undefined)
+      clean.beurteilungEntwicklung = clampString(updates.beurteilungEntwicklung, 1500);
+    if (updates.beurteilungOptionen !== undefined)
+      clean.beurteilungOptionen = clampString(updates.beurteilungOptionen, 1500);
+    if (updates.entschlussZiel !== undefined) clean.entschlussZiel = clampString(updates.entschlussZiel, 1500);
+    if (updates.entschlussMassnahmen !== undefined)
+      clean.entschlussMassnahmen = clampString(updates.entschlussMassnahmen, 1500);
+    if (updates.scope !== undefined) clean.scope = updates.scope;
+    await updateDoc(doc(db, 'commandPlans', id), clean);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function listCommandOrders(
+  profile: UserProfile,
+  workMode: WorkScope,
+  selectedBrigadeId: BrigadeId
+): Promise<CommandOrder[]> {
+  return fetchScopedCollection<CommandOrder>('commandOrders', profile, workMode, selectedBrigadeId, 120);
+}
+
+export async function createCommandOrder(
+  uid: string,
+  data: Omit<CommandOrder, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
+): Promise<string> {
+  const path = 'commandOrders';
+  try {
+    const ref = await addDoc(collection(db, path), {
+      planId: clampString(data.planId, 128),
+      incidentId: clampString(data.incidentId, 128),
+      einheit: clampString(data.einheit, 120) || 'Einheit',
+      auftrag: clampString(data.auftrag, 400) || 'Auftrag',
+      mittel: clampString(data.mittel, 200),
+      ziel: clampString(data.ziel, 200),
+      weg: clampString(data.weg, 200),
+      status: data.status,
+      feedback: clampString(data.feedback, 400),
+      issuedAt: clampString(data.issuedAt, 40) || new Date().toISOString().slice(0, 16),
+      issuedBy: clampString(data.issuedBy, 100) || 'Einsatzleitung',
+      brigadeId: data.brigadeId,
+      scope: data.scope,
+      createdBy: uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return ref.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateCommandOrder(
+  id: string,
+  updates: Partial<Omit<CommandOrder, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>>
+): Promise<void> {
+  const path = `commandOrders/${id}`;
+  try {
+    const clean: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (updates.einheit !== undefined) clean.einheit = clampString(updates.einheit, 120) || 'Einheit';
+    if (updates.auftrag !== undefined) clean.auftrag = clampString(updates.auftrag, 400) || 'Auftrag';
+    if (updates.mittel !== undefined) clean.mittel = clampString(updates.mittel, 200);
+    if (updates.ziel !== undefined) clean.ziel = clampString(updates.ziel, 200);
+    if (updates.weg !== undefined) clean.weg = clampString(updates.weg, 200);
+    if (updates.status !== undefined) clean.status = updates.status;
+    if (updates.feedback !== undefined) clean.feedback = clampString(updates.feedback, 400);
+    if (updates.scope !== undefined) clean.scope = updates.scope;
+    await updateDoc(doc(db, 'commandOrders', id), clean);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteCommandOrder(id: string): Promise<void> {
+  const path = `commandOrders/${id}`;
+  try {
+    await deleteDoc(doc(db, 'commandOrders', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function listCommandStructures(
+  profile: UserProfile,
+  workMode: WorkScope,
+  selectedBrigadeId: BrigadeId
+): Promise<CommandStructureItem[]> {
+  return fetchScopedCollection<CommandStructureItem>(
+    'commandStructures',
+    profile,
+    workMode,
+    selectedBrigadeId,
+    150
+  );
+}
+
+export async function createCommandStructure(
+  uid: string,
+  data: Omit<CommandStructureItem, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
+): Promise<string> {
+  const path = 'commandStructures';
+  try {
+    const safeVehicles = (data.assignedVehicles || [])
+      .map((v) => clampString(v, 80))
+      .filter((v) => v.length > 0)
+      .slice(0, 30);
+    const ref = await addDoc(collection(db, path), {
+      incidentId: clampString(data.incidentId, 128),
+      kind: data.kind,
+      code: clampString(data.code, 24) || 'EA',
+      name: clampString(data.name, 120) || 'Einsatzabschnitt',
+      parentId: clampString(data.parentId, 128),
+      leader: clampString(data.leader, 100),
+      radioChannel: clampString(data.radioChannel, 60),
+      location: clampString(data.location, 180),
+      mission: clampString(data.mission, 600),
+      priority: data.priority,
+      status: data.status,
+      strength: clampString(data.strength, 30),
+      capacity: Math.min(200, Math.max(0, Math.round(Number(data.capacity) || 0))),
+      assignedVehicles: safeVehicles,
+      brigadeId: data.brigadeId,
+      scope: data.scope,
+      createdBy: uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return ref.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateCommandStructure(
+  id: string,
+  updates: Partial<Omit<CommandStructureItem, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>>
+): Promise<void> {
+  const path = `commandStructures/${id}`;
+  try {
+    const clean: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (updates.kind !== undefined) clean.kind = updates.kind;
+    if (updates.code !== undefined) clean.code = clampString(updates.code, 24) || 'EA';
+    if (updates.name !== undefined) clean.name = clampString(updates.name, 120) || 'Einsatzabschnitt';
+    if (updates.parentId !== undefined) clean.parentId = clampString(updates.parentId, 128);
+    if (updates.leader !== undefined) clean.leader = clampString(updates.leader, 100);
+    if (updates.radioChannel !== undefined) clean.radioChannel = clampString(updates.radioChannel, 60);
+    if (updates.location !== undefined) clean.location = clampString(updates.location, 180);
+    if (updates.mission !== undefined) clean.mission = clampString(updates.mission, 600);
+    if (updates.priority !== undefined) clean.priority = updates.priority;
+    if (updates.status !== undefined) clean.status = updates.status;
+    if (updates.strength !== undefined) clean.strength = clampString(updates.strength, 30);
+    if (updates.capacity !== undefined)
+      clean.capacity = Math.min(200, Math.max(0, Math.round(Number(updates.capacity) || 0)));
+    if (updates.assignedVehicles !== undefined) {
+      clean.assignedVehicles = updates.assignedVehicles
+        .map((v) => clampString(v, 80))
+        .filter((v) => v.length > 0)
+        .slice(0, 30);
+    }
+    if (updates.scope !== undefined) clean.scope = updates.scope;
+    await updateDoc(doc(db, 'commandStructures', id), clean);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteCommandStructure(id: string): Promise<void> {
+  const path = `commandStructures/${id}`;
+  try {
+    await deleteDoc(doc(db, 'commandStructures', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 

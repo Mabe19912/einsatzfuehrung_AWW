@@ -66,6 +66,7 @@ import {
 } from '../lib/vehicleBinding';
 import {
   BrigadeId,
+  CommandStructureItem,
   DrawingColor,
   DrawingPoint,
   IncidentReport,
@@ -87,6 +88,7 @@ import {
 } from './TacticalSymbolSvg';
 import { VehicleVisual } from './VehicleVisual';
 import { LeafletTacticalMapCanvas } from './LeafletTacticalMapCanvas';
+import { getSymbolTypeForStructure } from './Fwdv100View';
 
 interface TacticalMapViewProps {
   currentUser: UserProfile;
@@ -97,9 +99,12 @@ interface TacticalMapViewProps {
   drawings: MapDrawing[];
   incidents: IncidentReport[];
   vehicles: Vehicle[];
+  commandStructures?: CommandStructureItem[];
   focusTarget: { lat: number; lng: number; zoom: number; incidentId?: string; nonce: number } | null;
   pendingVehicleToPlace?: Vehicle | null;
   onConsumePendingVehicle?: () => void;
+  pendingStructureToPlace?: CommandStructureItem | null;
+  onConsumePendingStructure?: () => void;
   onRefresh: () => Promise<void>;
   onOpenIncidentNote?: (incidentId: string) => void;
 }
@@ -336,9 +341,12 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
   drawings,
   incidents,
   vehicles,
+  commandStructures = [],
   focusTarget,
   pendingVehicleToPlace,
   onConsumePendingVehicle,
+  pendingStructureToPlace,
+  onConsumePendingStructure,
   onRefresh,
   onOpenIncidentNote,
 }) => {
@@ -363,9 +371,9 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
     };
   }, []);
   const [incidentFilter, setIncidentFilter] = useState<string>('all');
-  const [paletteCategory, setPaletteCategory] = useState<'amtsfahrzeuge' | TacticalCategory>(
-    'amtsfahrzeuge'
-  );
+  const [paletteCategory, setPaletteCategory] = useState<
+    'amtsfahrzeuge' | 'fwdv100' | TacticalCategory
+  >('amtsfahrzeuge');
   const [paletteVehicleScope, setPaletteVehicleScope] = useState<'tenant' | 'all'>('tenant');
   const [paletteVehicleSearch, setPaletteVehicleSearch] = useState('');
   const [symbolSearch, setSymbolSearch] = useState('');
@@ -1236,6 +1244,23 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
     };
   }, []);
 
+  // Build draggable payload for a FwDV 100 command structure (EA / UA / BR / SK)
+  const buildStructurePayload = useCallback((item: CommandStructureItem): PlacingPayload => {
+    const symType = getSymbolTypeForStructure(item.kind);
+    const notesParts = [
+      item.leader ? `Führung: ${item.leader}` : '',
+      item.strength ? `Stärke: ${item.strength}` : '',
+      item.location ? `Ort: ${item.location}` : '',
+      item.mission ? item.mission : '',
+    ].filter(Boolean);
+    return {
+      symbol: getTacticalSymbol(symType),
+      customLabel: `${item.code} – ${item.name}`,
+      customCallSign: item.radioChannel || item.leader || item.code,
+      customNotes: notesParts.join(' · ').slice(0, 480),
+    };
+  }, []);
+
   // Arm placement mode when user clicks "Auf Lagekarte setzen" from VehiclesView
   useEffect(() => {
     if (!pendingVehicleToPlace) return;
@@ -1248,6 +1273,22 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
     );
     onConsumePendingVehicle?.();
   }, [pendingVehicleToPlace, buildBrigadeVehiclePayload, flashNotice, onConsumePendingVehicle]);
+
+  // Arm placement mode when user clicks "Auf Karte" from Fwdv100View
+  useEffect(() => {
+    if (!pendingStructureToPlace) return;
+    const payload = buildStructurePayload(pendingStructureToPlace);
+    setPenMode(false);
+    setPaletteCategory('fwdv100');
+    setPlacingPayload(payload);
+    if (pendingStructureToPlace.incidentId) {
+      setIncidentFilter(pendingStructureToPlace.incidentId);
+    }
+    flashNotice(
+      `Klicken Sie auf die Lagekarte, um „${pendingStructureToPlace.code} – ${pendingStructureToPlace.name}“ nach DV 102 zu platzieren.`
+    );
+    onConsumePendingStructure?.();
+  }, [pendingStructureToPlace, buildStructurePayload, flashNotice, onConsumePendingStructure]);
 
   // Build draggable payload for the selected dropdown entry (either Amt vehicle or general catalog type)
   const selectedBrigadeVehicle = selectedCatalogVehicle.startsWith('veh::')
@@ -1726,6 +1767,20 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
             >
               Fahrzeuge ({vehicles.length})
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSymbolSearch('');
+                setPaletteCategory('fwdv100');
+              }}
+              className={`px-2 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap ${
+                !trimmedSymbolSearch && paletteCategory === 'fwdv100'
+                  ? 'bg-blue-600 text-white'
+                  : 'text-amber-300 hover:text-white hover:bg-[#131f3b]'
+              }`}
+            >
+              FwDV 100 ({commandStructures.length})
+            </button>
             {(Object.keys(TACTICAL_CATEGORY_LABELS) as TacticalCategory[]).map((cat) => (
               <button
                 key={cat}
@@ -1904,6 +1959,60 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                     </div>
                   )}
                 </>
+              )
+            ) : !trimmedSymbolSearch && paletteCategory === 'fwdv100' ? (
+              commandStructures.length === 0 ? (
+                <div className="p-4 rounded-lg border border-dashed border-slate-700 bg-[#080e1d]/70 text-center space-y-1">
+                  <div className="text-xs font-semibold text-slate-300">
+                    Noch keine Abschnitte, BR oder Schadenskonten
+                  </div>
+                  <p className="text-[11px] text-slate-400">
+                    Legen Sie unter „Führung (FwDV 100)“ Abschnitte, Bereitstellungsräume oder
+                    Schadenskonten an, um sie hier direkt auf die Lagekarte zu ziehen.
+                  </p>
+                </div>
+              ) : (
+                commandStructures.map((st) => {
+                  const payload = buildStructurePayload(st);
+                  const symType = payload.symbol.type;
+                  const isSelected = placingPayload?.customLabel === payload.customLabel;
+                  return (
+                    <button
+                      key={`fwdv_st_${st.id}`}
+                      type="button"
+                      draggable
+                      onDragStart={(e) => handlePaletteDragStart(e, payload)}
+                      onDragEnd={handlePaletteDragEnd}
+                      onClick={() => {
+                        setPenMode(false);
+                        setPlacingPayload(isSelected ? null : payload);
+                      }}
+                      className={`w-full text-left p-2.5 rounded-lg border flex items-center gap-2.5 transition-colors cursor-grab active:cursor-grabbing ${
+                        isSelected
+                          ? 'border-blue-500 bg-blue-500/15'
+                          : 'border-slate-800 bg-[#0f1930]/70 hover:border-amber-500/50 hover:bg-[#142240]'
+                      }`}
+                    >
+                      <GripVertical className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <div className="shrink-0">
+                        <TacticalSymbolSvg symbolType={symType} size={34} />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-semibold text-white truncate">
+                          {st.code} – {st.name}
+                        </div>
+                        <div className="text-[11px] text-slate-400 truncate">
+                          {st.leader ? `Führung: ${st.leader}` : st.location || st.mission || 'FwDV 100 Struktur'}
+                        </div>
+                        {st.radioChannel && (
+                          <div className="text-[10px] font-mono-tabular text-sky-300 truncate">
+                            Funk: {st.radioChannel}
+                          </div>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })
               )
             ) : paletteSymbols.length === 0 ? (
               <div className="p-4 rounded-lg border border-dashed border-slate-700 bg-[#080e1d]/70 text-center space-y-1">

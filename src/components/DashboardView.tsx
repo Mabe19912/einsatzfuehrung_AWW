@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Database,
   FilePlus2,
+  GitBranch,
   Map as MapIcon,
   Plus,
   Radio,
@@ -23,6 +24,8 @@ import {
   AnnouncementPriority,
   AppSection,
   BrigadeId,
+  CommandOrder,
+  CommandStructureItem,
   IncidentReport,
   MapDrawing,
   TacticalMarker,
@@ -44,6 +47,8 @@ interface DashboardViewProps {
   markers: TacticalMarker[];
   drawings: MapDrawing[];
   announcements: Announcement[];
+  commandStructures?: CommandStructureItem[];
+  commandOrders?: CommandOrder[];
   baselineSeeded: boolean;
   seeding: boolean;
   onSeedBaseline: () => Promise<void>;
@@ -79,6 +84,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   markers,
   drawings,
   announcements,
+  commandStructures = [],
+  commandOrders = [],
   baselineSeeded,
   seeding,
   onSeedBaseline,
@@ -235,7 +242,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 {formattedTime}
               </div>
             </div>
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 onClick={onOpenNewIncident}
@@ -243,6 +250,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               >
                 <FilePlus2 className="w-4 h-4" />
                 Einsatznotiz anlegen
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('fwdv100')}
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-slate-100 bg-[#080e1d] hover:bg-[#121d38] border border-slate-700/90 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <GitBranch className="w-4 h-4 text-amber-400" />
+                FwDV 100
               </button>
               <button
                 type="button"
@@ -347,15 +362,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           )}
         </button>
 
-        <div className="p-5">
-          <div className="text-xs font-medium text-slate-400">Löschwasser im Bereich</div>
+        <button
+          type="button"
+          onClick={() => onNavigate('fwdv100')}
+          className="p-5 text-left hover:bg-[#101a31] transition-colors"
+        >
+          <div className="text-xs font-medium text-slate-400">Führung (FwDV 100)</div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-3xl font-bold font-mono-tabular text-sky-400">
-              {totalWaterLiters.toLocaleString('de-DE')}
+              {commandStructures.length}
             </span>
-            <span className="text-xs text-slate-400">Liter ({activeTenant.shortName})</span>
+            <span className="text-xs text-slate-400">
+              EA/BR/SK · {commandOrders.length} Befehle
+            </span>
           </div>
-        </div>
+          <div className="mt-1 text-[11px] font-mono-tabular text-slate-500 truncate">
+            Löschwasser: {totalWaterLiters.toLocaleString('de-DE')} L ({activeTenant.shortName})
+          </div>
+        </button>
       </section>
 
       {/* Hourly Live Weather (Kritzmow Central) & Traffic Alerts (Amt Warnow-West) */}

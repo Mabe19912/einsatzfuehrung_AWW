@@ -403,6 +403,116 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidCommandPlan(data) {
+      return data.keys().hasAll([
+          'incidentId', 'title', 'fuehrungsstufe', 'einsatzleiter', 'fuehrungsassistent',
+          's1Personal', 's2Lage', 's3Einsatz', 's4Versorgung', 's5Presse', 's6Iuk',
+          'currentPhase', 'lageSchaden', 'lageGefahren', 'lageKraefte', 'lageUmfeld',
+          'beurteilungEntwicklung', 'beurteilungOptionen', 'entschlussZiel', 'entschlussMassnahmen',
+          'brigadeId', 'scope', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'incidentId', 'title', 'fuehrungsstufe', 'einsatzleiter', 'fuehrungsassistent',
+          's1Personal', 's2Lage', 's3Einsatz', 's4Versorgung', 's5Presse', 's6Iuk',
+          'currentPhase', 'lageSchaden', 'lageGefahren', 'lageKraefte', 'lageUmfeld',
+          'beurteilungEntwicklung', 'beurteilungOptionen', 'entschlussZiel', 'entschlussMassnahmen',
+          'brigadeId', 'scope', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidString(data.incidentId, 0, 128)
+        && isValidString(data.title, 2, 140)
+        && data.fuehrungsstufe in ['A', 'B', 'C', 'D']
+        && isValidString(data.einsatzleiter, 0, 100)
+        && isValidString(data.fuehrungsassistent, 0, 100)
+        && isValidString(data.s1Personal, 0, 120)
+        && isValidString(data.s2Lage, 0, 120)
+        && isValidString(data.s3Einsatz, 0, 120)
+        && isValidString(data.s4Versorgung, 0, 120)
+        && isValidString(data.s5Presse, 0, 120)
+        && isValidString(data.s6Iuk, 0, 120)
+        && data.currentPhase in ['lagefeststellung', 'beurteilung', 'entschluss', 'befehlsgebung', 'kontrolle']
+        && isValidString(data.lageSchaden, 0, 1500)
+        && data.lageGefahren is list && data.lageGefahren.size() <= 10
+        && data.lageGefahren.hasOnly([
+          'atemgifte', 'angstreaktion', 'ausbreitung', 'atomar',
+          'chemisch', 'erkrankung', 'explosion', 'einsturz', 'elektrizitaet'
+        ])
+        && isValidString(data.lageKraefte, 0, 1000)
+        && isValidString(data.lageUmfeld, 0, 1000)
+        && isValidString(data.beurteilungEntwicklung, 0, 1500)
+        && isValidString(data.beurteilungOptionen, 0, 1500)
+        && isValidString(data.entschlussZiel, 0, 1500)
+        && isValidString(data.entschlussMassnahmen, 0, 1500)
+        && isValidBrigadeId(data.brigadeId)
+        && isValidScope(data.scope)
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCommandOrder(data) {
+      return data.keys().hasAll([
+          'planId', 'incidentId', 'einheit', 'auftrag', 'mittel', 'ziel', 'weg',
+          'status', 'feedback', 'issuedAt', 'issuedBy',
+          'brigadeId', 'scope', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'planId', 'incidentId', 'einheit', 'auftrag', 'mittel', 'ziel', 'weg',
+          'status', 'feedback', 'issuedAt', 'issuedBy',
+          'brigadeId', 'scope', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidString(data.planId, 0, 128)
+        && isValidString(data.incidentId, 0, 128)
+        && isValidString(data.einheit, 1, 120)
+        && isValidString(data.auftrag, 2, 400)
+        && isValidString(data.mittel, 0, 200)
+        && isValidString(data.ziel, 0, 200)
+        && isValidString(data.weg, 0, 200)
+        && data.status in ['erteilt', 'in_ausfuehrung', 'erledigt', 'korrektur']
+        && isValidString(data.feedback, 0, 400)
+        && isValidString(data.issuedAt, 4, 40)
+        && isValidString(data.issuedBy, 2, 100)
+        && isValidBrigadeId(data.brigadeId)
+        && isValidScope(data.scope)
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCommandStructure(data) {
+      return data.keys().hasAll([
+          'incidentId', 'kind', 'code', 'name', 'parentId', 'leader',
+          'radioChannel', 'location', 'mission', 'priority', 'status',
+          'strength', 'capacity', 'assignedVehicles',
+          'brigadeId', 'scope', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'incidentId', 'kind', 'code', 'name', 'parentId', 'leader',
+          'radioChannel', 'location', 'mission', 'priority', 'status',
+          'strength', 'capacity', 'assignedVehicles',
+          'brigadeId', 'scope', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidString(data.incidentId, 0, 128)
+        && data.kind in ['abschnitt', 'unterabschnitt', 'bereitstellungsraum', 'schadenskonto']
+        && isValidString(data.code, 1, 24)
+        && isValidString(data.name, 2, 120)
+        && isValidString(data.parentId, 0, 128)
+        && isValidString(data.leader, 0, 100)
+        && isValidString(data.radioChannel, 0, 60)
+        && isValidString(data.location, 0, 180)
+        && isValidString(data.mission, 0, 600)
+        && data.priority in ['hoch', 'mittel', 'niedrig']
+        && data.status in ['geplant', 'aktiv', 'abgeschlossen']
+        && isValidString(data.strength, 0, 30)
+        && data.capacity is number && data.capacity >= 0 && data.capacity <= 200
+        && data.assignedVehicles is list && data.assignedVehicles.size() <= 30
+        && (data.assignedVehicles.size() == 0 || (data.assignedVehicles[0] is string && data.assignedVehicles[0].size() <= 80))
+        && isValidBrigadeId(data.brigadeId)
+        && isValidScope(data.scope)
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // =========================================================================
     // Collection Match Blocks
     // =========================================================================
@@ -853,6 +963,165 @@ service cloud.firestore {
         ]);
 
       allow delete: if isValidId(tenantId) && isAdmin() && tenantId != 'amt-warnow-west';
+    }
+
+    // FwDV 100 Command Cycle Plans (Führungsvorgang)
+    match /commandPlans/{planId} {
+      allow get: if isValidId(planId) && (
+        resource == null
+          ? (isAdmin() || isActiveMember())
+          : canAccessBrigadeOrAmt(existing().brigadeId, existing().scope)
+      );
+      allow list: if isAdmin() || (
+        isActiveMember() && (
+          existing().scope == 'amt' ||
+          existing().brigadeId == userProfileData().brigadeId
+        )
+      );
+
+      allow create: if isValidId(planId)
+        && isSignedIn()
+        && isValidCommandPlan(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().incidentId == '' || exists(/databases/$(database)/documents/incidents/$(incoming().incidentId)))
+        && canWriteForBrigade(incoming().brigadeId, incoming().scope);
+
+      allow update: if isValidId(planId)
+        && isSignedIn()
+        && isValidCommandPlan(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (incoming().incidentId == '' || exists(/databases/$(database)/documents/incidents/$(incoming().incidentId)))
+        && (
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'incidentId', 'title', 'fuehrungsstufe', 'einsatzleiter', 'fuehrungsassistent',
+              's1Personal', 's2Lage', 's3Einsatz', 's4Versorgung', 's5Presse', 's6Iuk',
+              'currentPhase', 'lageSchaden', 'lageGefahren', 'lageKraefte', 'lageUmfeld',
+              'beurteilungEntwicklung', 'beurteilungOptionen', 'entschlussZiel', 'entschlussMassnahmen',
+              'brigadeId', 'scope', 'updatedAt'
+            ])) ||
+          (canAccessBrigadeOrAmt(existing().brigadeId, existing().scope)
+            && incoming().brigadeId == existing().brigadeId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'fuehrungsstufe', 'einsatzleiter', 'fuehrungsassistent',
+              's1Personal', 's2Lage', 's3Einsatz', 's4Versorgung', 's5Presse', 's6Iuk',
+              'currentPhase', 'lageSchaden', 'lageGefahren', 'lageKraefte', 'lageUmfeld',
+              'beurteilungEntwicklung', 'beurteilungOptionen', 'entschlussZiel', 'entschlussMassnahmen',
+              'scope', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isValidId(planId) && (
+        isAdmin() ||
+        isBrigadeLeader(existing().brigadeId) ||
+        (isActiveMember() && existing().createdBy == request.auth.uid)
+      );
+    }
+
+    // FwDV 100 5-Point Orders & Control Feedback
+    match /commandOrders/{orderId} {
+      allow get: if isValidId(orderId) && (
+        resource == null
+          ? (isAdmin() || isActiveMember())
+          : canAccessBrigadeOrAmt(existing().brigadeId, existing().scope)
+      );
+      allow list: if isAdmin() || (
+        isActiveMember() && (
+          existing().scope == 'amt' ||
+          existing().brigadeId == userProfileData().brigadeId
+        )
+      );
+
+      allow create: if isValidId(orderId)
+        && isSignedIn()
+        && isValidCommandOrder(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().incidentId == '' || exists(/databases/$(database)/documents/incidents/$(incoming().incidentId)))
+        && canWriteForBrigade(incoming().brigadeId, incoming().scope);
+
+      allow update: if isValidId(orderId)
+        && isSignedIn()
+        && isValidCommandOrder(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'einheit', 'auftrag', 'mittel', 'ziel', 'weg',
+              'status', 'feedback', 'brigadeId', 'scope', 'updatedAt'
+            ])) ||
+          (canAccessBrigadeOrAmt(existing().brigadeId, existing().scope)
+            && incoming().brigadeId == existing().brigadeId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'einheit', 'auftrag', 'mittel', 'ziel', 'weg',
+              'status', 'feedback', 'scope', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isValidId(orderId) && (
+        isAdmin() ||
+        isBrigadeLeader(existing().brigadeId) ||
+        (isActiveMember() && existing().createdBy == request.auth.uid)
+      );
+    }
+
+    // FwDV 100 Organizational Structures: Abschnitte (EA/UA), Bereitstellungsräume (BR) & Schadenskonten (SK)
+    match /commandStructures/{structureId} {
+      allow get: if isValidId(structureId) && (
+        resource == null
+          ? (isAdmin() || isActiveMember())
+          : canAccessBrigadeOrAmt(existing().brigadeId, existing().scope)
+      );
+      allow list: if isAdmin() || (
+        isActiveMember() && (
+          existing().scope == 'amt' ||
+          existing().brigadeId == userProfileData().brigadeId
+        )
+      );
+
+      allow create: if isValidId(structureId)
+        && isSignedIn()
+        && isValidCommandStructure(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().incidentId == '' || exists(/databases/$(database)/documents/incidents/$(incoming().incidentId)))
+        && canWriteForBrigade(incoming().brigadeId, incoming().scope);
+
+      allow update: if isValidId(structureId)
+        && isSignedIn()
+        && isValidCommandStructure(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'incidentId', 'kind', 'code', 'name', 'parentId', 'leader',
+              'radioChannel', 'location', 'mission', 'priority', 'status',
+              'strength', 'capacity', 'assignedVehicles', 'brigadeId', 'scope', 'updatedAt'
+            ])) ||
+          (canAccessBrigadeOrAmt(existing().brigadeId, existing().scope)
+            && incoming().brigadeId == existing().brigadeId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'kind', 'code', 'name', 'parentId', 'leader',
+              'radioChannel', 'location', 'mission', 'priority', 'status',
+              'strength', 'capacity', 'assignedVehicles', 'scope', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isValidId(structureId) && (
+        isAdmin() ||
+        isBrigadeLeader(existing().brigadeId) ||
+        (isActiveMember() && existing().createdBy == request.auth.uid)
+      );
     }
   }
 }
