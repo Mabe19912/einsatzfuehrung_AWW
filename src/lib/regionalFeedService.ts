@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
+import { DEFAULT_TENANT_ID } from '../data/tenants';
+import { TenantConfig } from '../types';
 
 export const KRITZMOW_COORDS = {
   lat: 54.0535,
@@ -7,7 +9,7 @@ export const KRITZMOW_COORDS = {
 } as const;
 
 export const HOURLY_REFRESH_MS = 60 * 60 * 1000; // 1 Stunde
-const CACHE_STORAGE_KEY = 'ef_aww_regional_feed_v1';
+const CACHE_STORAGE_KEY_PREFIX = 'ef_regional_feed_v2_';
 
 export type WeatherVisualKind = 'clear' | 'partly' | 'cloudy' | 'fog' | 'rain' | 'snow' | 'storm';
 
@@ -113,10 +115,14 @@ const CORRIDOR_KEYWORDS = [
   'laage',
 ];
 
-async function fetchKritzmowWeather(): Promise<KritzmowWeatherData> {
+async function fetchTenantWeather(
+  lat: number,
+  lng: number,
+  seatName: string
+): Promise<KritzmowWeatherData> {
   const url =
     `https://api.open-meteo.com/v1/forecast` +
-    `?latitude=${KRITZMOW_COORDS.lat}&longitude=${KRITZMOW_COORDS.lng}` +
+    `?latitude=${lat}&longitude=${lng}` +
     `&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,surface_pressure` +
     `&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_gusts_10m_max` +
     `&forecast_days=1&timezone=Europe%2FBerlin`;
@@ -147,7 +153,7 @@ async function fetchKritzmowWeather(): Promise<KritzmowWeatherData> {
   };
 
   if (!json.current) {
-    throw new Error('Wetterdaten für Kritzmow unvollständig.');
+    throw new Error(`Wetterdaten für ${seatName} unvollständig.`);
   }
 
   const c = json.current;
@@ -194,7 +200,10 @@ interface RawAutobahnItem {
 async function fetchAutobahnEndpoint(
   road: 'A20' | 'A19',
   service: 'warning' | 'closure' | 'roadworks',
-  severity: TrafficSeverity
+  severity: TrafficSeverity,
+  refLat: number,
+  refLng: number,
+  keywords: string[]
 ): Promise<TrafficAlertItem[]> {
   const url = `https://verkehr.autobahn.de/o/autobahn/${road}/services/${service}`;
   const res = await fetch(url);
@@ -210,7 +219,7 @@ async function fetchAutobahnEndpoint(
     const validCoords =
       lat !== null && lng !== null && !Number.isNaN(lat) && !Number.isNaN(lng);
     const distanceKm = validCoords
-      ? Math.round(haversineKm(KRITZMOW_COORDS.lat, KRITZMOW_COORDS.lng, lat, lng))
+      ? Math.round(haversineKm(refLat, refLng, lat, lng))
       : null;
 
     const title = (item.title || `${road} Verkehrsmeldung`).trim();
@@ -221,11 +230,11 @@ async function fetchAutobahnEndpoint(
     const details = descLines.slice(0, 2).join(' · ');
 
     const combinedText = `${title} ${subtitle} ${details}`.toLowerCase();
-    const matchesKeyword = CORRIDOR_KEYWORDS.some((kw) => combinedText.includes(kw));
+    const matchesKeyword = keywords.some((kw) => combinedText.includes(kw));
     const inImmediateCorridor =
       (distanceKm !== null && distanceKm <= 45) || matchesKeyword;
 
-    // Keep only events relevant to Amt Warnow-West / Rostock region (<= 95 km or keyword match)
+    // Keep only events relevant to the region (<= 95 km or keyword match)
     if (!inImmediateCorridor && (distanceKm === null || distanceKm > 95)) {
       continue;
     }
@@ -249,14 +258,18 @@ async function fetchAutobahnEndpoint(
   return parsed;
 }
 
-async function fetchAmtWarnowWestTraffic(): Promise<TrafficAlertItem[]> {
+async function fetchTenantTraffic(
+  refLat: number,
+  refLng: number,
+  keywords: string[]
+): Promise<TrafficAlertItem[]> {
   const results = await Promise.allSettled([
-    fetchAutobahnEndpoint('A20', 'warning', 'warnung'),
-    fetchAutobahnEndpoint('A20', 'closure', 'sperrung'),
-    fetchAutobahnEndpoint('A20', 'roadworks', 'baustelle'),
-    fetchAutobahnEndpoint('A19', 'warning', 'warnung'),
-    fetchAutobahnEndpoint('A19', 'closure', 'sperrung'),
-    fetchAutobahnEndpoint('A19', 'roadworks', 'baustelle'),
+    fetchAutobahnEndpoint('A20', 'warning', 'warnung', refLat, refLng, keywords),
+    fetchAutobahnEndpoint('A20', 'closure', 'sperrung', refLat, refLng, keywords),
+    fetchAutobahnEndpoint('A20', 'roadworks', 'baustelle', refLat, refLng, keywords),
+    fetchAutobahnEndpoint('A19', 'warning', 'warnung', refLat, refLng, keywords),
+    fetchAutobahnEndpoint('A19', 'closure', 'sperrung', refLat, refLng, keywords),
+    fetchAutobahnEndpoint('A19', 'roadworks', 'baustelle', refLat, refLng, keywords),
   ]);
 
   const seen = new Set<string>();
@@ -298,18 +311,28 @@ async function fetchAmtWarnowWestTraffic(): Promise<TrafficAlertItem[]> {
     .slice(0, 6);
 }
 
-let memoryCache: RegionalFeedPayload | null = null;
+const memoryCacheMap: Record<string, RegionalFeedPayload> = {};
 
-function readCachedFeed(): RegionalFeedPayload | null {
-  if (memoryCache && Date.now() - memoryCache.fetchedAt < HOURLY_REFRESH_MS) {
-    return memoryCache;
+function getCacheKey(tenantId: string): string {
+  return `${CACHE_STORAGE_KEY_PREFIX}${tenantId || DEFAULT_TENANT_ID}`;
+}
+
+function readCachedFeed(tenantId: string): RegionalFeedPayload | null {
+  const key = getCacheKey(tenantId);
+  const mem = memoryCacheMap[key];
+  if (mem && Date.now() - mem.fetchedAt < HOURLY_REFRESH_MS) {
+    return mem;
   }
   try {
-    const raw = window.localStorage.getItem(CACHE_STORAGE_KEY);
+    const raw = window.localStorage.getItem(key);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as RegionalFeedPayload;
-    if (parsed && typeof parsed.fetchedAt === 'number' && Date.now() - parsed.fetchedAt < HOURLY_REFRESH_MS) {
-      memoryCache = parsed;
+    if (
+      parsed &&
+      typeof parsed.fetchedAt === 'number' &&
+      Date.now() - parsed.fetchedAt < HOURLY_REFRESH_MS
+    ) {
+      memoryCacheMap[key] = parsed;
       return parsed;
     }
   } catch {
@@ -318,24 +341,41 @@ function readCachedFeed(): RegionalFeedPayload | null {
   return null;
 }
 
-function writeCachedFeed(payload: RegionalFeedPayload): void {
-  memoryCache = payload;
+function writeCachedFeed(tenantId: string, payload: RegionalFeedPayload): void {
+  const key = getCacheKey(tenantId);
+  memoryCacheMap[key] = payload;
   try {
-    window.localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify(payload));
+    window.localStorage.setItem(key, JSON.stringify(payload));
   } catch {
     // Ignore quota/storage errors
   }
 }
 
-export async function fetchRegionalFeed(forceRefresh = false): Promise<RegionalFeedPayload> {
+export async function fetchRegionalFeed(
+  forceRefresh = false,
+  tenant?: TenantConfig
+): Promise<RegionalFeedPayload> {
+  const tenantId = tenant?.id || DEFAULT_TENANT_ID;
+  const refLat = tenant?.centerLat ?? KRITZMOW_COORDS.lat;
+  const refLng = tenant?.centerLng ?? KRITZMOW_COORDS.lng;
+  const seatName = tenant?.seat || 'Kritzmow';
+  const keywords =
+    tenant && tenant.id !== DEFAULT_TENANT_ID
+      ? [
+          tenant.seat.toLowerCase(),
+          tenant.shortName.toLowerCase(),
+          ...tenant.municipalities.map((m) => m.toLowerCase()),
+        ].filter(Boolean)
+      : CORRIDOR_KEYWORDS;
+
   if (!forceRefresh) {
-    const cached = readCachedFeed();
+    const cached = readCachedFeed(tenantId);
     if (cached) return cached;
   }
 
   const [weatherRes, trafficRes] = await Promise.allSettled([
-    fetchKritzmowWeather(),
-    fetchAmtWarnowWestTraffic(),
+    fetchTenantWeather(refLat, refLng, seatName),
+    fetchTenantTraffic(refLat, refLng, keywords),
   ]);
 
   const payload: RegionalFeedPayload = {
@@ -357,35 +397,42 @@ export async function fetchRegionalFeed(forceRefresh = false): Promise<RegionalF
   };
 
   if (payload.weather || !payload.trafficError) {
-    writeCachedFeed(payload);
+    writeCachedFeed(tenantId, payload);
   }
   return payload;
 }
 
-export function useRegionalFeed() {
-  const [data, setData] = useState<RegionalFeedPayload | null>(() => readCachedFeed());
-  const [loading, setLoading] = useState<boolean>(() => !readCachedFeed());
+export function useRegionalFeed(tenant?: TenantConfig) {
+  const tenantId = tenant?.id || DEFAULT_TENANT_ID;
+  const [data, setData] = useState<RegionalFeedPayload | null>(() => readCachedFeed(tenantId));
+  const [loading, setLoading] = useState<boolean>(() => !readCachedFeed(tenantId));
   const [refreshing, setRefreshing] = useState(false);
 
-  const load = useCallback(async (force = false) => {
-    if (force) setRefreshing(true);
-    else if (!readCachedFeed()) setLoading(true);
-    try {
-      const next = await fetchRegionalFeed(force);
-      setData(next);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
+  const load = useCallback(
+    async (force = false) => {
+      if (force) setRefreshing(true);
+      else if (!readCachedFeed(tenantId)) setLoading(true);
+      try {
+        const next = await fetchRegionalFeed(force, tenant);
+        setData(next);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [tenantId, tenant]
+  );
 
   useEffect(() => {
+    const cached = readCachedFeed(tenantId);
+    setData(cached);
+    setLoading(!cached);
     void load(false);
     const interval = window.setInterval(() => {
       void load(true);
     }, HOURLY_REFRESH_MS);
     return () => window.clearInterval(interval);
-  }, [load]);
+  }, [load, tenantId]);
 
   const lastUpdatedLabel = data?.fetchedAt
     ? new Intl.DateTimeFormat('de-DE', {

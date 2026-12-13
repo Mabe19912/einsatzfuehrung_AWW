@@ -620,6 +620,11 @@ export function getDefaultTenant(): TenantConfig {
   return PREPARED_TENANTS[0];
 }
 
+export function getTenantById(id?: string | null): TenantConfig {
+  if (!id) return getDefaultTenant();
+  return PREPARED_TENANTS.find((t) => t.id === id) || getDefaultTenant();
+}
+
 export function mergeTenantsWithOverrides(remoteDocs: TenantConfig[]): TenantConfig[] {
   const byId = new Map<string, TenantConfig>();
   for (const base of PREPARED_TENANTS) {

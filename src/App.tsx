@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   User as FirebaseUser,
   onAuthStateChanged,
@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { auth } from './lib/firebase';
 import {
+  ensureLegacyTenantMetadata,
   ensureMartinBehrensAdmin,
   getUserProfile,
   isBaselineSeeded,
@@ -40,13 +41,18 @@ import {
   listContacts,
   listIncidents,
   listMapDrawings,
+  listPublicActiveTenants,
   listTacticalMarkers,
   listUsers,
   listVehicles,
+  normalizeTenantId,
   saveTenantConfig,
   seedAmtWarnowWestBaseline,
   subscribeChatMessages,
+  subscribeUserPresence,
+  upsertUserPresence,
 } from './lib/firestoreService';
+import { mergePresenceWithUsers } from './lib/presenceUtils';
 import {
   TacticalFallbackExportPayload,
   exportTacticalFallbackPdf,
@@ -73,6 +79,7 @@ import {
   MunicipalContact,
   TacticalMarker,
   TenantConfig,
+  UserPresence,
   UserProfile,
   Vehicle,
   WorkScope,
@@ -91,6 +98,7 @@ import { ContactsView } from './components/ContactsView';
 import { UsersView } from './components/UsersView';
 import { TenantsAdminView } from './components/TenantsAdminView';
 import { LiveChatPanel } from './components/LiveChatPanel';
+import { PresenceDrawer } from './components/PresenceDrawer';
 import { AnalogPrintSheet } from './components/AnalogPrintSheet';
 
 const NAV_ITEMS: {
@@ -148,6 +156,7 @@ function AppContent() {
   const [allTenants, setAllTenants] = useState<TenantConfig[]>(PREPARED_TENANTS);
   const [activeTenantId, setActiveTenantId] = useState<string>(DEFAULT_TENANT_ID);
   const [releasingPreview, setReleasingPreview] = useState(false);
+  const legacyBackfillDoneRef = useRef(false);
 
   // Operational Data
   const [loadingData, setLoadingData] = useState(false);
@@ -170,6 +179,12 @@ function AppContent() {
   const [chatDrawerOpen, setChatDrawerOpen] = useState(false);
   const [lastReadChatCount, setLastReadChatCount] = useState(0);
   const [printIncidentId, setPrintIncidentId] = useState<string | undefined>(undefined);
+
+  // Real-time Member Online / Offline Presence
+  const [presenceEntries, setPresenceEntries] = useState<UserPresence[]>([]);
+  const [presenceError, setPresenceError] = useState<string | null>(null);
+  const [presenceDrawerOpen, setPresenceDrawerOpen] = useState(false);
+  const [presenceNowMs, setPresenceNowMs] = useState<number>(() => Date.now());
 
   // Cross-view triggers
   const [openNewIncidentFlag, setOpenNewIncidentFlag] = useState(false);
@@ -203,6 +218,13 @@ function AppContent() {
     setProfile(synced);
     if (synced) {
       setSelectedBrigadeId(synced.brigadeId === 'amt' ? 'staebelow' : synced.brigadeId);
+      const userTenant = normalizeTenantId(synced.tenantId);
+      if (synced.role !== 'amtswehrfuehrer') {
+        setActiveTenantId(userTenant);
+        if (userTenant !== DEFAULT_TENANT_ID) {
+          setWorkMode('amt');
+        }
+      }
     }
   }, []);
 
@@ -226,16 +248,30 @@ function AppContent() {
     return unsubscribe;
   }, [loadUserProfile]);
 
+  const isAdminUser = profile?.role === 'amtswehrfuehrer';
+  const effectiveTenantId = isAdminUser
+    ? normalizeTenantId(activeTenantId)
+    : normalizeTenantId(profile?.tenantId);
+
   const effectiveBrigadeId: BrigadeId =
-    profile?.role === 'amtswehrfuehrer'
+    isAdminUser
       ? selectedBrigadeId
       : profile?.brigadeId || 'staebelow';
 
   const refreshAdminTenants = useCallback(async () => {
-    if (!profile || profile.role !== 'amtswehrfuehrer') return;
+    if (!profile) return;
     try {
-      const list = await listAllTenantsForAdmin();
-      setAllTenants(list);
+      if (profile.role === 'amtswehrfuehrer') {
+        const list = await listAllTenantsForAdmin();
+        setAllTenants(list);
+      } else {
+        const pub = await listPublicActiveTenants();
+        const byId = new Map<string, TenantConfig>(PREPARED_TENANTS.map((t) => [t.id, t]));
+        for (const t of pub) {
+          byId.set(t.id, t);
+        }
+        setAllTenants(Array.from(byId.values()));
+      }
     } catch {
       setAllTenants(PREPARED_TENANTS);
     }
@@ -245,6 +281,10 @@ function AppContent() {
     if (!profile || profile.status !== 'active') return;
     setLoadingData(true);
     try {
+      if (profile.role === 'amtswehrfuehrer' && !legacyBackfillDoneRef.current) {
+        legacyBackfillDoneRef.current = true;
+        await ensureLegacyTenantMetadata(profile);
+      }
       const [
         vList,
         incList,
@@ -259,15 +299,15 @@ function AppContent() {
         seeded,
       ] = await Promise.all([
         listVehicles(profile, workMode, effectiveBrigadeId),
-        listIncidents(profile, workMode, effectiveBrigadeId),
-        listTacticalMarkers(profile, workMode, effectiveBrigadeId),
-        listMapDrawings(profile, workMode, effectiveBrigadeId),
-        listContacts(profile, workMode, effectiveBrigadeId),
-        listAnnouncements(profile, workMode, effectiveBrigadeId),
-        listUsers(profile),
-        listCommandPlans(profile, workMode, effectiveBrigadeId),
-        listCommandOrders(profile, workMode, effectiveBrigadeId),
-        listCommandStructures(profile, workMode, effectiveBrigadeId),
+        listIncidents(profile, workMode, effectiveBrigadeId, effectiveTenantId),
+        listTacticalMarkers(profile, workMode, effectiveBrigadeId, effectiveTenantId),
+        listMapDrawings(profile, workMode, effectiveBrigadeId, effectiveTenantId),
+        listContacts(profile, workMode, effectiveBrigadeId, effectiveTenantId),
+        listAnnouncements(profile, workMode, effectiveBrigadeId, effectiveTenantId),
+        listUsers(profile, effectiveTenantId),
+        listCommandPlans(profile, workMode, effectiveBrigadeId, effectiveTenantId),
+        listCommandOrders(profile, workMode, effectiveBrigadeId, effectiveTenantId),
+        listCommandStructures(profile, workMode, effectiveBrigadeId, effectiveTenantId),
         isBaselineSeeded(),
       ]);
       setVehicles(vList);
@@ -281,21 +321,19 @@ function AppContent() {
       setCommandOrders(ordersList);
       setCommandStructures(structuresList);
       setBaselineSeeded(seeded);
-      if (profile.role === 'amtswehrfuehrer') {
-        await refreshAdminTenants();
-      }
+      await refreshAdminTenants();
     } finally {
       setLoadingData(false);
     }
-  }, [profile, workMode, effectiveBrigadeId, refreshAdminTenants]);
+  }, [profile, workMode, effectiveBrigadeId, effectiveTenantId, refreshAdminTenants]);
 
   useEffect(() => {
     if (authReady && profile && profile.status === 'active') {
       void refreshOperationalData();
     }
-  }, [authReady, profile, workMode, effectiveBrigadeId, refreshOperationalData]);
+  }, [authReady, profile, workMode, effectiveBrigadeId, effectiveTenantId, refreshOperationalData]);
 
-  // Real-time subscription for just-in-time written team communication
+  // Real-time subscription for just-in-time written team communication (scoped per Amt + Amtshilfe)
   useEffect(() => {
     if (!authReady || !profile || profile.status !== 'active') {
       setChatMessages([]);
@@ -303,6 +341,8 @@ function AppContent() {
       return;
     }
     const unsubscribe = subscribeChatMessages(
+      effectiveTenantId,
+      profile.role === 'amtswehrfuehrer',
       (msgs) => {
         setChatMessages(msgs);
         setChatError(null);
@@ -312,7 +352,7 @@ function AppContent() {
       }
     );
     return unsubscribe;
-  }, [authReady, profile]);
+  }, [authReady, profile, effectiveTenantId]);
 
   useEffect(() => {
     if (activeSection === 'chat' || chatDrawerOpen) {
@@ -320,12 +360,97 @@ function AppContent() {
     }
   }, [activeSection, chatDrawerOpen, chatMessages.length]);
 
+  // Real-time subscription for member online/offline presence scoped to active Amt
+  useEffect(() => {
+    if (!authReady || !profile || profile.status !== 'active') {
+      setPresenceEntries([]);
+      setPresenceError(null);
+      return;
+    }
+    const unsubscribe = subscribeUserPresence(
+      effectiveTenantId,
+      profile.role === 'amtswehrfuehrer',
+      (entries) => {
+        setPresenceEntries(entries);
+        setPresenceError(null);
+        setPresenceNowMs(Date.now());
+      },
+      (err) => {
+        setPresenceError(err.message || 'Anwesenheitsstatus konnte nicht aktualisiert werden.');
+      }
+    );
+    return unsubscribe;
+  }, [authReady, profile, effectiveTenantId]);
+
+  // Local 30s clock tick so stale heartbeats flip from Online to Offline with zero Firestore reads
+  useEffect(() => {
+    if (!authReady || !profile || profile.status !== 'active') return;
+    const timer = window.setInterval(() => {
+      setPresenceNowMs(Date.now());
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [authReady, profile]);
+
+  // Periodic presence heartbeat (60s while visible) + instant update on section/visibility change
+  useEffect(() => {
+    if (!authReady || !profile || profile.status !== 'active') return;
+    const currentSectionLabel = SECTION_BREADCRUMBS[activeSection];
+
+    const sendHeartbeat = () => {
+      if (document.visibilityState === 'visible') {
+        void upsertUserPresence(profile, effectiveTenantId, true, currentSectionLabel);
+      }
+    };
+
+    void upsertUserPresence(profile, effectiveTenantId, true, currentSectionLabel);
+
+    const interval = window.setInterval(sendHeartbeat, 60_000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        setPresenceNowMs(Date.now());
+        void upsertUserPresence(profile, effectiveTenantId, true, currentSectionLabel);
+      }
+    };
+    const onPageExit = () => {
+      void upsertUserPresence(profile, effectiveTenantId, false, '');
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageExit);
+    window.addEventListener('beforeunload', onPageExit);
+
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onPageExit);
+      window.removeEventListener('beforeunload', onPageExit);
+    };
+  }, [authReady, profile, effectiveTenantId, activeSection]);
+
+  const mergedPresence = useMemo(
+    () => mergePresenceWithUsers(presenceEntries, usersList, profile, presenceNowMs),
+    [presenceEntries, usersList, profile, presenceNowMs]
+  );
+
+  const onlineMembersCount = useMemo(
+    () => mergedPresence.filter((m) => m.isOnline).length,
+    [mergedPresence]
+  );
+
   const handleRegisteredProfile = (created: UserProfile) => {
     setProfile(created);
     setSelectedBrigadeId(created.brigadeId === 'amt' ? 'staebelow' : created.brigadeId);
+    const createdTenant = normalizeTenantId(created.tenantId);
+    setActiveTenantId(createdTenant);
+    if (createdTenant !== DEFAULT_TENANT_ID) {
+      setWorkMode('amt');
+    }
   };
 
   const handleLogout = async () => {
+    if (profile && profile.status === 'active') {
+      await upsertUserPresence(profile, effectiveTenantId, false, '');
+    }
     await signOut(auth);
     setProfile(null);
     setActiveTenantId(DEFAULT_TENANT_ID);
@@ -333,6 +458,9 @@ function AppContent() {
     setChatDrawerOpen(false);
     setChatMessages([]);
     setLastReadChatCount(0);
+    setPresenceDrawerOpen(false);
+    setPresenceEntries([]);
+    setPresenceError(null);
     setVehicles([]);
     setIncidents([]);
     setMarkers([]);
@@ -494,7 +622,7 @@ function AppContent() {
             <h1 className="text-lg font-bold text-white">Zugang derzeit gesperrt</h1>
             <p className="text-sm text-slate-400 leading-relaxed">
               Ihr Konto wurde durch die Wehrführung oder Amtswehrführung deaktiviert. Bitte wenden
-              Sie sich an Ihre zuständige Führungskraft im Amt Warnow-West.
+              Sie sich an Ihre zuständige Führungskraft bzw. Amtswehrführung.
             </p>
             <button
               type="button"
@@ -511,9 +639,10 @@ function AppContent() {
 
   const isAdmin = profile.role === 'amtswehrfuehrer';
   const activeBrigadeMeta = getBrigadeById(effectiveBrigadeId);
-  const activeTenant: TenantConfig = isAdmin
-    ? allTenants.find((t) => t.id === activeTenantId) || getDefaultTenant()
-    : getDefaultTenant();
+  const activeTenant: TenantConfig =
+    allTenants.find((t) => t.id === effectiveTenantId) ||
+    PREPARED_TENANTS.find((t) => t.id === effectiveTenantId) ||
+    getDefaultTenant();
   const visibleNavItems = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
   const isPrivateAdminPreview = isAdmin && activeTenant.status !== 'active';
 
@@ -568,56 +697,66 @@ function AppContent() {
         </div>
       )}
 
-      {/* Workspace Mode Switcher (Autark vs. Amtsverbund) */}
-      <div className="p-4 border-b border-slate-800/90 bg-[#0a1122] space-y-2.5">
-        <div className="text-[11px] font-semibold text-slate-400">Arbeitsmodus</div>
-        <div className="grid grid-cols-2 gap-1 p-1 bg-[#050914] border border-slate-800 rounded-lg">
-          <button
-            type="button"
-            onClick={() => setWorkMode('amt')}
-            className={`px-2 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-              workMode === 'amt'
-                ? 'bg-blue-600 text-white'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            Amtsverbund
-          </button>
-          <button
-            type="button"
-            onClick={() => setWorkMode('brigade')}
-            className={`px-2 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-              workMode === 'brigade'
-                ? 'bg-blue-600 text-white'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            Autark
-          </button>
-        </div>
-
-        {workMode === 'brigade' ? (
-          isAdmin ? (
-            <select
-              value={selectedBrigadeId}
-              onChange={(e) => setSelectedBrigadeId(e.target.value as BrigadeId)}
-              className="w-full px-2.5 py-1.5 text-xs font-medium border border-slate-700 rounded-md bg-[#050914] text-slate-100 focus:outline-none focus:border-blue-500"
+      {/* Workspace Mode Switcher (Autark vs. Amtsverbund — full brigade mode for Amt Warnow-West) */}
+      {activeTenant.id === DEFAULT_TENANT_ID ? (
+        <div className="p-4 border-b border-slate-800/90 bg-[#0a1122] space-y-2.5">
+          <div className="text-[11px] font-semibold text-slate-400">Arbeitsmodus</div>
+          <div className="grid grid-cols-2 gap-1 p-1 bg-[#050914] border border-slate-800 rounded-lg">
+            <button
+              type="button"
+              onClick={() => setWorkMode('amt')}
+              className={`px-2 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                workMode === 'amt'
+                  ? 'bg-blue-600 text-white'
+                  : 'text-slate-400 hover:text-white'
+              }`}
             >
-              {LOCAL_BRIGADES.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
+              Amtsverbund
+            </button>
+            <button
+              type="button"
+              onClick={() => setWorkMode('brigade')}
+              className={`px-2 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                workMode === 'brigade'
+                  ? 'bg-blue-600 text-white'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Autark
+            </button>
+          </div>
+
+          {workMode === 'brigade' ? (
+            isAdmin ? (
+              <select
+                value={selectedBrigadeId}
+                onChange={(e) => setSelectedBrigadeId(e.target.value as BrigadeId)}
+                className="w-full px-2.5 py-1.5 text-xs font-medium border border-slate-700 rounded-md bg-[#050914] text-slate-100 focus:outline-none focus:border-blue-500"
+              >
+                {LOCAL_BRIGADES.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <div className="text-xs text-slate-200 font-medium truncate">
+                Eigenständig: {activeBrigadeMeta.name}
+              </div>
+            )
           ) : (
-            <div className="text-xs text-slate-200 font-medium truncate">
-              Eigenständig: {activeBrigadeMeta.name}
-            </div>
-          )
-        ) : (
-          <div className="text-[11px] text-slate-400 truncate">{activeTenant.name}</div>
-        )}
-      </div>
+            <div className="text-[11px] text-slate-400 truncate">{activeTenant.name}</div>
+          )}
+        </div>
+      ) : (
+        <div className="px-4 py-3 border-b border-slate-800/90 bg-[#0a1122] space-y-1">
+          <div className="text-[11px] font-semibold text-slate-400">Aktiver Führungsbereich</div>
+          <div className="text-xs font-semibold text-white truncate">{activeTenant.name}</div>
+          <div className="text-[11px] text-slate-400 truncate">
+            {activeTenant.seat} · Isoliert + Amtshilfe
+          </div>
+        </div>
+      )}
 
       {/* Primary Navigation */}
       <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
@@ -645,13 +784,47 @@ function AppContent() {
         })}
       </nav>
 
+      {/* Sidebar Quick Trigger: Kameraden Online / Offline */}
+      <div className="px-3 py-2.5 border-t border-slate-800/90 bg-[#081024]">
+        <button
+          type="button"
+          onClick={() => {
+            setMobileNavOpen(false);
+            setChatDrawerOpen(false);
+            setPresenceDrawerOpen(true);
+          }}
+          className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg border transition-colors text-left ${
+            presenceDrawerOpen
+              ? 'bg-blue-600/20 border-blue-500/60 text-white'
+              : 'bg-[#0b1224] border-slate-800 hover:border-slate-700 hover:bg-[#111b33] text-slate-200'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0"
+              aria-hidden="true"
+            />
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-white truncate">Kameraden</div>
+              <div className="text-[11px] text-slate-400 font-mono-tabular truncate">
+                {onlineMembersCount} online · {Math.max(0, mergedPresence.length - onlineMembersCount)} offline
+              </div>
+            </div>
+          </div>
+          <Users className="w-4 h-4 text-sky-400 shrink-0" />
+        </button>
+      </div>
+
       {/* Account Footer */}
       <div className="p-4 border-t border-slate-800/90 space-y-3 bg-[#060b18]">
         <div className="min-w-0">
           <div className="text-xs font-bold text-white truncate">{profile.displayName}</div>
           <div className="text-[11px] text-slate-400 truncate">
             {profile.username ? `@${profile.username} · ` : ''}
-            {getBrigadeById(profile.brigadeId).name}
+            {profile.departmentName ||
+              (activeTenant.id === DEFAULT_TENANT_ID
+                ? getBrigadeById(profile.brigadeId).name
+                : activeTenant.shortName)}
           </div>
           <div className="text-[11px] text-sky-400 font-medium truncate">
             {ROLE_LABELS[profile.role]}
@@ -790,7 +963,32 @@ function AppContent() {
               </button>
               <button
                 type="button"
-                onClick={() => setChatDrawerOpen((o) => !o)}
+                onClick={() => {
+                  setChatDrawerOpen(false);
+                  setPresenceDrawerOpen((o) => !o);
+                }}
+                title="Kameraden: Online- und Offline-Status der eigenen Wehr und aller Amtsangehörigen"
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                  presenceDrawerOpen
+                    ? 'bg-blue-600 border-blue-500 text-white'
+                    : 'bg-[#0b1224] border-slate-700/80 text-slate-200 hover:bg-[#121d38]'
+                }`}
+              >
+                <span
+                  className="w-2 h-2 rounded-full bg-emerald-400 shrink-0"
+                  aria-hidden="true"
+                />
+                <span>Kameraden</span>
+                <span className="font-mono-tabular text-[11px] font-bold text-emerald-300">
+                  {onlineMembersCount}/{mergedPresence.length}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPresenceDrawerOpen(false);
+                  setChatDrawerOpen((o) => !o);
+                }}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
                   chatDrawerOpen
                     ? 'bg-blue-600 border-blue-500 text-white'
@@ -932,12 +1130,16 @@ function AppContent() {
                 messages={chatMessages}
                 chatError={chatError}
                 variant="full"
+                onlineCount={onlineMembersCount}
+                onOpenPresence={() => setPresenceDrawerOpen(true)}
               />
             )}
 
             {activeSection === 'incidents' && (
               <IncidentsView
                 currentUser={profile}
+                activeTenant={activeTenant}
+                allTenants={allTenants}
                 workMode={workMode}
                 activeBrigadeId={effectiveBrigadeId}
                 incidents={incidents}
@@ -971,13 +1173,14 @@ function AppContent() {
 
             {activeSection === 'hazmat' && <HazmatDatabaseView />}
 
-            {activeSection === 'hydrants' && <HydrantMapView />}
+            {activeSection === 'hydrants' && <HydrantMapView activeTenant={activeTenant} />}
 
             {activeSection === 'rescueSheets' && <RescueSheetsView />}
 
             {activeSection === 'contacts' && (
               <ContactsView
                 currentUser={profile}
+                activeTenant={activeTenant}
                 workMode={workMode}
                 activeBrigadeId={effectiveBrigadeId}
                 contacts={contacts}
@@ -989,8 +1192,11 @@ function AppContent() {
             {activeSection === 'users' && (
               <UsersView
                 currentUser={profile}
+                activeTenant={activeTenant}
                 currentEmail={firebaseUser.email || ''}
                 users={usersList}
+                presenceList={mergedPresence}
+                presenceNowMs={presenceNowMs}
                 loading={loadingData}
                 onRefresh={refreshOperationalData}
                 onProfileUpdated={async () => {
@@ -1029,11 +1235,29 @@ function AppContent() {
               messages={chatMessages}
               chatError={chatError}
               variant="drawer"
+              onlineCount={onlineMembersCount}
+              onOpenPresence={() => {
+                setChatDrawerOpen(false);
+                setPresenceDrawerOpen(true);
+              }}
               onClose={() => setChatDrawerOpen(false)}
             />
           </div>
         </div>
       )}
+
+      {/* Global Slide-Over Presence Drawer (Online / Offline across own brigade & entire Amt) */}
+      <PresenceDrawer
+        open={presenceDrawerOpen}
+        currentUser={profile}
+        activeTenant={activeTenant}
+        members={mergedPresence}
+        nowMs={presenceNowMs}
+        presenceError={presenceError}
+        onClose={() => setPresenceDrawerOpen(false)}
+        onOpenChat={() => setChatDrawerOpen(true)}
+        onOpenUsers={() => setActiveSection('users')}
+      />
     </div>
 
     {/* Dedicated A4-Landscape Print Sheet for Analog Fallback (Magnetic Board / Foils) */}

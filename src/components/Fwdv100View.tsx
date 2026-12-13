@@ -29,6 +29,8 @@ import {
   createCommandStructure,
   deleteCommandOrder,
   deleteCommandStructure,
+  normalizeSharedTenantIds,
+  normalizeTenantId,
   updateCommandOrder,
   updateCommandPlan,
   updateCommandStructure,
@@ -310,7 +312,12 @@ export const Fwdv100View: React.FC<Fwdv100ViewProps> = ({
       setFuehrungsstufe('B');
       setEinsatzleiter(
         activeIncident?.commander ||
-          `${currentUser.displayName} (${getBrigadeById(currentUser.brigadeId).shortName})`
+          `${currentUser.displayName} (${
+            currentUser.departmentName ||
+            (activeTenant.id === DEFAULT_TENANT_ID
+              ? getBrigadeById(currentUser.brigadeId).shortName
+              : activeTenant.shortName)
+          })`
       );
       setFuehrungsassistent('');
       setS1Personal('');
@@ -329,7 +336,25 @@ export const Fwdv100View: React.FC<Fwdv100ViewProps> = ({
       setEntschlussZiel('');
       setEntschlussMassnahmen('');
     }
-  }, [existingPlan, activeIncident, activeTenant.shortName, currentUser.brigadeId, currentUser.displayName]);
+  }, [
+    existingPlan,
+    activeIncident,
+    activeTenant.id,
+    activeTenant.shortName,
+    currentUser.brigadeId,
+    currentUser.departmentName,
+    currentUser.displayName,
+  ]);
+
+  const currentDocTenantId = activeTenant.id;
+  const currentDocSharedTenantIds = useMemo(() => {
+    if (!activeIncident) return [] as string[];
+    const ownerTenant = normalizeTenantId(activeIncident.tenantId);
+    return normalizeSharedTenantIds(
+      [ownerTenant, ...(activeIncident.sharedTenantIds || [])],
+      currentDocTenantId
+    );
+  }, [activeIncident, currentDocTenantId]);
 
   // Scoped structures & orders for selected incident
   const incidentStructures = useMemo(
@@ -523,6 +548,8 @@ export const Fwdv100View: React.FC<Fwdv100ViewProps> = ({
         entschlussMassnahmen: entschlussMassnahmen.trim(),
         brigadeId: defaultBrigadeId,
         scope: workMode,
+        tenantId: currentDocTenantId,
+        sharedTenantIds: currentDocSharedTenantIds,
       };
       if (existingPlan) {
         await updateCommandPlan(existingPlan.id, payload);
@@ -595,6 +622,8 @@ export const Fwdv100View: React.FC<Fwdv100ViewProps> = ({
         assignedVehicles: stVehicles,
         brigadeId: defaultBrigadeId,
         scope: workMode,
+        tenantId: currentDocTenantId,
+        sharedTenantIds: currentDocSharedTenantIds,
       };
       if (editingStructure) {
         await updateCommandStructure(editingStructure.id, payload);
@@ -690,6 +719,8 @@ export const Fwdv100View: React.FC<Fwdv100ViewProps> = ({
         issuedBy: einsatzleiter.trim() || currentUser.displayName,
         brigadeId: defaultBrigadeId,
         scope: workMode,
+        tenantId: currentDocTenantId,
+        sharedTenantIds: currentDocSharedTenantIds,
       });
       setOrdEinheit('');
       setOrdAuftrag('');
@@ -808,7 +839,7 @@ export const Fwdv100View: React.FC<Fwdv100ViewProps> = ({
                   onChange={(e) => setStName(e.target.value)}
                   placeholder={
                     structureModalKind === 'bereitstellungsraum'
-                      ? 'z. B. Parkplatz Ostsee-Park Sievershagen'
+                      ? 'z. B. Parkplatz Gewerbegebiet Nord / Festplatz'
                       : structureModalKind === 'schadenskonto'
                         ? 'z. B. Dachstuhlbrand Hauptstraße 14'
                         : 'z. B. Brandbekämpfung Nord / Wasserversorgung'

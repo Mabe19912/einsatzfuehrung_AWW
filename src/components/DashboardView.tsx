@@ -70,7 +70,7 @@ interface DashboardViewProps {
 
 const CATEGORY_LABELS: Record<AnnouncementCategory, string> = {
   einsatzinfo: 'Einsatzinfo',
-  verkehr: 'Verkehr A20 / B103',
+  verkehr: 'Verkehr & Straßenlage',
   ausbildung: 'Ausbildung',
   amt: 'Amtsmitteilung',
   warnung: 'Wetter / Warnung',
@@ -189,6 +189,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         brigadeId: targetBrigade,
         scope: noticeScope,
         authorName: currentUser.displayName,
+        tenantId: activeTenant.id,
       });
       setNoticeTitle('');
       setNoticeBody('');
@@ -370,8 +371,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        {/* One-time Admin Baseline Data Setup Prompt */}
-        {isAdmin && !baselineSeeded && vehicles.length === 0 && (
+        {/* One-time Admin Baseline Data Setup Prompt (Amt Warnow-West) */}
+        {isAdmin &&
+          activeTenant.id === DEFAULT_TENANT_ID &&
+          !baselineSeeded &&
+          vehicles.length === 0 && (
           <div className="mt-6 pt-5 border-t border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="text-sm text-slate-300">
               <span className="font-semibold text-sky-400">
@@ -555,6 +559,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Hourly Live Weather & Regional Traffic Alerts */}
       <RegionalStatusPanel
         variant="dashboard"
+        activeTenant={activeTenant}
         localTrafficNotices={trafficAnnouncements}
         onFocusCoordinates={onFocusCoordinates}
       />
@@ -639,7 +644,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   maxLength={160}
                   value={noticeTitle}
                   onChange={(e) => setNoticeTitle(e.target.value)}
-                  placeholder="z. B. Vollsperrung L10 oder Hinweis zur Wasserversorgung"
+                  placeholder="z. B. Vollsperrung Hauptstraße oder Hinweis zur Wasserversorgung"
                   className="w-full px-3 py-2 text-xs sm:text-sm border border-slate-700 rounded-lg bg-[#0b1224] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
                 />
               </div>
@@ -785,7 +790,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         {inc.incidentNumber}
                       </td>
                       <td className="py-3.5 px-4">
-                        <div className="font-semibold text-white">{inc.title}</div>
+                        <div className="font-semibold text-white flex flex-wrap items-center gap-2">
+                          <span>{inc.title}</span>
+                          {inc.tenantId && inc.tenantId !== activeTenant.id && (
+                            <span className="text-[11px] font-medium text-amber-300">
+                              · Amtshilfe
+                            </span>
+                          )}
+                        </div>
                         <div className="text-xs text-slate-400">
                           {inc.keyword} · Alarm {inc.alarmTime.replace('T', ' ')}
                         </div>

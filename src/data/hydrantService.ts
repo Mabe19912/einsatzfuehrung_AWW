@@ -3,7 +3,9 @@ import {
   HydrantFeature,
   LocalBrigadeId,
   MunicipalityMapConfig,
+  TenantConfig,
 } from '../types';
+import { DEFAULT_TENANT_ID, getDefaultTenant } from './tenants';
 
 export const AMT_WARNOW_WEST_BBOX = {
   south: 53.972,
@@ -11,6 +13,29 @@ export const AMT_WARNOW_WEST_BBOX = {
   north: 54.178,
   east: 12.168,
 };
+
+export interface HydrantBbox {
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+}
+
+export function getTenantHydrantBbox(tenant: TenantConfig): HydrantBbox {
+  if (tenant.id === DEFAULT_TENANT_ID) {
+    return AMT_WARNOW_WEST_BBOX;
+  }
+  const latSpan =
+    tenant.type === 'stadt' ? 0.065 : tenant.type === 'gemeinde' ? 0.055 : 0.11;
+  const lngSpan =
+    tenant.type === 'stadt' ? 0.105 : tenant.type === 'gemeinde' ? 0.09 : 0.17;
+  return {
+    south: Number((tenant.centerLat - latSpan).toFixed(5)),
+    west: Number((tenant.centerLng - lngSpan).toFixed(5)),
+    north: Number((tenant.centerLat + latSpan).toFixed(5)),
+    east: Number((tenant.centerLng + lngSpan).toFixed(5)),
+  };
+}
 
 export const AMT_CENTER = {
   lat: 54.065,
@@ -337,7 +362,10 @@ function formatVolume(raw?: string): string | undefined {
   return trimmed;
 }
 
-function classifyOsmElement(el: OverpassElement): HydrantFeature | null {
+function classifyOsmElement(
+  el: OverpassElement,
+  tenantId: string = DEFAULT_TENANT_ID
+): HydrantFeature | null {
   const lat = el.lat ?? el.center?.lat;
   const lng = el.lon ?? el.center?.lon;
   const tags = el.tags || {};
@@ -390,7 +418,8 @@ function classifyOsmElement(el: OverpassElement): HydrantFeature | null {
     lat,
     lng,
     category,
-    municipalityId: assignMunicipalityId(lat, lng),
+    municipalityId:
+      tenantId === DEFAULT_TENANT_ID ? assignMunicipalityId(lat, lng) : tenantId,
     symbolCode: meta.symbol,
     title: tags.name || meta.label,
     diameter: formatDiameter(tags['fire_hydrant:diameter'] || tags.diameter),
@@ -405,7 +434,7 @@ function classifyOsmElement(el: OverpassElement): HydrantFeature | null {
   };
 }
 
-const CACHE_STORAGE_KEY = 'aww_openfiremap_hydrants_v1';
+const CACHE_STORAGE_KEY_PREFIX = 'openfiremap_hydrants_v2_';
 const CACHE_TTL_MS = 30 * 60 * 1000; // 30 Minuten
 
 interface CachedHydrantPayload {
@@ -413,9 +442,13 @@ interface CachedHydrantPayload {
   features: HydrantFeature[];
 }
 
-export function getCachedHydrants(): CachedHydrantPayload | null {
+function getCacheKeyForTenant(tenantId: string): string {
+  return `${CACHE_STORAGE_KEY_PREFIX}${tenantId || DEFAULT_TENANT_ID}`;
+}
+
+export function getCachedTenantHydrants(tenantId: string): CachedHydrantPayload | null {
   try {
-    const raw = window.localStorage.getItem(CACHE_STORAGE_KEY);
+    const raw = window.localStorage.getItem(getCacheKeyForTenant(tenantId));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as CachedHydrantPayload;
     if (!parsed || !Array.isArray(parsed.features)) return null;
@@ -426,13 +459,20 @@ export function getCachedHydrants(): CachedHydrantPayload | null {
   }
 }
 
-function saveCachedHydrants(features: HydrantFeature[]): CachedHydrantPayload {
+export function getCachedHydrants(): CachedHydrantPayload | null {
+  return getCachedTenantHydrants(DEFAULT_TENANT_ID);
+}
+
+function saveCachedTenantHydrants(
+  tenantId: string,
+  features: HydrantFeature[]
+): CachedHydrantPayload {
   const payload: CachedHydrantPayload = {
     fetchedAt: Date.now(),
     features,
   };
   try {
-    window.localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify(payload));
+    window.localStorage.setItem(getCacheKeyForTenant(tenantId), JSON.stringify(payload));
   } catch {
     // Ignore storage quota issues
   }
@@ -445,17 +485,20 @@ const OVERPASS_ENDPOINTS = [
   'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
 ];
 
-export async function fetchAmtWarnowWestHydrants(
+export async function fetchTenantHydrants(
+  tenant: TenantConfig,
   forceRefresh = false
 ): Promise<{ features: HydrantFeature[]; fetchedAt: number; fromCache: boolean }> {
+  const tenantId = tenant.id || DEFAULT_TENANT_ID;
   if (!forceRefresh) {
-    const cached = getCachedHydrants();
+    const cached = getCachedTenantHydrants(tenantId);
     if (cached && cached.features.length > 0) {
       return { features: cached.features, fetchedAt: cached.fetchedAt, fromCache: true };
     }
   }
 
-  const bbox = `${AMT_WARNOW_WEST_BBOX.south},${AMT_WARNOW_WEST_BBOX.west},${AMT_WARNOW_WEST_BBOX.north},${AMT_WARNOW_WEST_BBOX.east}`;
+  const bounds = getTenantHydrantBbox(tenant);
+  const bbox = `${bounds.south},${bounds.west},${bounds.north},${bounds.east}`;
   const query = `[out:json][timeout:25];
 (
   node["emergency"="fire_hydrant"](${bbox});
@@ -494,14 +537,14 @@ out center tags;`;
       const features: HydrantFeature[] = [];
 
       for (const el of data.elements || []) {
-        const parsed = classifyOsmElement(el);
+        const parsed = classifyOsmElement(el, tenantId);
         if (parsed && !seen.has(parsed.id)) {
           seen.add(parsed.id);
           features.push(parsed);
         }
       }
 
-      const saved = saveCachedHydrants(features);
+      const saved = saveCachedTenantHydrants(tenantId, features);
       return { features: saved.features, fetchedAt: saved.fetchedAt, fromCache: false };
     } catch (err) {
       window.clearTimeout(timer);
@@ -511,7 +554,7 @@ out center tags;`;
 
   // Fallback to stale cache if live network failed
   try {
-    const raw = window.localStorage.getItem(CACHE_STORAGE_KEY);
+    const raw = window.localStorage.getItem(getCacheKeyForTenant(tenantId));
     if (raw) {
       const stale = JSON.parse(raw) as CachedHydrantPayload;
       if (stale?.features?.length) {
@@ -523,4 +566,10 @@ out center tags;`;
   }
 
   throw lastError || new Error('OpenStreetMap / OpenFireMap-Daten konnten derzeit nicht geladen werden.');
+}
+
+export async function fetchAmtWarnowWestHydrants(
+  forceRefresh = false
+): Promise<{ features: HydrantFeature[]; fetchedAt: number; fromCache: boolean }> {
+  return fetchTenantHydrants(getDefaultTenant(), forceRefresh);
 }

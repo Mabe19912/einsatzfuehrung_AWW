@@ -7,7 +7,12 @@ import {
   X,
 } from 'lucide-react';
 import { ROLE_LABELS } from '../data/warnowWest';
-import { deleteChatMessage, sendChatMessage } from '../lib/firestoreService';
+import {
+  deleteChatMessage,
+  normalizeSharedTenantIds,
+  normalizeTenantId,
+  sendChatMessage,
+} from '../lib/firestoreService';
 import {
   ChatChannel,
   ChatMessage,
@@ -82,6 +87,8 @@ interface LiveChatPanelProps {
   messages: ChatMessage[];
   chatError?: string | null;
   variant?: 'full' | 'drawer' | 'compact';
+  onlineCount?: number;
+  onOpenPresence?: () => void;
   onClose?: () => void;
   onExpandFull?: () => void;
 }
@@ -93,6 +100,8 @@ export const LiveChatPanel: React.FC<LiveChatPanelProps> = ({
   messages,
   chatError,
   variant = 'full',
+  onlineCount,
+  onOpenPresence,
   onClose,
   onExpandFull,
 }) => {
@@ -132,6 +141,15 @@ export const LiveChatPanel: React.FC<LiveChatPanelProps> = ({
     try {
       const effectiveChannel: ChatChannel =
         priority === 'dringend' && composeChannel === 'fuehrung' ? 'dringend' : composeChannel;
+      const linkedInc = selectedIncidentId
+        ? incidents.find((i) => i.id === selectedIncidentId)
+        : null;
+      const sharedTenantIds = linkedInc
+        ? normalizeSharedTenantIds(
+            [normalizeTenantId(linkedInc.tenantId), ...(linkedInc.sharedTenantIds || [])],
+            activeTenant.id
+          )
+        : [];
       await sendChatMessage(currentUser.uid, {
         channel: effectiveChannel,
         priority,
@@ -140,6 +158,7 @@ export const LiveChatPanel: React.FC<LiveChatPanelProps> = ({
         senderRole: ROLE_LABELS[currentUser.role] || 'Einsatzkraft',
         incidentId: selectedIncidentId,
         tenantId: activeTenant.id,
+        sharedTenantIds,
       });
       setText('');
       setPriority('normal');
@@ -184,6 +203,17 @@ export const LiveChatPanel: React.FC<LiveChatPanelProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {variant !== 'compact' && onOpenPresence && typeof onlineCount === 'number' && (
+            <button
+              type="button"
+              onClick={onOpenPresence}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-200 bg-[#0b1224] border border-slate-700/80 hover:bg-[#121d38] rounded-md transition-colors whitespace-nowrap"
+            >
+              <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" aria-hidden="true" />
+              <span>Online</span>
+              <span className="font-mono-tabular text-emerald-300">({onlineCount})</span>
+            </button>
+          )}
           {variant === 'compact' && onExpandFull && (
             <button
               type="button"
@@ -295,6 +325,12 @@ export const LiveChatPanel: React.FC<LiveChatPanelProps> = ({
                       <span className={isUrgent ? 'text-red-400 font-semibold' : 'text-sky-400'}>
                         {isUrgent ? 'Dringend' : CHAT_CHANNEL_META[msg.channel]?.shortLabel || 'Führung'}
                       </span>
+                      {msg.tenantId && msg.tenantId !== activeTenant.id && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-amber-300 font-semibold">Amtshilfe</span>
+                        </>
+                      )}
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <span className="font-mono-tabular text-[10px] text-slate-500">

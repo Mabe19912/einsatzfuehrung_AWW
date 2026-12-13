@@ -27,6 +27,8 @@ interface LeafletTacticalMapCanvasProps {
   surfaceMode?: TacticalSurfaceMode;
   showWhiteboardGrid?: boolean;
   mapTypeId: TacticalMapTypeId;
+  initialCenter?: [number, number];
+  initialZoom?: number;
   penMode: boolean;
   cameraTarget: { lat: number; lng: number; zoom: number; nonce: number } | null;
   pixelToLatLngRef: React.MutableRefObject<PixelToLatLngFn | null>;
@@ -189,6 +191,8 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
   surfaceMode = 'map',
   showWhiteboardGrid = true,
   mapTypeId,
+  initialCenter = [54.065, 12.055],
+  initialZoom = 11,
   penMode,
   cameraTarget,
   pixelToLatLngRef,
@@ -227,8 +231,8 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
     if (!containerRef.current || mapRef.current) return;
 
     const map = L.map(containerRef.current, {
-      center: [54.065, 12.055],
-      zoom: 11,
+      center: initialCenter,
+      zoom: initialZoom,
       zoomControl: true,
       attributionControl: surfaceMode === 'map',
     });

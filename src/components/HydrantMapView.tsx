@@ -18,15 +18,21 @@ import {
   Waves,
 } from 'lucide-react';
 import {
-  AMT_CENTER,
   HYDRANT_CATEGORY_META,
   MUNICIPALITY_MAP_CONFIGS,
-  fetchAmtWarnowWestHydrants,
-  getCachedHydrants,
+  fetchTenantHydrants,
+  getCachedTenantHydrants,
   getOpenFireMapUrl,
 } from '../data/hydrantService';
+import { DEFAULT_TENANT_ID } from '../data/tenants';
 import { AMT_ADDITIONAL_STATIONS, LOCAL_BRIGADES } from '../data/warnowWest';
-import { HydrantCategory, HydrantFeature, LocalBrigadeId, MunicipalityMapConfig } from '../types';
+import {
+  HydrantCategory,
+  HydrantFeature,
+  LocalBrigadeId,
+  MunicipalityMapConfig,
+  TenantConfig,
+} from '../types';
 
 type BaseLayerId = 'osm' | 'satellite' | 'topo';
 type SelectedArea = LocalBrigadeId | 'amt' | null;
@@ -239,6 +245,7 @@ const MiniMunicipalityMap: React.FC<MiniMunicipalityMapProps> = ({ config, featu
 
 interface DetailHydrantMapProps {
   area: LocalBrigadeId | 'amt';
+  activeTenant: TenantConfig;
   config: MunicipalityMapConfig | null;
   features: HydrantFeature[];
   baseLayerId: BaseLayerId;
@@ -253,6 +260,7 @@ interface DetailHydrantMapProps {
 
 const DetailHydrantMap: React.FC<DetailHydrantMapProps> = ({
   area,
+  activeTenant,
   config,
   features,
   baseLayerId,
@@ -276,9 +284,9 @@ const DetailHydrantMap: React.FC<DetailHydrantMapProps> = ({
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
-    const initialLat = config ? config.centerLat : AMT_CENTER.lat;
-    const initialLng = config ? config.centerLng : AMT_CENTER.lng;
-    const initialZoom = config ? config.detailZoom : AMT_CENTER.zoom;
+    const initialLat = config ? config.centerLat : activeTenant.centerLat;
+    const initialLng = config ? config.centerLng : activeTenant.centerLng;
+    const initialZoom = config ? config.detailZoom : Math.max(activeTenant.defaultZoom, 12);
 
     const map = L.map(containerRef.current, {
       center: [initialLat, initialLng],
@@ -354,11 +362,15 @@ const DetailHydrantMap: React.FC<DetailHydrantMapProps> = ({
         duration: 0.6,
       });
     } else {
-      map.flyTo([AMT_CENTER.lat, AMT_CENTER.lng], AMT_CENTER.zoom, {
-        duration: 0.6,
-      });
+      map.flyTo(
+        [activeTenant.centerLat, activeTenant.centerLng],
+        Math.max(activeTenant.defaultZoom, 12),
+        {
+          duration: 0.6,
+        }
+      );
     }
-  }, [area, config]);
+  }, [area, config, activeTenant.id, activeTenant.centerLat, activeTenant.centerLng, activeTenant.defaultZoom]);
 
   // Handle explicit Ortsteil / Hydrant fly-to
   useEffect(() => {
@@ -367,12 +379,12 @@ const DetailHydrantMap: React.FC<DetailHydrantMapProps> = ({
     map.flyTo([flyTarget.lat, flyTarget.lng], flyTarget.zoom, { duration: 0.55 });
   }, [flyTarget]);
 
-  // Render Feuerwehr stations
+  // Render Feuerwehr stations (only for Amt Warnow-West)
   useEffect(() => {
     const layer = stationLayerRef.current;
     if (!layer) return;
     layer.clearLayers();
-    if (!showStations) return;
+    if (!showStations || activeTenant.id !== DEFAULT_TENANT_ID) return;
 
     const stations = [
       ...LOCAL_BRIGADES.map((b) => ({
@@ -401,7 +413,7 @@ const DetailHydrantMap: React.FC<DetailHydrantMapProps> = ({
         .bindTooltip(`${st.name} · ${st.address}`, { direction: 'top', offset: [0, -12] })
         .addTo(layer);
     }
-  }, [showStations]);
+  }, [showStations, activeTenant.id]);
 
   // Render Hydrant & Water Supply Markers
   useEffect(() => {
@@ -474,10 +486,19 @@ const DetailHydrantMap: React.FC<DetailHydrantMapProps> = ({
   );
 };
 
-export const HydrantMapView: React.FC = () => {
-  const [selectedArea, setSelectedArea] = useState<SelectedArea>(null);
-  const [features, setFeatures] = useState<HydrantFeature[]>(() => getCachedHydrants()?.features || []);
-  const [fetchedAt, setFetchedAt] = useState<number | null>(() => getCachedHydrants()?.fetchedAt || null);
+interface HydrantMapViewProps {
+  activeTenant: TenantConfig;
+}
+
+export const HydrantMapView: React.FC<HydrantMapViewProps> = ({ activeTenant }) => {
+  const isWarnowWest = activeTenant.id === DEFAULT_TENANT_ID;
+  const [selectedArea, setSelectedArea] = useState<SelectedArea>(isWarnowWest ? null : 'amt');
+  const [features, setFeatures] = useState<HydrantFeature[]>(
+    () => getCachedTenantHydrants(activeTenant.id)?.features || []
+  );
+  const [fetchedAt, setFetchedAt] = useState<number | null>(
+    () => getCachedTenantHydrants(activeTenant.id)?.fetchedAt || null
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -493,7 +514,7 @@ export const HydrantMapView: React.FC = () => {
     suction_pond: true,
     defibrillator: true,
   });
-  const [showStations, setShowStations] = useState(true);
+  const [showStations, setShowStations] = useState(isWarnowWest);
   const [showRadius100, setShowRadius100] = useState(true);
   const [showRadius200, setShowRadius200] = useState(false);
   const [selectedFeature, setSelectedFeature] = useState<HydrantFeature | null>(null);
@@ -506,34 +527,50 @@ export const HydrantMapView: React.FC = () => {
     nonce: number;
   } | null>(null);
   const [viewport, setViewport] = useState<{ lat: number; lng: number; zoom: number }>({
-    lat: AMT_CENTER.lat,
-    lng: AMT_CENTER.lng,
-    zoom: AMT_CENTER.zoom,
+    lat: activeTenant.centerLat,
+    lng: activeTenant.centerLng,
+    zoom: Math.max(activeTenant.defaultZoom, 12),
   });
 
-  const loadHydrants = useCallback(async (force = false) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetchAmtWarnowWestHydrants(force);
-      setFeatures(res.features);
-      setFetchedAt(res.fetchedAt);
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'OpenStreetMap / OpenFireMap-Daten konnten nicht geladen werden.'
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const loadHydrants = useCallback(
+    async (force = false) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await fetchTenantHydrants(activeTenant, force);
+        setFeatures(res.features);
+        setFetchedAt(res.fetchedAt);
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'OpenStreetMap / OpenFireMap-Daten konnten nicht geladen werden.'
+        );
+      } finally {
+        setLoading(false);
+      }
+    },
+    [activeTenant]
+  );
 
   useEffect(() => {
+    const isWW = activeTenant.id === DEFAULT_TENANT_ID;
+    const cached = getCachedTenantHydrants(activeTenant.id);
+    setFeatures(cached?.features || []);
+    setFetchedAt(cached?.fetchedAt || null);
+    setSelectedFeature(null);
+    setListSearch('');
+    setShowStations(isWW);
+    setSelectedArea(isWW ? null : 'amt');
+    setViewport({
+      lat: activeTenant.centerLat,
+      lng: activeTenant.centerLng,
+      zoom: Math.max(activeTenant.defaultZoom, 12),
+    });
     void loadHydrants(false);
-  }, [loadHydrants]);
+  }, [activeTenant.id, activeTenant.centerLat, activeTenant.centerLng, activeTenant.defaultZoom, loadHydrants]);
 
-  // Group features by municipality
+  // Group features by municipality (for Amt Warnow-West overview cards)
   const featuresByMunicipality = useMemo(() => {
     const grouped: Record<LocalBrigadeId, HydrantFeature[]> = {
       kritzmow: [],
@@ -544,18 +581,20 @@ export const HydrantMapView: React.FC = () => {
       staebelow: [],
       ziesendorf: [],
     };
+    if (!isWarnowWest) return grouped;
     for (const f of features) {
-      grouped[f.municipalityId].push(f);
+      const bucket = grouped[f.municipalityId as LocalBrigadeId];
+      if (bucket) bucket.push(f);
     }
     return grouped;
-  }, [features]);
+  }, [features, isWarnowWest]);
 
   const activeConfig = useMemo(
     () =>
-      selectedArea && selectedArea !== 'amt'
+      isWarnowWest && selectedArea && selectedArea !== 'amt'
         ? MUNICIPALITY_MAP_CONFIGS.find((m) => m.id === selectedArea) || null
         : null,
-    [selectedArea]
+    [selectedArea, isWarnowWest]
   );
 
   // Features belonging to active view (all features shown on map for context, or filtered by category)
@@ -619,11 +658,14 @@ export const HydrantMapView: React.FC = () => {
     setSelectedArea(area);
     setSelectedFeature(null);
     setListSearch('');
-    const cfg = area !== 'amt' ? MUNICIPALITY_MAP_CONFIGS.find((m) => m.id === area) : null;
+    const cfg =
+      isWarnowWest && area !== 'amt'
+        ? MUNICIPALITY_MAP_CONFIGS.find((m) => m.id === area)
+        : null;
     setViewport({
-      lat: cfg ? cfg.centerLat : AMT_CENTER.lat,
-      lng: cfg ? cfg.centerLng : AMT_CENTER.lng,
-      zoom: cfg ? cfg.detailZoom : AMT_CENTER.zoom,
+      lat: cfg ? cfg.centerLat : activeTenant.centerLat,
+      lng: cfg ? cfg.centerLng : activeTenant.centerLng,
+      zoom: cfg ? cfg.detailZoom : Math.max(activeTenant.defaultZoom, 12),
     });
   };
 
@@ -655,8 +697,8 @@ export const HydrantMapView: React.FC = () => {
     ? new Date(fetchedAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
     : null;
 
-  // ===================== VIEW 1: GEMEINDE-ÜBERSICHT (HAUPTSEITE) =====================
-  if (!selectedArea) {
+  // ===================== VIEW 1: GEMEINDE-ÜBERSICHT (AMT WARNOW-WEST) =====================
+  if (isWarnowWest && !selectedArea) {
     return (
       <div className="space-y-6">
         {/* Page Header */}
@@ -877,7 +919,7 @@ export const HydrantMapView: React.FC = () => {
           </div>
 
           <a
-            href={getOpenFireMapUrl(AMT_CENTER.lat, AMT_CENTER.lng, 12)}
+            href={getOpenFireMapUrl(activeTenant.centerLat, activeTenant.centerLng, 12)}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-sky-300 bg-[#080e1d] border border-slate-700 hover:border-sky-500 rounded-lg transition-colors whitespace-nowrap self-start md:self-auto"
@@ -890,25 +932,29 @@ export const HydrantMapView: React.FC = () => {
     );
   }
 
-  // ===================== VIEW 2: GEMEINDE-DETAILKARTE (OPENFIREMAP) =====================
-  const detailTitle = activeConfig ? activeConfig.name : 'Gesamtamt Warnow-West';
+  // ===================== VIEW 2: DETAILKARTE (OPENFIREMAP) =====================
+  const detailTitle = activeConfig ? activeConfig.name : activeTenant.name;
   const detailSubtitle = activeConfig
     ? `${activeConfig.brigadeName} · ${activeConfig.stationAddress}`
-    : 'Alle 7 amtsangehörigen Gemeinden im Überblick';
+    : activeTenant.municipalities.length > 0
+      ? `${activeTenant.municipalities.join(', ')}${formattedUpdated ? ` · Stand ${formattedUpdated} Uhr (OSM)` : ''}`
+      : `Löschwasserversorgung & Hydranten im Gebiet ${activeTenant.name}`;
 
   return (
     <div className="space-y-4">
       {/* Top Bar: Back Button + Municipality Switcher */}
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         <div className="flex items-start sm:items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setSelectedArea(null)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-[#0b1224] border border-slate-700/80 text-slate-200 hover:bg-[#121d38] hover:text-white transition-colors whitespace-nowrap shrink-0"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Alle Gemeinden
-          </button>
+          {isWarnowWest && (
+            <button
+              type="button"
+              onClick={() => setSelectedArea(null)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-[#0b1224] border border-slate-700/80 text-slate-200 hover:bg-[#121d38] hover:text-white transition-colors whitespace-nowrap shrink-0"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Alle Gemeinden
+            </button>
+          )}
           <div className="min-w-0">
             <h1 className="text-xl sm:text-2xl font-bold text-white leading-tight truncate">
               Hydrantenkarte · {detailTitle}
@@ -939,34 +985,52 @@ export const HydrantMapView: React.FC = () => {
         </div>
       </div>
 
-      {/* Quick Municipality Switcher Strip */}
-      <div className="flex flex-wrap items-center gap-1.5 bg-[#0b1224] border border-slate-800/90 rounded-xl p-2">
-        <button
-          type="button"
-          onClick={() => handleOpenArea('amt')}
-          className={`px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
-            selectedArea === 'amt'
-              ? 'bg-blue-600 text-white'
-              : 'text-slate-300 hover:bg-[#121d38] hover:text-white'
-          }`}
-        >
-          Gesamtamt
-        </button>
-        {MUNICIPALITY_MAP_CONFIGS.map((m) => (
+      {/* Quick Municipality Switcher Strip (Amt Warnow-West) */}
+      {isWarnowWest && (
+        <div className="flex flex-wrap items-center gap-1.5 bg-[#0b1224] border border-slate-800/90 rounded-xl p-2">
           <button
-            key={m.id}
             type="button"
-            onClick={() => handleOpenArea(m.id)}
+            onClick={() => handleOpenArea('amt')}
             className={`px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
-              selectedArea === m.id
+              selectedArea === 'amt'
                 ? 'bg-blue-600 text-white'
                 : 'text-slate-300 hover:bg-[#121d38] hover:text-white'
             }`}
           >
-            {m.name.replace('Gemeinde ', '')}
+            Gesamtamt
           </button>
-        ))}
-      </div>
+          {MUNICIPALITY_MAP_CONFIGS.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => handleOpenArea(m.id)}
+              className={`px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
+                selectedArea === m.id
+                  ? 'bg-blue-600 text-white'
+                  : 'text-slate-300 hover:bg-[#121d38] hover:text-white'
+              }`}
+            >
+              {m.name.replace('Gemeinde ', '')}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {error && (
+        <div className="p-4 rounded-xl bg-amber-950/50 border border-amber-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs text-amber-200 leading-relaxed">
+            <strong className="font-bold">Hinweis zur Live-Abfrage: </strong>
+            {error}
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadHydrants(true)}
+            className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-500/20 border border-amber-500/50 text-amber-200 hover:bg-amber-500/30 whitespace-nowrap self-start sm:self-auto"
+          >
+            Erneut laden
+          </button>
+        </div>
+      )}
 
       {/* Ortsteil Quick-Jump & Map Layer Controls */}
       <div className="bg-[#0b1224] border border-slate-800/90 rounded-xl p-3.5 space-y-3">
@@ -1011,7 +1075,8 @@ export const HydrantMapView: React.FC = () => {
             </div>
           ) : (
             <div className="text-xs text-slate-300 font-medium">
-              Alle 7 Gemeinden des Amtes Warnow-West im Überblick
+              {totalStats.hydrants} Hydranten · {totalStats.waterSources} Entnahmestellen ·{' '}
+              {totalStats.aeds} AED im Gebiet {activeTenant.name}
             </div>
           )}
 
@@ -1085,18 +1150,20 @@ export const HydrantMapView: React.FC = () => {
               </button>
             );
           })}
-          <button
-            type="button"
-            onClick={() => setShowStations((v) => !v)}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors ${
-              showStations
-                ? 'bg-blue-600/20 border-blue-500/50 text-sky-300'
-                : 'bg-[#050914] border-slate-800 text-slate-500 line-through'
-            }`}
-          >
-            <Flame className="w-3 h-3" />
-            Feuerwachen
-          </button>
+          {isWarnowWest && (
+            <button
+              type="button"
+              onClick={() => setShowStations((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors ${
+                showStations
+                  ? 'bg-blue-600/20 border-blue-500/50 text-sky-300'
+                  : 'bg-[#050914] border-slate-800 text-slate-500 line-through'
+              }`}
+            >
+              <Flame className="w-3 h-3" />
+              Feuerwachen
+            </button>
+          )}
         </div>
       </div>
 
@@ -1104,11 +1171,12 @@ export const HydrantMapView: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         <div className="lg:col-span-8 space-y-3">
           <DetailHydrantMap
-            area={selectedArea}
+            area={selectedArea || 'amt'}
+            activeTenant={activeTenant}
             config={activeConfig}
             features={visibleMapFeatures}
             baseLayerId={baseLayerId}
-            showStations={showStations}
+            showStations={isWarnowWest && showStations}
             showRadius100={showRadius100}
             showRadius200={showRadius200}
             selectedFeature={selectedFeature}

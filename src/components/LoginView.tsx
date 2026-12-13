@@ -5,10 +5,13 @@ import {
   Building2,
   Car,
   CheckCircle2,
+  Droplets,
   FileDown,
   Flame,
   GitBranch,
+  Handshake,
   KeyRound,
+  Lock,
   LogIn,
   Mail,
   Map as MapIcon,
@@ -19,16 +22,13 @@ import {
 } from 'lucide-react';
 import {
   APP_BRAND_NAME,
-  BRIGADES,
   DESIGNATED_ADMIN_BRIGADE_ID,
-  DESIGNATED_ADMIN_NAME,
   FIRE_RANKS,
   LOCAL_BRIGADES,
   isDesignatedMartinBehrens,
 } from '../data/warnowWest';
 import { DEFAULT_TENANT_ID, TENANT_TYPE_LABELS, getDefaultTenant } from '../data/tenants';
 import {
-  isMartinBehrensAdminClaimed,
   isSystemBootstrapped,
   listPublicActiveTenants,
   loginWithUsernameAndPassword,
@@ -36,7 +36,6 @@ import {
   requestPasswordReset,
 } from '../lib/firestoreService';
 import { BrigadeId, TenantConfig, UserProfile } from '../types';
-import { RegionalStatusPanel } from './RegionalStatusPanel';
 
 type AuthMode = 'login' | 'register' | 'reset';
 
@@ -53,14 +52,14 @@ export const LoginView: React.FC<LoginViewProps> = ({
 }) => {
   const [mode, setMode] = useState<AuthMode>('login');
   const [bootstrapped, setBootstrapped] = useState<boolean>(true);
-  const [martinClaimed, setMartinClaimed] = useState<boolean>(true);
 
-  // Publicly released Ämter / Kommunen (initially only Amt Warnow-West)
+  // Publicly released Ämter / Kommunen
   const [publicTenants, setPublicTenants] = useState<TenantConfig[]>([getDefaultTenant()]);
   const [selectedTenantId, setSelectedTenantId] = useState<string>(DEFAULT_TENANT_ID);
 
   // Login / Register state
-  const [brigadeId, setBrigadeId] = useState<BrigadeId>(DESIGNATED_ADMIN_BRIGADE_ID);
+  const [brigadeId, setBrigadeId] = useState<BrigadeId>('kritzmow');
+  const [departmentName, setDepartmentName] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
 
@@ -83,13 +82,11 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
   useEffect(() => {
     void (async () => {
-      const [done, claimed, released] = await Promise.all([
+      const [done, released] = await Promise.all([
         isSystemBootstrapped(),
-        isMartinBehrensAdminClaimed(),
         listPublicActiveTenants(),
       ]);
       setBootstrapped(done);
-      setMartinClaimed(claimed);
       setPublicTenants(released);
 
       // Respect optional ?amt=<tenantId> direct link if that tenant is publicly released
@@ -97,13 +94,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
       const requestedAmt = params.get('amt');
       if (requestedAmt && released.some((t) => t.id === requestedAmt)) {
         setSelectedTenantId(requestedAmt);
-      }
-
-      if (!done) {
-        setBrigadeId(DESIGNATED_ADMIN_BRIGADE_ID);
-        setDisplayName(DESIGNATED_ADMIN_NAME);
-        setUsername('martin.behrens');
-        setRank('Brandmeister / -in');
+      } else if (released.length > 0 && !released.some((t) => t.id === selectedTenantId)) {
+        setSelectedTenantId(released[0].id);
       }
     })();
   }, []);
@@ -113,15 +105,18 @@ export const LoginView: React.FC<LoginViewProps> = ({
     [publicTenants, selectedTenantId]
   );
 
-  const isMartinInput = isDesignatedMartinBehrens(displayName, username);
+  const isWarnowWestSelected = selectedTenant.id === DEFAULT_TENANT_ID;
+  const isMartinInput = isWarnowWestSelected && isDesignatedMartinBehrens(displayName, username);
 
   useEffect(() => {
-    if (mode === 'register' && isMartinInput && brigadeId !== DESIGNATED_ADMIN_BRIGADE_ID) {
+    if (!isWarnowWestSelected) {
+      setDepartmentName(selectedTenant.municipalities[0] || '');
+    } else if (mode === 'register' && isMartinInput && brigadeId !== DESIGNATED_ADMIN_BRIGADE_ID) {
       setBrigadeId(DESIGNATED_ADMIN_BRIGADE_ID);
     } else if (mode === 'register' && brigadeId === 'amt') {
       setBrigadeId('kritzmow');
     }
-  }, [mode, isMartinInput, brigadeId]);
+  }, [mode, isMartinInput, brigadeId, isWarnowWestSelected, selectedTenant.id, selectedTenant.municipalities]);
 
   const switchMode = (next: AuthMode) => {
     setMode(next);
@@ -142,7 +137,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
     setSuccessMsg(null);
     setSubmitting(true);
     try {
-      await loginWithUsernameAndPassword(brigadeId, username, password);
+      await loginWithUsernameAndPassword('amt', username, password, selectedTenant.id);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Anmeldung fehlgeschlagen.');
     } finally {
@@ -174,7 +169,13 @@ export const LoginView: React.FC<LoginViewProps> = ({
         username,
         displayName,
         rank,
-        brigadeId: isMartinInput ? DESIGNATED_ADMIN_BRIGADE_ID : brigadeId,
+        brigadeId: isWarnowWestSelected
+          ? isMartinInput
+            ? DESIGNATED_ADMIN_BRIGADE_ID
+            : brigadeId
+          : 'amt',
+        tenantId: selectedTenant.id,
+        departmentName: isWarnowWestSelected ? undefined : departmentName.trim() || undefined,
         email,
         phone,
         password,
@@ -195,7 +196,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
     try {
       const sentTo = await requestPasswordReset({
         email: resetEmail.trim() || undefined,
-        brigadeId,
+        brigadeId: 'amt',
+        tenantId: selectedTenant.id,
         username: username.trim() || undefined,
       });
       setSuccessMsg(
@@ -330,29 +332,24 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   </div>
                 </div>
 
-                {/* Active Pilot Highlight (Amt Warnow-West with Crest) */}
-                <div className="pt-6 border-t border-slate-800/80 flex flex-col sm:flex-row sm:items-center gap-5">
-                  <img
-                    src="/assets/aistudio/image_ee9bb865-Photoroom_4ee64540.png"
-                    alt="Wappen Amt Warnow-West"
-                    referrerPolicy="no-referrer"
-                    className="w-16 h-20 object-contain shrink-0 drop-shadow-md"
-                  />
+                {/* Neutral Multi-Amt Architecture Highlight */}
+                <div className="pt-6 border-t border-slate-800/80 flex flex-col sm:flex-row sm:items-start gap-4">
+                  <div className="w-12 h-12 rounded-xl bg-blue-600/15 border border-blue-500/30 flex items-center justify-center shrink-0">
+                    <Shield className="w-6 h-6 text-sky-400" />
+                  </div>
                   <div className="space-y-1 min-w-0">
                     <div className="text-xs font-medium text-slate-400 flex flex-wrap items-center gap-2">
-                      <span className="text-emerald-400 font-semibold">Aktiver Führungsbereich</span>
+                      <span className="text-emerald-400 font-semibold">Mandantenfähige Einsatzplattform</span>
                       <span aria-hidden="true">·</span>
-                      <span className="text-white font-semibold">
-                        {publicTenants.length === 1 ? 'Amt Warnow-West' : `${publicTenants.length} freigegebene Bereiche`}
-                      </span>
+                      <span className="text-slate-300">Geschützte Amtsbereiche &amp; Amtshilfe</span>
                     </div>
                     <div className="text-base font-semibold text-white">
-                      Digital im Einsatz führen — bei Technikausfall nahtlos analog weiterarbeiten.
+                      Jedes Amt arbeitet geschützt für sich — bei Nachbarschaftshilfe gemeinsam.
                     </div>
                     <p className="text-xs text-slate-400 leading-relaxed max-w-xl">
-                      Alle Lagekarten, Abschnitte, Bereitstellungsräume, Schadenskonten und Befehle
-                      lassen sich jederzeit als A4-PDF oder Druckbogen mit Suchraster A1–H6 für
-                      Magnettafel und Klarsichtfolie ausgeben.
+                      Laufende Einsätze, Hydrantenkarten, Ansprechpartner, Chat und Anwesenheit
+                      beziehen sich automatisch auf das angemeldete Amt. Erst wenn Einheiten eines
+                      anderen Amtes dazukommen, wird die Lage gezielt als Amtshilfe geteilt.
                     </p>
                   </div>
                 </div>
@@ -374,21 +371,12 @@ export const LoginView: React.FC<LoginViewProps> = ({
                             : 'Passwort zurücksetzen'}
                       </h2>
                       <p className="text-xs text-slate-400 mt-0.5">
-                        {selectedTenant.name} · Geschützter Führungsbereich
+                        Mandantenfähiger Zugang · Geschützter Führungsbereich
                       </p>
                     </div>
-                    {selectedTenant.crestUrl ? (
-                      <img
-                        src={selectedTenant.crestUrl}
-                        alt={`Wappen ${selectedTenant.name}`}
-                        referrerPolicy="no-referrer"
-                        className="w-9 h-10 object-contain shrink-0"
-                      />
-                    ) : (
-                      <div className="w-9 h-9 rounded-lg bg-blue-600/15 border border-blue-500/30 flex items-center justify-center shrink-0">
-                        <Shield className="w-4 h-4 text-sky-400" />
-                      </div>
-                    )}
+                    <div className="w-9 h-9 rounded-lg bg-blue-600/15 border border-blue-500/30 flex items-center justify-center shrink-0">
+                      <Shield className="w-4 h-4 text-sky-400" />
+                    </div>
                   </div>
 
                   {/* Mode Switcher */}
@@ -442,46 +430,27 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     </div>
                   )}
 
-                  {/* Tenant selector appears automatically once additional Ämter are released */}
-                  {publicTenants.length > 1 && (
-                    <div className="mb-4">
-                      <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                        Freigegebener Bereich (Amt / Kommune)
-                      </label>
-                      <select
-                        value={selectedTenantId}
-                        onChange={(e) => setSelectedTenantId(e.target.value)}
-                        className={inputClass}
-                      >
-                        {publicTenants.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name} ({TENANT_TYPE_LABELS[t.type]})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
+                  {/* Amt / Kommune Selector (always shown for clean multi-Amt login) */}
+                  <div className="mb-4">
+                    <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                      Amt / Kommune
+                    </label>
+                    <select
+                      value={selectedTenant.id}
+                      onChange={(e) => setSelectedTenantId(e.target.value)}
+                      className={inputClass}
+                    >
+                      {publicTenants.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name} ({TENANT_TYPE_LABELS[t.type]})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
                   {/* LOGIN FORM */}
                   {mode === 'login' && (
                     <form onSubmit={handleLogin} className="space-y-4">
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                          Feuerwehr
-                        </label>
-                        <select
-                          value={brigadeId}
-                          onChange={(e) => setBrigadeId(e.target.value as BrigadeId)}
-                          className={inputClass}
-                        >
-                          {BRIGADES.map((b) => (
-                            <option key={b.id} value={b.id}>
-                              {b.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
                       <div>
                         <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                           Benutzername oder E-Mail-Adresse
@@ -493,7 +462,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                           autoComplete="username"
                           value={username}
                           onChange={(e) => setUsername(e.target.value)}
-                          placeholder="z. B. martin.behrens oder Ihre E-Mail"
+                          placeholder="z. B. vorname.nachname oder Ihre E-Mail"
                           className={inputClass}
                         />
                       </div>
@@ -531,18 +500,18 @@ export const LoginView: React.FC<LoginViewProps> = ({
                         {submitting ? 'Anmeldung läuft...' : 'Anmelden'}
                       </button>
 
-                      {(!bootstrapped || !martinClaimed) && (
+                      {!bootstrapped && (
                         <div className="p-3.5 rounded-lg border border-blue-500/35 bg-blue-950/35 text-xs text-slate-200 leading-relaxed">
-                          <span className="font-semibold text-sky-400">Administrator-Hinweis:</span>{' '}
-                          {DESIGNATED_ADMIN_NAME} (FF Stäbelow) ist als Administrator hinterlegt.{' '}
+                          <span className="font-semibold text-sky-400">Ersteinrichtung:</span>{' '}
+                          Legen Sie das erste Konto unter{' '}
                           <button
                             type="button"
                             onClick={() => switchMode('register')}
                             className="underline font-semibold text-sky-300 hover:text-white"
                           >
-                            Konto unter „Neu anlegen“ einrichten
-                          </button>
-                          .
+                            „Neu anlegen“
+                          </button>{' '}
+                          an.
                         </div>
                       )}
                     </form>
@@ -562,7 +531,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                             maxLength={100}
                             value={displayName}
                             onChange={(e) => setDisplayName(e.target.value)}
-                            placeholder="Martin Behrens"
+                            placeholder="Max Mustermann"
                             className={compactInputClass}
                           />
                         </div>
@@ -577,7 +546,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                             maxLength={40}
                             value={username}
                             onChange={(e) => setUsername(e.target.value)}
-                            placeholder="martin.behrens"
+                            placeholder="vorname.nachname"
                             className={`${compactInputClass} font-mono-tabular`}
                           />
                         </div>
@@ -586,20 +555,42 @@ export const LoginView: React.FC<LoginViewProps> = ({
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                           <label className="block text-xs font-semibold text-slate-300 mb-1">
-                            Feuerwehr
+                            Ortsfeuerwehr / Einheit
                           </label>
-                          <select
-                            value={isMartinInput ? DESIGNATED_ADMIN_BRIGADE_ID : brigadeId}
-                            disabled={isMartinInput}
-                            onChange={(e) => setBrigadeId(e.target.value as BrigadeId)}
-                            className={`${compactInputClass} disabled:opacity-75`}
-                          >
-                            {LOCAL_BRIGADES.map((b) => (
-                              <option key={b.id} value={b.id}>
-                                {b.name}
-                              </option>
-                            ))}
-                          </select>
+                          {isWarnowWestSelected ? (
+                            <select
+                              value={isMartinInput ? DESIGNATED_ADMIN_BRIGADE_ID : brigadeId}
+                              disabled={isMartinInput}
+                              onChange={(e) => setBrigadeId(e.target.value as BrigadeId)}
+                              className={`${compactInputClass} disabled:opacity-75`}
+                            >
+                              {LOCAL_BRIGADES.map((b) => (
+                                <option key={b.id} value={b.id}>
+                                  {b.name}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <>
+                              <input
+                                type="text"
+                                required
+                                maxLength={80}
+                                list="register-department-suggestions"
+                                value={departmentName}
+                                onChange={(e) => setDepartmentName(e.target.value)}
+                                placeholder="z. B. FF Musterstadt"
+                                className={compactInputClass}
+                              />
+                              {selectedTenant.municipalities.length > 0 && (
+                                <datalist id="register-department-suggestions">
+                                  {selectedTenant.municipalities.map((m) => (
+                                    <option key={m} value={`FF ${m}`} />
+                                  ))}
+                                </datalist>
+                              )}
+                            </>
+                          )}
                         </div>
                         <div>
                           <label className="block text-xs font-semibold text-slate-300 mb-1">
@@ -710,38 +701,20 @@ export const LoginView: React.FC<LoginViewProps> = ({
                       </div>
 
                       <div className="text-center text-xs text-slate-500 py-0.5">
-                        oder alternativ über Feuerwehr &amp; Benutzername
+                        oder alternativ über Ihren Benutzernamen im gewählten Amt
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-300 mb-1">
-                            Feuerwehr
-                          </label>
-                          <select
-                            value={brigadeId}
-                            onChange={(e) => setBrigadeId(e.target.value as BrigadeId)}
-                            className={compactInputClass}
-                          >
-                            {BRIGADES.map((b) => (
-                              <option key={b.id} value={b.id}>
-                                {b.name}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-300 mb-1">
-                            Benutzername
-                          </label>
-                          <input
-                            type="text"
-                            value={username}
-                            onChange={(e) => setUsername(e.target.value)}
-                            placeholder="z. B. martin.behrens"
-                            className={compactInputClass}
-                          />
-                        </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-300 mb-1">
+                          Benutzername
+                        </label>
+                        <input
+                          type="text"
+                          value={username}
+                          onChange={(e) => setUsername(e.target.value)}
+                          placeholder="z. B. vorname.nachname"
+                          className={compactInputClass}
+                        />
                       </div>
 
                       <button
@@ -757,7 +730,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 </div>
 
                 <div className="pt-5 mt-6 border-t border-slate-800/80 text-xs text-slate-500 flex items-center justify-between gap-2">
-                  <span>Zugang für freigegebene Feuerwehren</span>
+                  <span>Zugang für freigegebene Feuerwehren &amp; Ämter</span>
                   <span className="font-mono-tabular text-slate-400">SSL · Rollenbasiert</span>
                 </div>
               </div>
@@ -914,21 +887,20 @@ export const LoginView: React.FC<LoginViewProps> = ({
           </div>
         </section>
 
-        {/* 02. FREIGEGEBENE BEREICHE & AKTUELLE LAGE */}
+        {/* 02. MANDANTENFÄHIGKEIT & FREIGEGEBENE BEREICHE */}
         <section id="bereiche" className="border-b border-slate-800/80">
           <div className="max-w-[1440px] mx-auto px-5 sm:px-8 py-14 lg:py-16 space-y-8">
             <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
               <div className="space-y-2 max-w-2xl">
                 <div className="text-xs font-medium text-sky-400">
-                  02. Freigegebene Bereiche &amp; Regionale Lage
+                  02. Mandantenfähige Plattform &amp; Freigegebene Bereiche
                 </div>
                 <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-                  Aktuell freigeschaltete Einsatzbereiche
+                  Eigenständige Ämter, nahtlose Zusammenarbeit bei Amtshilfe
                 </h2>
                 <p className="text-sm text-slate-400 leading-relaxed">
-                  Hier erscheinen ausschließlich produktiv freigegebene Ämter und Kommunen.
-                  Weitere Bereiche befinden sich in Vorbereitung und werden individuell
-                  freigeschaltet.
+                  Jede Kommune und jedes Amt erhält einen eigenen geschützten Einsatzbereich mit
+                  passender Hydrantenkarte, regionaler Lage und getrennter Einsatzverwaltung.
                 </p>
               </div>
               <div className="text-xs font-mono-tabular text-slate-400 whitespace-nowrap">
@@ -937,8 +909,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
               </div>
             </div>
 
-            {/* Publicly Released Tenants List */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              {/* Publicly Released Tenants List */}
               <div className="lg:col-span-5 space-y-4">
                 {publicTenants.map((tenant) => (
                   <div
@@ -946,18 +918,9 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     className="bg-[#0b1224] border border-slate-800/90 rounded-xl p-6 space-y-4"
                   >
                     <div className="flex items-start gap-4">
-                      {tenant.crestUrl ? (
-                        <img
-                          src={tenant.crestUrl}
-                          alt={`Wappen ${tenant.name}`}
-                          referrerPolicy="no-referrer"
-                          className="w-12 h-14 object-contain shrink-0"
-                        />
-                      ) : (
-                        <div className="w-11 h-11 rounded-lg bg-[#050914] border border-slate-800 flex items-center justify-center shrink-0">
-                          <Building2 className="w-5 h-5 text-sky-400" />
-                        </div>
-                      )}
+                      <div className="w-11 h-11 rounded-lg bg-[#050914] border border-slate-800 flex items-center justify-center shrink-0">
+                        <Building2 className="w-5 h-5 text-sky-400" />
+                      </div>
                       <div className="min-w-0 flex-1">
                         <div className="text-xs text-slate-400 flex items-center gap-2">
                           <span>{TENANT_TYPE_LABELS[tenant.type]}</span>
@@ -975,7 +938,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
                     <div className="flex items-center justify-between pt-2 border-t border-slate-800/80">
                       <span className="text-xs text-slate-400">
-                        FwDV 100 · Lagekarte · Echtzeit-Chat · Analog-Rückfall
+                        FwDV 100 · Lagekarte · Hydranten · Echtzeit-Chat
                       </span>
                       <button
                         type="button"
@@ -1003,19 +966,75 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 </div>
               </div>
 
-              {/* Live Weather & Traffic Status Panel */}
+              {/* Neutral Multi-Amt Architecture & Platform Highlights */}
               <div className="lg:col-span-7 space-y-5">
-                <RegionalStatusPanel variant="login" />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="bg-[#0b1224] border border-slate-800/90 rounded-xl p-5 space-y-2">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-sky-400">
+                      <Lock className="w-4 h-4" />
+                      <span>Geschützte Amtsbereiche</span>
+                    </div>
+                    <h3 className="text-sm font-bold text-white">
+                      Laufende Einsätze bleiben intern
+                    </h3>
+                    <p className="text-xs text-slate-400 leading-relaxed">
+                      Einsätze in Bearbeitung, Lagekarten, FwDV-100-Befehle, Chat und
+                      Ansprechpartner sind strikt auf das jeweils angemeldete Amt begrenzt.
+                    </p>
+                  </div>
+
+                  <div className="bg-[#0b1224] border border-slate-800/90 rounded-xl p-5 space-y-2">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-emerald-400">
+                      <Handshake className="w-4 h-4" />
+                      <span>Gezielte Amtshilfe</span>
+                    </div>
+                    <h3 className="text-sm font-bold text-white">
+                      Freigabe bei Nachbarschaftshilfe
+                    </h3>
+                    <p className="text-xs text-slate-400 leading-relaxed">
+                      Rücken Einheiten eines anderen Amtes nach, wird der Einsatz automatisch oder
+                      per Auswahl für die beteiligten Ämter freigeschaltet.
+                    </p>
+                  </div>
+
+                  <div className="bg-[#0b1224] border border-slate-800/90 rounded-xl p-5 space-y-2">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-amber-400">
+                      <Droplets className="w-4 h-4" />
+                      <span>Dynamische Gebietsdaten</span>
+                    </div>
+                    <h3 className="text-sm font-bold text-white">
+                      Hydranten, Wetter &amp; Karte je Amt
+                    </h3>
+                    <p className="text-xs text-slate-400 leading-relaxed">
+                      OpenFireMap-Hydrantenkarten, Einsatzkarte, Wetterdaten und Verkehrshinweise
+                      richten sich nach Anmeldung automatisch auf das eigene Einsatzgebiet aus.
+                    </p>
+                  </div>
+
+                  <div className="bg-[#0b1224] border border-slate-800/90 rounded-xl p-5 space-y-2">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-rose-400">
+                      <FileDown className="w-4 h-4" />
+                      <span>Analog-Rückfall jederzeit</span>
+                    </div>
+                    <h3 className="text-sm font-bold text-white">
+                      PDF-Lagekarte &amp; Direktdruck
+                    </h3>
+                    <p className="text-xs text-slate-400 leading-relaxed">
+                      Bei Technik- oder Stromausfall stehen A4-Lagekarten mit Suchraster A1–H6,
+                      Zeichen-Index und Kräfteübersicht sofort zum Druck bereit.
+                    </p>
+                  </div>
+                </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div className="bg-[#0b1224] border border-slate-800/90 rounded-xl p-4 space-y-1">
                     <div className="flex items-center gap-2 text-xs font-semibold text-white">
                       <Truck className="w-3.5 h-3.5 text-sky-400" />
-                      <span>Fahrzeuge &amp; Einsatzbindung</span>
+                      <span>Fahrzeuge &amp; Grafiken</span>
                     </div>
                     <p className="text-xs text-slate-400 leading-relaxed">
-                      Übersicht aller Einsatzmittel, Löschwasserreserven und automatischer
-                      Live-Bindung über die Lagekarte.
+                      Eigene Fahrzeugbilder erscheinen direkt auf der Lagekarte statt
+                      Standardsymbolen.
                     </p>
                   </div>
                   <div className="bg-[#0b1224] border border-slate-800/90 rounded-xl p-4 space-y-1">

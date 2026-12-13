@@ -151,7 +151,7 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
   const isAdmin = currentUser.role === 'amtswehrfuehrer';
   const canCreate = isAdmin || isBrigadeLeaderRole(currentUser.role);
 
-  const [fleetScope, setFleetScope] = useState<'tenant' | 'all'>('all');
+  const [fleetScope, setFleetScope] = useState<'tenant' | 'all'>('tenant');
   const [amtFilter, setAmtFilter] = useState<string>('all');
   const [departmentFilter, setDepartmentFilter] = useState<string>('all');
   const [onlyBound, setOnlyBound] = useState(false);
@@ -193,6 +193,13 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
   const [imageUrlInput, setImageUrlInput] = useState('');
   const [processingImage, setProcessingImage] = useState(false);
   const [imageError, setImageError] = useState<string | null>(null);
+
+  // Keep vehicle list anchored to logged-in Amt on tenant switch (user can still open Landkreis Amtshilfe anytime)
+  useEffect(() => {
+    setFleetScope('tenant');
+    setAmtFilter('all');
+    setDepartmentFilter('all');
+  }, [activeTenant.id]);
 
   // Reset pagination when filters change
   useEffect(() => {

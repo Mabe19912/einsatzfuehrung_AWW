@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Mail, Pencil, Phone, Plus, Search, Trash2, X } from 'lucide-react';
+import { DEFAULT_TENANT_ID } from '../data/tenants';
 import {
   BRIGADES,
   LOCAL_BRIGADES,
@@ -11,12 +12,14 @@ import {
   BrigadeId,
   ContactCategory,
   MunicipalContact,
+  TenantConfig,
   UserProfile,
   WorkScope,
 } from '../types';
 
 interface ContactsViewProps {
   currentUser: UserProfile;
+  activeTenant: TenantConfig;
   workMode: WorkScope;
   activeBrigadeId: BrigadeId;
   contacts: MunicipalContact[];
@@ -27,13 +30,14 @@ interface ContactsViewProps {
 const CONTACT_CATEGORY_LABELS: Record<ContactCategory, string> = {
   gemeinde: 'Gemeinde / Bürgermeister',
   wehrfuehrung: 'Wehrführung',
-  infrastruktur: 'Bauhof / A20 / Wasserverband',
+  infrastruktur: 'Bauhof / Infrastruktur / Wasser',
   ordnungsamt: 'Ordnungsamt / Krisenstab',
   leitstelle: 'Leitstelle / Polizei',
 };
 
 export const ContactsView: React.FC<ContactsViewProps> = ({
   currentUser,
+  activeTenant,
   workMode,
   activeBrigadeId,
   contacts,
@@ -42,6 +46,9 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
 }) => {
   const isAdmin = currentUser.role === 'amtswehrfuehrer';
   const canCreate = isAdmin || isBrigadeLeaderRole(currentUser.role);
+  const isWarnowWest = activeTenant.id === DEFAULT_TENANT_ID;
+  const defaultMunicipality =
+    activeTenant.municipalities[0] || activeTenant.seat || activeTenant.name;
 
   const [searchTerm, setSearchTerm] = useState('');
   const [municipalityFilter, setMunicipalityFilter] = useState<string>('all');
@@ -55,7 +62,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   const [name, setName] = useState('');
   const [roleTitle, setRoleTitle] = useState('');
   const [category, setCategory] = useState<ContactCategory>('gemeinde');
-  const [municipality, setMunicipality] = useState('Kritzmow');
+  const [municipality, setMunicipality] = useState(defaultMunicipality);
   const [brigadeId, setBrigadeId] = useState<BrigadeId>(
     currentUser.brigadeId === 'amt' ? 'amt' : currentUser.brigadeId
   );
@@ -67,17 +74,20 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   const [notes, setNotes] = useState('');
 
   const openCreateModal = () => {
-    const defaultBrigade =
-      isAdmin && activeBrigadeId !== 'amt' ? activeBrigadeId : currentUser.brigadeId;
+    const defaultBrigade: BrigadeId = isWarnowWest
+      ? isAdmin && activeBrigadeId !== 'amt'
+        ? activeBrigadeId
+        : currentUser.brigadeId
+      : 'amt';
     const bMeta = getBrigadeById(defaultBrigade);
 
     setEditing(null);
     setName('');
     setRoleTitle('');
     setCategory('gemeinde');
-    setMunicipality(bMeta.municipality);
+    setMunicipality(isWarnowWest ? bMeta.municipality : defaultMunicipality);
     setBrigadeId(defaultBrigade);
-    setScope(workMode);
+    setScope(isWarnowWest ? workMode : 'amt');
     setPhone('');
     setEmergencyPhone('');
     setEmail('');
@@ -126,8 +136,9 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
           roleTitle,
           category,
           municipality,
-          brigadeId: isAdmin ? brigadeId : currentUser.brigadeId,
-          scope,
+          brigadeId: isWarnowWest ? (isAdmin ? brigadeId : currentUser.brigadeId) : 'amt',
+          scope: isWarnowWest ? scope : 'amt',
+          tenantId: activeTenant.id,
           phone,
           emergencyPhone,
           email,
@@ -149,13 +160,12 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
 
   const municipalities = Array.from(
     new Set([
-      'Amt Warnow-West (Kritzmow)',
-      ...LOCAL_BRIGADES.map((b) => b.municipality),
-      'Landkreis Rostock (BAB A20 / B103)',
-      'Landkreis Rostock',
+      `${activeTenant.name}${activeTenant.seat ? ` (${activeTenant.seat})` : ''}`,
+      ...(isWarnowWest ? LOCAL_BRIGADES.map((b) => b.municipality) : activeTenant.municipalities),
+      'Leitstelle / Überörtlich',
       ...contacts.map((c) => c.municipality),
     ])
-  );
+  ).filter(Boolean);
 
   const filtered = contacts.filter((c) => {
     const q = searchTerm.toLowerCase();
@@ -180,10 +190,10 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-white">
-            Ansprechpartner der Gemeinden
+            Ansprechpartner · {activeTenant.name}
           </h1>
           <p className="text-sm text-slate-400 mt-1">
-            Bürgermeister, Bauhöfe, Ordnungsamt, Wasserversorgung, Autobahnmeisterei A20 und Leitstelle Landkreis Rostock.
+            Bürgermeister, Bauhöfe, Ordnungsamt, Wasserversorgung, Infrastruktur und Leitstelle für {activeTenant.name}.
           </p>
         </div>
 
@@ -284,8 +294,8 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                       <span>{CONTACT_CATEGORY_LABELS[c.category]}</span>
                       <span aria-hidden="true">·</span>
                       <span>
-                        {c.scope === 'amt'
-                          ? 'Amtsweit sichtbar'
+                        {c.scope === 'amt' || !isWarnowWest
+                          ? `Sichtbar in ${activeTenant.shortName}`
                           : `Autark · ${getBrigadeById(c.brigadeId).name}`}
                       </span>
                     </div>
@@ -386,7 +396,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                     maxLength={100}
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="z. B. Bauhof Gemeinde Stäbelow"
+                    placeholder="z. B. Bauhof Gemeinde"
                     className={fieldClass}
                   />
                 </div>
@@ -423,22 +433,21 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                   <label className="block text-xs font-semibold text-slate-300 mb-1">
                     Gemeinde / Behörde
                   </label>
-                  <select
+                  <input
+                    type="text"
+                    required
+                    list="contact-municipality-suggestions"
+                    maxLength={80}
                     value={municipality}
                     onChange={(e) => setMunicipality(e.target.value)}
+                    placeholder={`z. B. ${defaultMunicipality}`}
                     className={fieldClass}
-                  >
-                    <option value="Amt Warnow-West (Kritzmow)">Amt Warnow-West (Kritzmow)</option>
-                    {LOCAL_BRIGADES.map((b) => (
-                      <option key={b.id} value={b.municipality}>
-                        {b.municipality}
-                      </option>
+                  />
+                  <datalist id="contact-municipality-suggestions">
+                    {municipalities.map((m) => (
+                      <option key={m} value={m} />
                     ))}
-                    <option value="Landkreis Rostock (BAB A20 / B103)">
-                      Landkreis Rostock (BAB A20 / B103)
-                    </option>
-                    <option value="Landkreis Rostock">Landkreis Rostock</option>
-                  </select>
+                  </datalist>
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">
@@ -461,17 +470,18 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                     Sichtbarkeit
                   </label>
                   <select
-                    value={scope}
+                    value={isWarnowWest ? scope : 'amt'}
+                    disabled={!isWarnowWest}
                     onChange={(e) => setScope(e.target.value as WorkScope)}
-                    className={fieldClass}
+                    className={`${fieldClass} disabled:opacity-75`}
                   >
-                    <option value="amt">Amtsverbund (Alle 7 Wehren)</option>
-                    <option value="brigade">Autark (Nur eigene Wehr)</option>
+                    <option value="amt">Amtsverbund ({activeTenant.shortName})</option>
+                    {isWarnowWest && <option value="brigade">Autark (Nur eigene Wehr)</option>}
                   </select>
                 </div>
               </div>
 
-              {isAdmin && (
+              {isAdmin && isWarnowWest && (
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">
                     Zugeordnete Feuerwehr / Stelle
@@ -501,7 +511,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                     maxLength={50}
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    placeholder="038207 ..."
+                    placeholder="038..."
                     className={`${fieldClass} font-mono-tabular`}
                   />
                 </div>

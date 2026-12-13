@@ -20,10 +20,11 @@ import {
   WeatherVisualKind,
   useRegionalFeed,
 } from '../lib/regionalFeedService';
-import { Announcement } from '../types';
+import { Announcement, TenantConfig } from '../types';
 
 interface RegionalStatusPanelProps {
   variant?: 'login' | 'dashboard';
+  activeTenant?: TenantConfig;
   localTrafficNotices?: Announcement[];
   onFocusCoordinates?: (lat: number, lng: number, zoom?: number) => void;
 }
@@ -55,11 +56,17 @@ const SEVERITY_META: Record<TrafficSeverity, { label: string; textClass: string 
 
 export const RegionalStatusPanel: React.FC<RegionalStatusPanelProps> = ({
   variant = 'dashboard',
+  activeTenant,
   localTrafficNotices = [],
   onFocusCoordinates,
 }) => {
   const { data, loading, refreshing, refreshNow, lastUpdatedLabel, nextRefreshLabel } =
-    useRegionalFeed();
+    useRegionalFeed(activeTenant);
+
+  const tenantName = activeTenant?.name || 'Amt Warnow-West';
+  const tenantSeat = activeTenant?.seat || 'Kritzmow';
+  const centerLat = activeTenant?.centerLat ?? 54.0535;
+  const centerLng = activeTenant?.centerLng ?? 12.0615;
 
   const weather = data?.weather ?? null;
   const traffic = data?.traffic ?? [];
@@ -75,10 +82,12 @@ export const RegionalStatusPanel: React.FC<RegionalStatusPanelProps> = ({
       <div className="px-5 py-3.5 border-b border-slate-800/90 bg-[#080e1d] flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-sm font-semibold text-white">
-            Zentralwetter Kritzmow & Verkehrslage Amt Warnow-West
+            Wetter {tenantSeat} &amp; Verkehrslage {tenantName}
           </h2>
           <div className="text-[11px] text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono-tabular">
-            <span>Zentralstation Kritzmow (54.05°N, 12.06°O)</span>
+            <span>
+              Standort {tenantSeat} ({centerLat.toFixed(2)}°N, {centerLng.toFixed(2)}°O)
+            </span>
             <span aria-hidden="true">·</span>
             <span>
               {lastUpdatedLabel
@@ -107,10 +116,10 @@ export const RegionalStatusPanel: React.FC<RegionalStatusPanelProps> = ({
           isCompact ? 'xl:grid-cols-12' : 'lg:grid-cols-12'
         } divide-y ${isCompact ? 'xl:divide-y-0 xl:divide-x' : 'lg:divide-y-0 lg:divide-x'} divide-slate-800/90`}
       >
-        {/* Left: Gemeinde Kritzmow Central Weather */}
+        {/* Left: Active Amt Central Weather */}
         <div className={`${isCompact ? 'xl:col-span-5' : 'lg:col-span-5'} p-5 space-y-4`}>
           <div className="text-xs font-semibold text-sky-400">
-            Wetter Gemeinde Kritzmow · Zentraldaten Amt
+            Wetter {tenantSeat} · Einsatzdaten {tenantName}
           </div>
 
           {loading ? (
@@ -194,16 +203,16 @@ export const RegionalStatusPanel: React.FC<RegionalStatusPanelProps> = ({
             </div>
           ) : (
             <div className="text-xs text-slate-400">
-              {data?.weatherError || 'Wetterdaten für Kritzmow werden geladen...'}
+              {data?.weatherError || `Wetterdaten für ${tenantSeat} werden geladen...`}
             </div>
           )}
         </div>
 
-        {/* Right: Traffic Alerts for Amt Warnow-West (BAB A20 / A19 / B103 / Local Notices) */}
+        {/* Right: Traffic Alerts for Active Amt */}
         <div className={`${isCompact ? 'xl:col-span-7' : 'lg:col-span-7'} p-5 space-y-3`}>
           <div className="flex items-center justify-between gap-2">
             <div className="text-xs font-semibold text-sky-400">
-              Verkehrsmeldungen Amt Warnow-West (BAB A20 · B103 · Zulauf Rostock)
+              Verkehrsmeldungen {tenantName} (BAB A20 · A19 · Umland)
             </div>
             <span className="text-[11px] font-mono-tabular text-slate-400 shrink-0">
               {immediateCount + localTrafficNotices.length > 0
@@ -228,7 +237,7 @@ export const RegionalStatusPanel: React.FC<RegionalStatusPanelProps> = ({
                   <div className="text-[11px] text-slate-400 flex flex-wrap items-center gap-x-2">
                     <span className="text-amber-400 font-semibold">Amtshinweis Verkehr</span>
                     <span aria-hidden="true">·</span>
-                    <span>B103 / Ortsstraßen</span>
+                    <span>Orts- &amp; Landesstraßen</span>
                   </div>
                   <div className="text-xs font-semibold text-white leading-snug">
                     {notice.title}
@@ -243,11 +252,11 @@ export const RegionalStatusPanel: React.FC<RegionalStatusPanelProps> = ({
               {visibleTraffic.length === 0 && localTrafficNotices.length === 0 ? (
                 <div className="py-4 text-xs text-slate-300 space-y-1">
                   <div className="font-semibold text-emerald-400">
-                    Keine akuten Sperrungen oder Staumeldungen im Bereich Amt Warnow-West
+                    Keine akuten Sperrungen oder Staumeldungen im Bereich {tenantName}
                   </div>
                   <p className="text-slate-400">
-                    BAB A20 (AS Rostock-West / Rostock-Süd / Bad Doberan) sowie Zulauf A19 melden
-                    derzeit keine Störungen.
+                    Die umliegenden Fernverkehrsachsen (BAB A20 / A19) melden derzeit keine
+                    Störungen.
                   </p>
                 </div>
               ) : (
@@ -269,7 +278,7 @@ export const RegionalStatusPanel: React.FC<RegionalStatusPanelProps> = ({
                                 <span aria-hidden="true">·</span>
                                 <span className="font-mono-tabular">
                                   {item.inImmediateCorridor
-                                    ? `ca. ${item.distanceKm} km ab Kritzmow`
+                                    ? `ca. ${item.distanceKm} km ab ${tenantSeat}`
                                     : `Überregional · ${item.distanceKm} km`}
                                 </span>
                               </>

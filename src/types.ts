@@ -100,6 +100,8 @@ export interface UserProfile {
   displayName: string;
   rank: string;
   brigadeId: BrigadeId;
+  tenantId?: string;
+  departmentName?: string;
   role: UserRole;
   status: UserStatus;
   createdAt?: unknown;
@@ -150,6 +152,8 @@ export interface IncidentReport {
   corridorTag: string;
   brigadeId: BrigadeId;
   scope: WorkScope;
+  tenantId?: string;
+  sharedTenantIds?: string[];
   status: IncidentStatus;
   alarmTime: string;
   endTime: string;
@@ -177,6 +181,8 @@ export interface TacticalMarker {
   rotation: number;
   brigadeId: BrigadeId;
   scope: WorkScope;
+  tenantId?: string;
+  sharedTenantIds?: string[];
   incidentId: string;
   createdBy: string;
   createdAt?: unknown;
@@ -205,6 +211,8 @@ export interface MapDrawing {
   label: string;
   brigadeId: BrigadeId;
   scope: WorkScope;
+  tenantId?: string;
+  sharedTenantIds?: string[];
   incidentId: string;
   createdBy: string;
   createdAt?: unknown;
@@ -219,6 +227,7 @@ export interface MunicipalContact {
   municipality: string;
   brigadeId: BrigadeId;
   scope: WorkScope;
+  tenantId?: string;
   phone: string;
   emergencyPhone: string;
   email: string;
@@ -237,6 +246,7 @@ export interface Announcement {
   priority: AnnouncementPriority;
   brigadeId: BrigadeId;
   scope: WorkScope;
+  tenantId?: string;
   authorName: string;
   createdBy: string;
   createdAt?: unknown;
@@ -325,7 +335,7 @@ export interface HydrantFeature {
   lat: number;
   lng: number;
   category: HydrantCategory;
-  municipalityId: LocalBrigadeId;
+  municipalityId: string;
   symbolCode: string;
   title: string;
   diameter?: string;
@@ -488,6 +498,8 @@ export interface CommandPlan {
   entschlussMassnahmen: string;
   brigadeId: BrigadeId;
   scope: WorkScope;
+  tenantId?: string;
+  sharedTenantIds?: string[];
   createdBy: string;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -508,6 +520,8 @@ export interface CommandOrder {
   issuedBy: string;
   brigadeId: BrigadeId;
   scope: WorkScope;
+  tenantId?: string;
+  sharedTenantIds?: string[];
   createdBy: string;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -531,6 +545,8 @@ export interface CommandStructureItem {
   assignedVehicles: string[];
   brigadeId: BrigadeId;
   scope: WorkScope;
+  tenantId?: string;
+  sharedTenantIds?: string[];
   createdBy: string;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -552,7 +568,23 @@ export interface ChatMessage {
   senderRole: string;
   incidentId: string;
   tenantId: string;
+  sharedTenantIds?: string[];
   createdBy: string;
   createdAt?: unknown;
+}
+
+// =============================================================================
+// Echtzeit-Präsenz (Online / Offline Status der Mitglieder)
+// =============================================================================
+export interface UserPresence {
+  uid: string;
+  displayName: string;
+  rank: string;
+  brigadeId: BrigadeId;
+  role: UserRole;
+  tenantId: string;
+  isOnline: boolean;
+  activeSection: string;
+  lastSeenAt?: unknown;
 }
 

@@ -37,6 +37,7 @@ import {
   OperationType,
   TacticalMarker,
   TenantConfig,
+  UserPresence,
   UserPrivateContact,
   UserProfile,
   Vehicle,
@@ -52,6 +53,53 @@ function clampCoord(val: number, min: number, max: number, fallback: number): nu
   return Math.min(max, Math.max(min, val));
 }
 
+export function normalizeTenantId(raw?: string | null): string {
+  const cleaned = (raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64);
+  return cleaned || DEFAULT_TENANT_ID;
+}
+
+export function normalizeSharedTenantIds(
+  ids?: string[] | null,
+  ownerTenantId?: string
+): string[] {
+  if (!Array.isArray(ids)) return [];
+  const owner = ownerTenantId ? normalizeTenantId(ownerTenantId) : '';
+  const unique = new Set<string>();
+  for (const raw of ids) {
+    if (typeof raw !== 'string') continue;
+    const cleaned = raw
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 64);
+    if (!cleaned || cleaned === owner) continue;
+    unique.add(cleaned);
+    if (unique.size >= 15) break;
+  }
+  return Array.from(unique);
+}
+
+function toTimestampMs(val: unknown): number {
+  if (!val) return 0;
+  if (typeof val === 'object' && val !== null && 'toMillis' in val && typeof (val as { toMillis: unknown }).toMillis === 'function') {
+    return (val as { toMillis: () => number }).toMillis();
+  }
+  if (typeof val === 'object' && val !== null && 'seconds' in val && typeof (val as { seconds: unknown }).seconds === 'number') {
+    return (val as { seconds: number }).seconds * 1000;
+  }
+  if (typeof val === 'string') {
+    const parsed = Date.parse(val);
+    return Number.isNaN(parsed) ? 0 : parsed;
+  }
+  return 0;
+}
+
 export function normalizeUsername(raw: string): string {
   return raw
     .trim()
@@ -61,6 +109,18 @@ export function normalizeUsername(raw: string): string {
 
 export function makeUsernameLookupId(brigadeId: BrigadeId, username: string): string {
   return `${brigadeId}__${normalizeUsername(username)}`;
+}
+
+export function makeTenantUsernameLookupId(
+  tenantId: string,
+  brigadeId: BrigadeId,
+  username: string
+): string {
+  const cleanTenant = normalizeTenantId(tenantId);
+  if (cleanTenant === DEFAULT_TENANT_ID) {
+    return makeUsernameLookupId(brigadeId, username);
+  }
+  return `${cleanTenant}__${normalizeUsername(username)}`;
 }
 
 export function mapAuthErrorToGerman(error: unknown): string {
@@ -185,10 +245,22 @@ const ALL_LOOKUP_BRIGADES: BrigadeId[] = [
 
 export async function resolveLoginEmail(
   brigadeId: BrigadeId,
-  username: string
+  username: string,
+  tenantId: string = DEFAULT_TENANT_ID
 ): Promise<string | null> {
   const cleanUser = normalizeUsername(username);
   if (cleanUser.length < 3) return null;
+  const cleanTenant = normalizeTenantId(tenantId);
+
+  if (cleanTenant !== DEFAULT_TENANT_ID) {
+    const tenantLookup = await getDoc(
+      doc(db, 'usernames', makeTenantUsernameLookupId(cleanTenant, brigadeId, cleanUser))
+    );
+    if (tenantLookup.exists()) {
+      const data = tenantLookup.data() as { email?: string };
+      if (data.email) return data.email;
+    }
+  }
 
   const primaryId = makeUsernameLookupId(brigadeId, cleanUser);
   const primarySnap = await getDoc(doc(db, 'usernames', primaryId));
@@ -212,18 +284,21 @@ export async function resolveLoginEmail(
 export async function loginWithUsernameAndPassword(
   brigadeId: BrigadeId,
   username: string,
-  password: string
+  password: string,
+  tenantId: string = DEFAULT_TENANT_ID
 ): Promise<void> {
   const trimmed = username.trim();
+  const cleanTenant = normalizeTenantId(tenantId);
+  const isDirectEmail = trimmed.includes('@');
   let emailToUse: string | null = null;
 
-  if (trimmed.includes('@')) {
+  if (isDirectEmail) {
     emailToUse = trimmed.toLowerCase();
   } else {
-    emailToUse = await resolveLoginEmail(brigadeId, trimmed);
+    emailToUse = await resolveLoginEmail(brigadeId, trimmed, cleanTenant);
     if (!emailToUse) {
       throw new Error(
-        'Kein Konto mit diesem Benutzernamen in der ausgewählten Feuerwehr gefunden.'
+        'Kein Konto mit diesem Benutzernamen im ausgewählten Amt bzw. der ausgewählten Feuerwehr gefunden.'
       );
     }
   }
@@ -231,11 +306,37 @@ export async function loginWithUsernameAndPassword(
   try {
     const cred = await signInWithEmailAndPassword(auth, emailToUse, password);
     const prof = await getUserProfile(cred.user.uid);
-    if (prof && prof.brigadeId !== brigadeId && prof.role !== 'amtswehrfuehrer') {
-      await auth.signOut();
-      throw new Error(
-        'Dieses Konto gehört zu einer anderen Feuerwehr. Bitte wählen Sie Ihre Heimatwehr aus.'
-      );
+    if (prof) {
+      const profTenantId = normalizeTenantId(prof.tenantId);
+      if (prof.role !== 'amtswehrfuehrer') {
+        if (!isDirectEmail && profTenantId !== cleanTenant) {
+          await auth.signOut();
+          throw new Error(
+            'Dieses Konto gehört zu einem anderen Amt bzw. einer anderen Kommune. Bitte wählen Sie Ihr zuständiges Amt aus.'
+          );
+        }
+        if (
+          !isDirectEmail &&
+          cleanTenant === DEFAULT_TENANT_ID &&
+          prof.brigadeId !== brigadeId
+        ) {
+          await auth.signOut();
+          throw new Error(
+            'Dieses Konto gehört zu einer anderen Feuerwehr. Bitte wählen Sie Ihre Heimatwehr aus.'
+          );
+        }
+      }
+      // Backfill legacy Warnow-West profile missing tenantId so tenant-scoped queries work immediately
+      if (!prof.tenantId) {
+        try {
+          await updateDoc(doc(db, 'users', cred.user.uid), {
+            tenantId: DEFAULT_TENANT_ID,
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          // Non-blocking self-backfill
+        }
+      }
     }
   } catch (error) {
     if (error instanceof Error && !('code' in error)) {
@@ -250,6 +351,8 @@ export async function registerWithUsernameAndPassword(params: {
   displayName: string;
   rank: string;
   brigadeId: BrigadeId;
+  tenantId?: string;
+  departmentName?: string;
   email: string;
   phone: string;
   password: string;
@@ -263,13 +366,18 @@ export async function registerWithUsernameAndPassword(params: {
 
   const cleanEmail = params.email.trim().toLowerCase();
   const isMartin = isDesignatedMartinBehrens(params.displayName, cleanUsername);
-  const effectiveBrigadeId: BrigadeId = isMartin ? DESIGNATED_ADMIN_BRIGADE_ID : params.brigadeId;
-  const lookupId = makeUsernameLookupId(effectiveBrigadeId, cleanUsername);
+  const effectiveTenantId = isMartin ? DEFAULT_TENANT_ID : normalizeTenantId(params.tenantId);
+  const effectiveBrigadeId: BrigadeId = isMartin
+    ? DESIGNATED_ADMIN_BRIGADE_ID
+    : effectiveTenantId === DEFAULT_TENANT_ID
+      ? params.brigadeId
+      : 'amt';
+  const lookupId = makeTenantUsernameLookupId(effectiveTenantId, effectiveBrigadeId, cleanUsername);
 
-  // Check if username is already taken in this brigade
+  // Check if username is already taken in this tenant/brigade
   const existingLookup = await getDoc(doc(db, 'usernames', lookupId));
   if (existingLookup.exists()) {
-    throw new Error('Dieser Benutzername ist in dieser Feuerwehr bereits vergeben.');
+    throw new Error('Dieser Benutzername ist in diesem Bereich bereits vergeben.');
   }
 
   const [alreadyBootstrapped, martinClaimed] = await Promise.all([
@@ -278,9 +386,9 @@ export async function registerWithUsernameAndPassword(params: {
   ]);
   const canGrantAdmin = !alreadyBootstrapped || (isMartin && !martinClaimed);
 
-  if (!canGrantAdmin && effectiveBrigadeId === 'amt') {
+  if (!canGrantAdmin && effectiveTenantId === DEFAULT_TENANT_ID && effectiveBrigadeId === 'amt') {
     throw new Error(
-      'Die direkte Registrierung als Amtswehrführung ist nur für den Administrator möglich. Bitte wählen Sie eine der 7 Ortsfeuerwehren aus.'
+      'Bitte wählen Sie Ihre zuständige Ortsfeuerwehr aus.'
     );
   }
 
@@ -294,6 +402,7 @@ export async function registerWithUsernameAndPassword(params: {
 
   const ts = serverTimestamp();
   const role: UserProfile['role'] = canGrantAdmin ? 'amtswehrfuehrer' : 'einsatzkraft';
+  const cleanDepartment = clampString(params.departmentName || '', 100);
 
   try {
     const batch = writeBatch(db);
@@ -312,17 +421,23 @@ export async function registerWithUsernameAndPassword(params: {
       });
     }
 
-    batch.set(doc(db, 'users', uid), {
+    const userPayload: Record<string, unknown> = {
       uid,
       username: cleanUsername,
       displayName: clampString(params.displayName, 100) || cleanUsername,
       rank: clampString(params.rank, 60) || 'Feuerwehrmann / -frau',
       brigadeId: effectiveBrigadeId,
+      tenantId: effectiveTenantId,
       role,
       status: 'active',
       createdAt: ts,
       updatedAt: ts,
-    });
+    };
+    if (cleanDepartment) {
+      userPayload.departmentName = cleanDepartment;
+    }
+
+    batch.set(doc(db, 'users', uid), userPayload);
 
     batch.set(doc(db, 'users', uid, 'private', 'contact'), {
       uid,
@@ -350,15 +465,20 @@ export async function registerWithUsernameAndPassword(params: {
 export async function requestPasswordReset(params: {
   email?: string;
   brigadeId?: BrigadeId;
+  tenantId?: string;
   username?: string;
 }): Promise<string> {
   let targetEmail = (params.email || '').trim().toLowerCase();
 
-  if (!targetEmail && params.brigadeId && params.username) {
-    const resolved = await resolveLoginEmail(params.brigadeId, params.username);
+  if (!targetEmail && params.username) {
+    const resolved = await resolveLoginEmail(
+      params.brigadeId || 'amt',
+      params.username,
+      params.tenantId || DEFAULT_TENANT_ID
+    );
     if (!resolved) {
       throw new Error(
-        'Für diese Kombination aus Feuerwehr und Benutzername wurde keine hinterlegte E-Mail-Adresse gefunden.'
+        'Für diese Kombination aus Amt/Feuerwehr und Benutzername wurde keine hinterlegte E-Mail-Adresse gefunden.'
       );
     }
     targetEmail = resolved;
@@ -377,49 +497,150 @@ export async function requestPasswordReset(params: {
 }
 
 /**
- * Fetches documents from a scoped collection obeying Firestore Pillar 8 security rules:
- * - Admin in 'amt' view: reads all docs (bounded by limit).
- * - Non-admin in 'amt' view: merges two provably secure queries (scope == 'amt' AND brigadeId == userBrigadeId).
- * - Any user in 'brigade' (Autark) view: queries where('brigadeId', '==', activeBrigadeId).
+ * Fetches documents from a tenant-isolated collection obeying Firestore Pillar 8 security rules
+ * with zero composite indexes required:
+ * - Strictly filters to `activeTenantId` (own tenant) plus, when `supportsSharing` is true,
+ *   documents explicitly shared with `activeTenantId` via `sharedTenantIds` (Amtshilfe).
+ * - Applies Autark (single brigade) / Amtsverbund scope filtering client-side on own-tenant docs.
  */
-async function fetchScopedCollection<T extends { id: string }>(
+async function fetchScopedCollection<
+  T extends {
+    id: string;
+    brigadeId?: BrigadeId;
+    scope?: WorkScope;
+    tenantId?: string;
+    sharedTenantIds?: string[];
+  },
+>(
   collectionName: string,
   profile: UserProfile,
   workMode: WorkScope,
   selectedBrigadeId: BrigadeId,
+  activeTenantId: string = DEFAULT_TENANT_ID,
+  supportsSharing = false,
   maxItems = 80
 ): Promise<T[]> {
   const isAdmin = profile.role === 'amtswehrfuehrer';
+  const targetTenantId = isAdmin
+    ? normalizeTenantId(activeTenantId)
+    : normalizeTenantId(profile.tenantId);
   const colRef = collection(db, collectionName);
 
+  const applyLocalModeFilter = (items: T[]): T[] => {
+    const targetBrigade = isAdmin ? selectedBrigadeId : profile.brigadeId;
+    return items.filter((item) => {
+      const itemTenant = normalizeTenantId(item.tenantId);
+      const isSharedForeign =
+        supportsSharing &&
+        itemTenant !== targetTenantId &&
+        Array.isArray(item.sharedTenantIds) &&
+        item.sharedTenantIds.includes(targetTenantId);
+
+      if (isSharedForeign) {
+        // Always display incidents & tactical items shared for Amtshilfe
+        return true;
+      }
+      if (itemTenant !== targetTenantId) {
+        return false;
+      }
+
+      if (workMode === 'brigade' && targetTenantId === DEFAULT_TENANT_ID) {
+        return item.brigadeId === targetBrigade;
+      }
+      if (isAdmin) {
+        return true;
+      }
+      return item.scope === 'amt' || item.brigadeId === profile.brigadeId;
+    });
+  };
+
   try {
-    if (workMode === 'brigade') {
-      const targetBrigade = isAdmin ? selectedBrigadeId : profile.brigadeId;
-      const q = query(colRef, where('brigadeId', '==', targetBrigade), limit(maxItems));
-      const snap = await getDocs(q);
-      return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<T, 'id'>) }) as T);
-    }
-
-    // Amtsverbund mode
     if (isAdmin) {
-      const q = query(colRef, limit(maxItems));
+      const q = query(colRef, limit(Math.max(maxItems, 200)));
       const snap = await getDocs(q);
-      return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<T, 'id'>) }) as T);
+      const all = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<T, 'id'>) }) as T);
+      return applyLocalModeFilter(all);
     }
 
-    const qAmt = query(colRef, where('scope', '==', 'amt'), limit(maxItems));
-    const qOwn = query(colRef, where('brigadeId', '==', profile.brigadeId), limit(maxItems));
-    const [snapAmt, snapOwn] = await Promise.all([getDocs(qAmt), getDocs(qOwn)]);
+    const qTenant = query(colRef, where('tenantId', '==', targetTenantId), limit(maxItems));
+    if (!supportsSharing) {
+      const snap = await getDocs(qTenant);
+      const docs = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<T, 'id'>) }) as T);
+      return applyLocalModeFilter(docs);
+    }
+
+    const qShared = query(
+      colRef,
+      where('sharedTenantIds', 'array-contains', targetTenantId),
+      limit(maxItems)
+    );
+    const [snapTenant, snapShared] = await Promise.all([getDocs(qTenant), getDocs(qShared)]);
     const merged: Record<string, T> = {};
-    for (const d of snapAmt.docs) {
+    for (const d of snapTenant.docs) {
       merged[d.id] = { id: d.id, ...(d.data() as Omit<T, 'id'>) } as T;
     }
-    for (const d of snapOwn.docs) {
+    for (const d of snapShared.docs) {
       merged[d.id] = { id: d.id, ...(d.data() as Omit<T, 'id'>) } as T;
     }
-    return Object.values(merged);
+    return applyLocalModeFilter(Object.values(merged));
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, collectionName);
+  }
+}
+
+/**
+ * One-time idempotent Admin backfill: stamps `tenantId: 'amt-warnow-west'`
+ * (and `sharedTenantIds: []` on sharing-capable collections) onto any legacy
+ * documents created prior to multi-tenant isolation.
+ */
+export async function ensureLegacyTenantMetadata(profile: UserProfile): Promise<void> {
+  if (profile.role !== 'amtswehrfuehrer') return;
+
+  const sharedCollections = [
+    'incidents',
+    'tacticalMarkers',
+    'mapDrawings',
+    'commandPlans',
+    'commandOrders',
+    'commandStructures',
+  ];
+  const strictCollections = ['contacts', 'announcements', 'users'];
+
+  try {
+    const ts = serverTimestamp();
+    const batch = writeBatch(db);
+    let pendingOps = 0;
+
+    for (const colName of sharedCollections) {
+      const snap = await getDocs(query(collection(db, colName), limit(150)));
+      for (const d of snap.docs) {
+        const data = d.data();
+        const updates: Record<string, unknown> = {};
+        if (!data.tenantId) updates.tenantId = DEFAULT_TENANT_ID;
+        if (!Array.isArray(data.sharedTenantIds)) updates.sharedTenantIds = [];
+        if (Object.keys(updates).length > 0) {
+          batch.update(d.ref, { ...updates, updatedAt: ts });
+          pendingOps += 1;
+        }
+      }
+    }
+
+    for (const colName of strictCollections) {
+      const snap = await getDocs(query(collection(db, colName), limit(150)));
+      for (const d of snap.docs) {
+        const data = d.data();
+        if (!data.tenantId) {
+          batch.update(d.ref, { tenantId: DEFAULT_TENANT_ID, updatedAt: ts });
+          pendingOps += 1;
+        }
+      }
+    }
+
+    if (pendingOps > 0 && pendingOps <= 450) {
+      await batch.commit();
+    }
+  } catch {
+    // Non-blocking background migration
   }
 }
 
@@ -466,14 +687,27 @@ export async function savePrivateContact(
   }
 }
 
-export async function listUsers(profile: UserProfile): Promise<UserProfile[]> {
+export async function listUsers(
+  profile: UserProfile,
+  activeTenantId: string = DEFAULT_TENANT_ID
+): Promise<UserProfile[]> {
   const path = 'users';
+  const isAdmin = profile.role === 'amtswehrfuehrer';
+  const targetTenantId = isAdmin
+    ? normalizeTenantId(activeTenantId)
+    : normalizeTenantId(profile.tenantId);
+
   try {
     const colRef = collection(db, 'users');
-    const q =
-      profile.role === 'amtswehrfuehrer'
-        ? query(colRef, limit(100))
-        : query(colRef, where('brigadeId', '==', profile.brigadeId), limit(100));
+    if (isAdmin) {
+      const q = query(colRef, limit(200));
+      const snap = await getDocs(q);
+      return snap.docs
+        .map((d) => d.data() as UserProfile)
+        .filter((u) => normalizeTenantId(u.tenantId) === targetTenantId);
+    }
+
+    const q = query(colRef, where('tenantId', '==', targetTenantId), limit(150));
     const snap = await getDocs(q);
     return snap.docs.map((d) => d.data() as UserProfile);
   } catch (error) {
@@ -483,7 +717,9 @@ export async function listUsers(profile: UserProfile): Promise<UserProfile[]> {
 
 export async function updateUserProfileRecord(
   uid: string,
-  updates: Partial<Pick<UserProfile, 'displayName' | 'rank' | 'brigadeId' | 'role' | 'status'>>
+  updates: Partial<
+    Pick<UserProfile, 'displayName' | 'rank' | 'brigadeId' | 'tenantId' | 'departmentName' | 'role' | 'status'>
+  >
 ): Promise<void> {
   const path = `users/${uid}`;
   try {
@@ -491,6 +727,8 @@ export async function updateUserProfileRecord(
     if (updates.displayName !== undefined) clean.displayName = clampString(updates.displayName, 100);
     if (updates.rank !== undefined) clean.rank = clampString(updates.rank, 60);
     if (updates.brigadeId !== undefined) clean.brigadeId = updates.brigadeId;
+    if (updates.tenantId !== undefined) clean.tenantId = normalizeTenantId(updates.tenantId);
+    if (updates.departmentName !== undefined) clean.departmentName = clampString(updates.departmentName, 100);
     if (updates.role !== undefined) clean.role = updates.role;
     if (updates.status !== undefined) clean.status = updates.status;
     await updateDoc(doc(db, 'users', uid), clean);
@@ -682,14 +920,23 @@ export async function deleteOrHideVehicle(uid: string, vehicle: Vehicle): Promis
 }
 
 // =============================================================================
-// Incident Reports (Einsatzberichte)
+// Incident Reports (Einsatzberichte) + Mutual-Aid (Amtshilfe) Sharing
 // =============================================================================
 export async function listIncidents(
   profile: UserProfile,
   workMode: WorkScope,
-  selectedBrigadeId: BrigadeId
+  selectedBrigadeId: BrigadeId,
+  activeTenantId: string = DEFAULT_TENANT_ID
 ): Promise<IncidentReport[]> {
-  return fetchScopedCollection<IncidentReport>('incidents', profile, workMode, selectedBrigadeId, 80);
+  return fetchScopedCollection<IncidentReport>(
+    'incidents',
+    profile,
+    workMode,
+    selectedBrigadeId,
+    activeTenantId,
+    true,
+    80
+  );
 }
 
 export async function createIncident(
@@ -697,6 +944,8 @@ export async function createIncident(
   data: Omit<IncidentReport, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
 ): Promise<string> {
   const path = 'incidents';
+  const ownerTenantId = normalizeTenantId(data.tenantId);
+  const sharedTenantIds = normalizeSharedTenantIds(data.sharedTenantIds, ownerTenantId);
   try {
     const ref = await addDoc(collection(db, path), {
       incidentNumber: clampString(data.incidentNumber, 40),
@@ -707,6 +956,8 @@ export async function createIncident(
       corridorTag: clampString(data.corridorTag, 60),
       brigadeId: data.brigadeId,
       scope: data.scope,
+      tenantId: ownerTenantId,
+      sharedTenantIds,
       status: data.status,
       alarmTime: clampString(data.alarmTime, 40),
       endTime: clampString(data.endTime, 40),
@@ -715,8 +966,8 @@ export async function createIncident(
       involvedVehicles: (data.involvedVehicles || []).slice(0, 30).map((v) => clampString(v, 80)),
       involvedBrigades: (data.involvedBrigades || []).slice(0, 10).map((b) => clampString(b, 40)),
       summary: clampString(data.summary, 3000),
-      lat: clampCoord(data.lat, 53.0, 55.0, 54.055),
-      lng: clampCoord(data.lng, 10.5, 13.5, 12.062),
+      lat: clampCoord(data.lat, 47.0, 55.5, 54.055),
+      lng: clampCoord(data.lng, 5.5, 15.5, 12.062),
       createdBy: uid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -742,6 +993,10 @@ export async function updateIncident(
     if (updates.corridorTag !== undefined) clean.corridorTag = clampString(updates.corridorTag, 60);
     if (updates.brigadeId !== undefined) clean.brigadeId = updates.brigadeId;
     if (updates.scope !== undefined) clean.scope = updates.scope;
+    if (updates.tenantId !== undefined) clean.tenantId = normalizeTenantId(updates.tenantId);
+    if (updates.sharedTenantIds !== undefined) {
+      clean.sharedTenantIds = normalizeSharedTenantIds(updates.sharedTenantIds, updates.tenantId);
+    }
     if (updates.status !== undefined) clean.status = updates.status;
     if (updates.alarmTime !== undefined) clean.alarmTime = clampString(updates.alarmTime, 40);
     if (updates.endTime !== undefined) clean.endTime = clampString(updates.endTime, 40);
@@ -753,11 +1008,65 @@ export async function updateIncident(
     if (updates.involvedBrigades !== undefined)
       clean.involvedBrigades = updates.involvedBrigades.slice(0, 10).map((b) => clampString(b, 40));
     if (updates.summary !== undefined) clean.summary = clampString(updates.summary, 3000);
-    if (updates.lat !== undefined) clean.lat = clampCoord(updates.lat, 53.0, 55.0, 54.055);
-    if (updates.lng !== undefined) clean.lng = clampCoord(updates.lng, 10.5, 13.5, 12.062);
+    if (updates.lat !== undefined) clean.lat = clampCoord(updates.lat, 47.0, 55.5, 54.055);
+    if (updates.lng !== undefined) clean.lng = clampCoord(updates.lng, 5.5, 15.5, 12.062);
     await updateDoc(doc(db, 'incidents', id), clean);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+/**
+ * Updates `sharedTenantIds` on an incident AND cascades the exact same sharing list to all
+ * linked markers, drawings, and FwDV 100 records belonging to the incident's owning Amt so
+ * assisting Ämter immediately see the complete Lagekarte & Führungsvorgang (zero composite indexes).
+ */
+export async function syncIncidentSharedTenants(
+  incidentId: string,
+  ownerTenantId: string,
+  sharedTenantIds: string[]
+): Promise<void> {
+  const cleanOwner = normalizeTenantId(ownerTenantId);
+  const cleanShared = normalizeSharedTenantIds(sharedTenantIds, cleanOwner);
+  const ts = serverTimestamp();
+
+  try {
+    await updateDoc(doc(db, 'incidents', incidentId), {
+      sharedTenantIds: cleanShared,
+      updatedAt: ts,
+    });
+
+    const linkedCollections = [
+      'tacticalMarkers',
+      'mapDrawings',
+      'commandPlans',
+      'commandOrders',
+      'commandStructures',
+    ];
+    const batch = writeBatch(db);
+    let ops = 0;
+
+    for (const colName of linkedCollections) {
+      try {
+        const snap = await getDocs(
+          query(collection(db, colName), where('tenantId', '==', cleanOwner), limit(150))
+        );
+        for (const d of snap.docs) {
+          if (d.data().incidentId === incidentId) {
+            batch.update(d.ref, { sharedTenantIds: cleanShared, updatedAt: ts });
+            ops += 1;
+          }
+        }
+      } catch {
+        // Non-blocking if a linked collection has no matching items or restricted access
+      }
+    }
+
+    if (ops > 0 && ops <= 450) {
+      await batch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `incidents/${incidentId}`);
   }
 }
 
@@ -776,9 +1085,18 @@ export async function deleteIncident(id: string): Promise<void> {
 export async function listTacticalMarkers(
   profile: UserProfile,
   workMode: WorkScope,
-  selectedBrigadeId: BrigadeId
+  selectedBrigadeId: BrigadeId,
+  activeTenantId: string = DEFAULT_TENANT_ID
 ): Promise<TacticalMarker[]> {
-  return fetchScopedCollection<TacticalMarker>('tacticalMarkers', profile, workMode, selectedBrigadeId, 120);
+  return fetchScopedCollection<TacticalMarker>(
+    'tacticalMarkers',
+    profile,
+    workMode,
+    selectedBrigadeId,
+    activeTenantId,
+    true,
+    120
+  );
 }
 
 export async function createTacticalMarker(
@@ -786,6 +1104,8 @@ export async function createTacticalMarker(
   data: Omit<TacticalMarker, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
 ): Promise<string> {
   const path = 'tacticalMarkers';
+  const ownerTenantId = normalizeTenantId(data.tenantId);
+  const sharedTenantIds = normalizeSharedTenantIds(data.sharedTenantIds, ownerTenantId);
   try {
     const ref = await addDoc(collection(db, path), {
       symbolType: clampString(data.symbolType, 50),
@@ -793,11 +1113,13 @@ export async function createTacticalMarker(
       label: clampString(data.label, 100) || 'Taktisches Zeichen',
       callSign: clampString(data.callSign, 80),
       notes: clampString(data.notes, 500),
-      lat: clampCoord(data.lat, 53.0, 55.0, 54.055),
-      lng: clampCoord(data.lng, 10.5, 13.5, 12.062),
+      lat: clampCoord(data.lat, 47.0, 55.5, 54.055),
+      lng: clampCoord(data.lng, 5.5, 15.5, 12.062),
       rotation: Math.min(360, Math.max(0, Number(data.rotation) || 0)),
       brigadeId: data.brigadeId,
       scope: data.scope,
+      tenantId: ownerTenantId,
+      sharedTenantIds,
       incidentId: clampString(data.incidentId, 128),
       createdBy: uid,
       createdAt: serverTimestamp(),
@@ -821,11 +1143,14 @@ export async function updateTacticalMarker(
     if (updates.label !== undefined) clean.label = clampString(updates.label, 100);
     if (updates.callSign !== undefined) clean.callSign = clampString(updates.callSign, 80);
     if (updates.notes !== undefined) clean.notes = clampString(updates.notes, 500);
-    if (updates.lat !== undefined) clean.lat = clampCoord(updates.lat, 53.0, 55.0, 54.055);
-    if (updates.lng !== undefined) clean.lng = clampCoord(updates.lng, 10.5, 13.5, 12.062);
+    if (updates.lat !== undefined) clean.lat = clampCoord(updates.lat, 47.0, 55.5, 54.055);
+    if (updates.lng !== undefined) clean.lng = clampCoord(updates.lng, 5.5, 15.5, 12.062);
     if (updates.rotation !== undefined)
       clean.rotation = Math.min(360, Math.max(0, Number(updates.rotation) || 0));
     if (updates.scope !== undefined) clean.scope = updates.scope;
+    if (updates.sharedTenantIds !== undefined) {
+      clean.sharedTenantIds = normalizeSharedTenantIds(updates.sharedTenantIds, updates.tenantId);
+    }
     if (updates.incidentId !== undefined) clean.incidentId = clampString(updates.incidentId, 128);
     await updateDoc(doc(db, 'tacticalMarkers', id), clean);
   } catch (error) {
@@ -848,9 +1173,18 @@ export async function deleteTacticalMarker(id: string): Promise<void> {
 export async function listMapDrawings(
   profile: UserProfile,
   workMode: WorkScope,
-  selectedBrigadeId: BrigadeId
+  selectedBrigadeId: BrigadeId,
+  activeTenantId: string = DEFAULT_TENANT_ID
 ): Promise<MapDrawing[]> {
-  return fetchScopedCollection<MapDrawing>('mapDrawings', profile, workMode, selectedBrigadeId, 120);
+  return fetchScopedCollection<MapDrawing>(
+    'mapDrawings',
+    profile,
+    workMode,
+    selectedBrigadeId,
+    activeTenantId,
+    true,
+    120
+  );
 }
 
 export async function createMapDrawing(
@@ -858,9 +1192,11 @@ export async function createMapDrawing(
   data: Omit<MapDrawing, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
 ): Promise<string> {
   const path = 'mapDrawings';
+  const ownerTenantId = normalizeTenantId(data.tenantId);
+  const sharedTenantIds = normalizeSharedTenantIds(data.sharedTenantIds, ownerTenantId);
   const clampedPoints = data.points.slice(0, 150).map((p) => ({
-    lat: Number(clampCoord(p.lat, 53.0, 55.0, 54.055).toFixed(6)),
-    lng: Number(clampCoord(p.lng, 10.5, 13.5, 12.062).toFixed(6)),
+    lat: Number(clampCoord(p.lat, 47.0, 55.5, 54.055).toFixed(6)),
+    lng: Number(clampCoord(p.lng, 5.5, 15.5, 12.062).toFixed(6)),
   }));
   if (clampedPoints.length < 2) {
     throw new Error('Zeichnung benötigt mindestens zwei Punkte.');
@@ -873,6 +1209,8 @@ export async function createMapDrawing(
       label: clampString(data.label, 100),
       brigadeId: data.brigadeId,
       scope: data.scope,
+      tenantId: ownerTenantId,
+      sharedTenantIds,
       incidentId: clampString(data.incidentId, 128),
       createdBy: uid,
       createdAt: serverTimestamp(),
@@ -899,9 +1237,18 @@ export async function deleteMapDrawing(id: string): Promise<void> {
 export async function listContacts(
   profile: UserProfile,
   workMode: WorkScope,
-  selectedBrigadeId: BrigadeId
+  selectedBrigadeId: BrigadeId,
+  activeTenantId: string = DEFAULT_TENANT_ID
 ): Promise<MunicipalContact[]> {
-  return fetchScopedCollection<MunicipalContact>('contacts', profile, workMode, selectedBrigadeId, 100);
+  return fetchScopedCollection<MunicipalContact>(
+    'contacts',
+    profile,
+    workMode,
+    selectedBrigadeId,
+    activeTenantId,
+    false,
+    100
+  );
 }
 
 export async function createContact(
@@ -917,6 +1264,7 @@ export async function createContact(
       municipality: clampString(data.municipality, 80),
       brigadeId: data.brigadeId,
       scope: data.scope,
+      tenantId: normalizeTenantId(data.tenantId),
       phone: clampString(data.phone, 50),
       emergencyPhone: clampString(data.emergencyPhone, 50),
       email: clampString(data.email, 160),
@@ -971,9 +1319,18 @@ export async function deleteContact(id: string): Promise<void> {
 export async function listAnnouncements(
   profile: UserProfile,
   workMode: WorkScope,
-  selectedBrigadeId: BrigadeId
+  selectedBrigadeId: BrigadeId,
+  activeTenantId: string = DEFAULT_TENANT_ID
 ): Promise<Announcement[]> {
-  return fetchScopedCollection<Announcement>('announcements', profile, workMode, selectedBrigadeId, 50);
+  return fetchScopedCollection<Announcement>(
+    'announcements',
+    profile,
+    workMode,
+    selectedBrigadeId,
+    activeTenantId,
+    false,
+    50
+  );
 }
 
 export async function createAnnouncement(
@@ -989,6 +1346,7 @@ export async function createAnnouncement(
       priority: data.priority,
       brigadeId: data.brigadeId,
       scope: data.scope,
+      tenantId: normalizeTenantId(data.tenantId),
       authorName: clampString(data.authorName, 100),
       createdBy: uid,
       createdAt: serverTimestamp(),
@@ -1233,6 +1591,8 @@ export async function seedAmtWarnowWestBaseline(uid: string, authorName: string)
       const { id, ...rest } = inc;
       batch.set(doc(db, 'incidents', id), {
         ...rest,
+        tenantId: DEFAULT_TENANT_ID,
+        sharedTenantIds: [],
         createdBy: uid,
         createdAt: ts,
         updatedAt: ts,
@@ -1331,6 +1691,8 @@ export async function seedAmtWarnowWestBaseline(uid: string, authorName: string)
       const { id, ...rest } = m;
       batch.set(doc(db, 'tacticalMarkers', id), {
         ...rest,
+        tenantId: DEFAULT_TENANT_ID,
+        sharedTenantIds: [],
         createdBy: uid,
         createdAt: ts,
         updatedAt: ts,
@@ -1429,6 +1791,7 @@ export async function seedAmtWarnowWestBaseline(uid: string, authorName: string)
       const { id, ...rest } = c;
       batch.set(doc(db, 'contacts', id), {
         ...rest,
+        tenantId: DEFAULT_TENANT_ID,
         createdBy: uid,
         createdAt: ts,
         updatedAt: ts,
@@ -1473,6 +1836,7 @@ export async function seedAmtWarnowWestBaseline(uid: string, authorName: string)
       const { id, ...rest } = a;
       batch.set(doc(db, 'announcements', id), {
         ...rest,
+        tenantId: DEFAULT_TENANT_ID,
         createdBy: uid,
         createdAt: ts,
         updatedAt: ts,
@@ -1630,9 +1994,18 @@ const ALLOWED_GEFAHREN_KEYS = new Set([
 export async function listCommandPlans(
   profile: UserProfile,
   workMode: WorkScope,
-  selectedBrigadeId: BrigadeId
+  selectedBrigadeId: BrigadeId,
+  activeTenantId: string = DEFAULT_TENANT_ID
 ): Promise<CommandPlan[]> {
-  return fetchScopedCollection<CommandPlan>('commandPlans', profile, workMode, selectedBrigadeId, 60);
+  return fetchScopedCollection<CommandPlan>(
+    'commandPlans',
+    profile,
+    workMode,
+    selectedBrigadeId,
+    activeTenantId,
+    true,
+    60
+  );
 }
 
 export async function createCommandPlan(
@@ -1640,6 +2013,8 @@ export async function createCommandPlan(
   data: Omit<CommandPlan, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
 ): Promise<string> {
   const path = 'commandPlans';
+  const ownerTenantId = normalizeTenantId(data.tenantId);
+  const sharedTenantIds = normalizeSharedTenantIds(data.sharedTenantIds, ownerTenantId);
   try {
     const safeGefahren = (data.lageGefahren || [])
       .filter((k) => ALLOWED_GEFAHREN_KEYS.has(k))
@@ -1667,6 +2042,8 @@ export async function createCommandPlan(
       entschlussMassnahmen: clampString(data.entschlussMassnahmen, 1500),
       brigadeId: data.brigadeId,
       scope: data.scope,
+      tenantId: ownerTenantId,
+      sharedTenantIds,
       createdBy: uid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -1712,6 +2089,9 @@ export async function updateCommandPlan(
     if (updates.entschlussMassnahmen !== undefined)
       clean.entschlussMassnahmen = clampString(updates.entschlussMassnahmen, 1500);
     if (updates.scope !== undefined) clean.scope = updates.scope;
+    if (updates.sharedTenantIds !== undefined) {
+      clean.sharedTenantIds = normalizeSharedTenantIds(updates.sharedTenantIds, updates.tenantId);
+    }
     await updateDoc(doc(db, 'commandPlans', id), clean);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -1721,9 +2101,18 @@ export async function updateCommandPlan(
 export async function listCommandOrders(
   profile: UserProfile,
   workMode: WorkScope,
-  selectedBrigadeId: BrigadeId
+  selectedBrigadeId: BrigadeId,
+  activeTenantId: string = DEFAULT_TENANT_ID
 ): Promise<CommandOrder[]> {
-  return fetchScopedCollection<CommandOrder>('commandOrders', profile, workMode, selectedBrigadeId, 120);
+  return fetchScopedCollection<CommandOrder>(
+    'commandOrders',
+    profile,
+    workMode,
+    selectedBrigadeId,
+    activeTenantId,
+    true,
+    120
+  );
 }
 
 export async function createCommandOrder(
@@ -1731,6 +2120,8 @@ export async function createCommandOrder(
   data: Omit<CommandOrder, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
 ): Promise<string> {
   const path = 'commandOrders';
+  const ownerTenantId = normalizeTenantId(data.tenantId);
+  const sharedTenantIds = normalizeSharedTenantIds(data.sharedTenantIds, ownerTenantId);
   try {
     const ref = await addDoc(collection(db, path), {
       planId: clampString(data.planId, 128),
@@ -1746,6 +2137,8 @@ export async function createCommandOrder(
       issuedBy: clampString(data.issuedBy, 100) || 'Einsatzleitung',
       brigadeId: data.brigadeId,
       scope: data.scope,
+      tenantId: ownerTenantId,
+      sharedTenantIds,
       createdBy: uid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -1771,6 +2164,9 @@ export async function updateCommandOrder(
     if (updates.status !== undefined) clean.status = updates.status;
     if (updates.feedback !== undefined) clean.feedback = clampString(updates.feedback, 400);
     if (updates.scope !== undefined) clean.scope = updates.scope;
+    if (updates.sharedTenantIds !== undefined) {
+      clean.sharedTenantIds = normalizeSharedTenantIds(updates.sharedTenantIds, updates.tenantId);
+    }
     await updateDoc(doc(db, 'commandOrders', id), clean);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -1789,13 +2185,16 @@ export async function deleteCommandOrder(id: string): Promise<void> {
 export async function listCommandStructures(
   profile: UserProfile,
   workMode: WorkScope,
-  selectedBrigadeId: BrigadeId
+  selectedBrigadeId: BrigadeId,
+  activeTenantId: string = DEFAULT_TENANT_ID
 ): Promise<CommandStructureItem[]> {
   return fetchScopedCollection<CommandStructureItem>(
     'commandStructures',
     profile,
     workMode,
     selectedBrigadeId,
+    activeTenantId,
+    true,
     150
   );
 }
@@ -1805,6 +2204,8 @@ export async function createCommandStructure(
   data: Omit<CommandStructureItem, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
 ): Promise<string> {
   const path = 'commandStructures';
+  const ownerTenantId = normalizeTenantId(data.tenantId);
+  const sharedTenantIds = normalizeSharedTenantIds(data.sharedTenantIds, ownerTenantId);
   try {
     const safeVehicles = (data.assignedVehicles || [])
       .map((v) => clampString(v, 80))
@@ -1827,6 +2228,8 @@ export async function createCommandStructure(
       assignedVehicles: safeVehicles,
       brigadeId: data.brigadeId,
       scope: data.scope,
+      tenantId: ownerTenantId,
+      sharedTenantIds,
       createdBy: uid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -1864,6 +2267,9 @@ export async function updateCommandStructure(
         .slice(0, 30);
     }
     if (updates.scope !== undefined) clean.scope = updates.scope;
+    if (updates.sharedTenantIds !== undefined) {
+      clean.sharedTenantIds = normalizeSharedTenantIds(updates.sharedTenantIds, updates.tenantId);
+    }
     await updateDoc(doc(db, 'commandStructures', id), clean);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -1880,30 +2286,86 @@ export async function deleteCommandStructure(id: string): Promise<void> {
 }
 
 // =============================================================================
-// Echtzeit-Einsatzkommunikation (Just-in-Time Chat via Firestore onSnapshot)
+// Echtzeit-Einsatzkommunikation (Just-in-Time Chat per Amt + Amtshilfe)
 // =============================================================================
 export function subscribeChatMessages(
+  activeTenantId: string,
+  isAdmin: boolean,
   onUpdate: (messages: ChatMessage[]) => void,
   onError?: (err: Error) => void
 ): () => void {
   const path = 'chatMessages';
-  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(120));
-  return onSnapshot(
-    q,
-    (snap) => {
-      const items: ChatMessage[] = snap.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Omit<ChatMessage, 'id'>) }))
-        .reverse();
-      onUpdate(items);
-    },
-    (error) => {
-      if (onError) {
-        onError(error instanceof Error ? error : new Error(String(error)));
-      } else {
-        handleFirestoreError(error, OperationType.LIST, path);
-      }
+  const targetTenantId = normalizeTenantId(activeTenantId);
+  const colRef = collection(db, path);
+
+  const reportError = (error: unknown) => {
+    if (onError) {
+      onError(error instanceof Error ? error : new Error(String(error)));
+    } else {
+      handleFirestoreError(error, OperationType.LIST, path);
     }
+  };
+
+  if (isAdmin) {
+    const q = query(colRef, orderBy('createdAt', 'desc'), limit(200));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const items: ChatMessage[] = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<ChatMessage, 'id'>) }))
+          .filter(
+            (m) =>
+              normalizeTenantId(m.tenantId) === targetTenantId ||
+              (Array.isArray(m.sharedTenantIds) && m.sharedTenantIds.includes(targetTenantId))
+          )
+          .reverse();
+        onUpdate(items);
+      },
+      reportError
+    );
+  }
+
+  let ownMap: Record<string, ChatMessage> = {};
+  let sharedMap: Record<string, ChatMessage> = {};
+
+  const emitMerged = () => {
+    const merged: Record<string, ChatMessage> = { ...sharedMap, ...ownMap };
+    const sorted = Object.values(merged).sort(
+      (a, b) => toTimestampMs(a.createdAt) - toTimestampMs(b.createdAt)
+    );
+    onUpdate(sorted.slice(-140));
+  };
+
+  const unsubOwn = onSnapshot(
+    query(colRef, where('tenantId', '==', targetTenantId), limit(120)),
+    (snap) => {
+      const next: Record<string, ChatMessage> = {};
+      for (const d of snap.docs) {
+        next[d.id] = { id: d.id, ...(d.data() as Omit<ChatMessage, 'id'>) };
+      }
+      ownMap = next;
+      emitMerged();
+    },
+    reportError
   );
+
+  const unsubShared = onSnapshot(
+    query(colRef, where('sharedTenantIds', 'array-contains', targetTenantId), limit(80)),
+    (snap) => {
+      const next: Record<string, ChatMessage> = {};
+      for (const d of snap.docs) {
+        next[d.id] = { id: d.id, ...(d.data() as Omit<ChatMessage, 'id'>) };
+      }
+      sharedMap = next;
+      emitMerged();
+    },
+    reportError
+  );
+
+  return () => {
+    unsubOwn();
+    unsubShared();
+  };
 }
 
 export async function sendChatMessage(
@@ -1916,6 +2378,8 @@ export async function sendChatMessage(
     if (!cleanText) {
       throw new Error('Nachricht darf nicht leer sein.');
     }
+    const ownerTenantId = normalizeTenantId(data.tenantId);
+    const sharedTenantIds = normalizeSharedTenantIds(data.sharedTenantIds, ownerTenantId);
     const ref = await addDoc(collection(db, path), {
       channel: data.channel,
       priority: data.priority,
@@ -1923,7 +2387,8 @@ export async function sendChatMessage(
       senderName: clampString(data.senderName, 100) || 'Führungskraft',
       senderRole: clampString(data.senderRole, 80),
       incidentId: clampString(data.incidentId, 128),
-      tenantId: clampString(data.tenantId, 64) || DEFAULT_TENANT_ID,
+      tenantId: ownerTenantId,
+      sharedTenantIds,
       createdBy: uid,
       createdAt: serverTimestamp(),
     });
@@ -1941,6 +2406,78 @@ export async function deleteChatMessage(id: string): Promise<void> {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+// =============================================================================
+// Real-Time Member Online / Offline Presence (Zero PII, scoped per Amt)
+// =============================================================================
+export async function upsertUserPresence(
+  profile: UserProfile,
+  tenantId: string,
+  isOnline: boolean,
+  activeSection: string
+): Promise<void> {
+  const path = `userPresence/${profile.uid}`;
+  try {
+    const cleanName = clampString(profile.displayName, 100);
+    const cleanRank = clampString(profile.rank, 60) || 'Feuerwehrmann';
+    const cleanTenant =
+      profile.role === 'amtswehrfuehrer'
+        ? normalizeTenantId(tenantId)
+        : normalizeTenantId(profile.tenantId);
+    const cleanSection = clampString(activeSection, 60);
+    await setDoc(doc(db, 'userPresence', profile.uid), {
+      uid: profile.uid,
+      displayName: cleanName.length >= 2 ? cleanName : 'Einsatzkraft',
+      rank: cleanRank,
+      brigadeId: profile.brigadeId,
+      role: profile.role,
+      tenantId: cleanTenant,
+      isOnline: Boolean(isOnline),
+      activeSection: isOnline ? cleanSection : '',
+      lastSeenAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-blocking heartbeat/logout update: never crash operational views on transient offline errors
+  }
+}
+
+export function subscribeUserPresence(
+  activeTenantId: string,
+  isAdmin: boolean,
+  onUpdate: (entries: UserPresence[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const path = 'userPresence';
+  const targetTenantId = normalizeTenantId(activeTenantId);
+  const colRef = collection(db, path);
+  const q = isAdmin
+    ? query(colRef, limit(250))
+    : query(colRef, where('tenantId', '==', targetTenantId), limit(150));
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: UserPresence[] = snap.docs
+        .map((d) => {
+          const raw = d.data() as Omit<UserPresence, 'uid'> & { uid?: string };
+          return {
+            ...raw,
+            uid: raw.uid || d.id,
+          };
+        })
+        .filter((entry) => normalizeTenantId(entry.tenantId) === targetTenantId);
+      onUpdate(items);
+    },
+    (error) => {
+      if (onError) {
+        onError(error instanceof Error ? error : new Error(String(error)));
+      } else {
+        handleFirestoreError(error, OperationType.LIST, path);
+      }
+    }
+  );
+}
+
 
 
 

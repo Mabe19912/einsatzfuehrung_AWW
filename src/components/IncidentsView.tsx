@@ -22,11 +22,14 @@ import {
   getBrigadeById,
   isBrigadeLeaderRole,
 } from '../data/warnowWest';
-import { DEFAULT_TENANT_ID } from '../data/tenants';
+import { DEFAULT_TENANT_ID, PREPARED_TENANTS, getTenantById } from '../data/tenants';
 import {
   createIncident,
   createTacticalMarker,
   deleteIncident,
+  normalizeSharedTenantIds,
+  normalizeTenantId,
+  syncIncidentSharedTenants,
   updateIncident,
 } from '../lib/firestoreService';
 import {
@@ -46,6 +49,7 @@ import {
   MapDrawing,
   TacticalCategory,
   TacticalMarker,
+  TenantConfig,
   UserProfile,
   Vehicle,
   WorkScope,
@@ -60,6 +64,8 @@ import { VehicleVisual } from './VehicleVisual';
 
 interface IncidentsViewProps {
   currentUser: UserProfile;
+  activeTenant: TenantConfig;
+  allTenants?: TenantConfig[];
   workMode: WorkScope;
   activeBrigadeId: BrigadeId;
   incidents: IncidentReport[];
@@ -124,6 +130,8 @@ function computeOffsetCoords(
 
 export const IncidentsView: React.FC<IncidentsViewProps> = ({
   currentUser,
+  activeTenant,
+  allTenants,
   workMode,
   activeBrigadeId,
   incidents,
@@ -139,6 +147,20 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
   onOpenOnMap,
 }) => {
   const isAdmin = currentUser.role === 'amtswehrfuehrer';
+  const isWarnowWest = activeTenant.id === DEFAULT_TENANT_ID;
+  const tenantList = useMemo(
+    () => (allTenants && allTenants.length > 0 ? allTenants : PREPARED_TENANTS),
+    [allTenants]
+  );
+  const otherTenants = useMemo(
+    () => tenantList.filter((t) => t.id !== activeTenant.id),
+    [tenantList, activeTenant.id]
+  );
+  const getTenantLabel = (tid: string): string => {
+    const found = tenantList.find((t) => t.id === tid);
+    return found ? found.name : getTenantById(tid).name;
+  };
+
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | IncidentStatus>('all');
   const [corridorFilter, setCorridorFilter] = useState<string>('all');
@@ -162,10 +184,14 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
   const [keyword, setKeyword] = useState(INCIDENT_KEYWORDS[0]);
   const [title, setTitle] = useState('');
   const [location, setLocation] = useState('');
-  const [municipality, setMunicipality] = useState('Kritzmow');
-  const [corridorTag, setCorridorTag] = useState('BAB A20');
+  const [municipality, setMunicipality] = useState(
+    activeTenant.municipalities[0] || activeTenant.seat
+  );
+  const [corridorTag, setCorridorTag] = useState(
+    isWarnowWest ? 'BAB A20' : 'Ortslage / Wohngebiet'
+  );
   const [brigadeId, setBrigadeId] = useState<BrigadeId>(
-    currentUser.brigadeId === 'amt' ? 'staebelow' : currentUser.brigadeId
+    currentUser.brigadeId === 'amt' && isWarnowWest ? 'staebelow' : currentUser.brigadeId
   );
   const [scope, setScope] = useState<WorkScope>(workMode);
   const [status, setStatus] = useState<IncidentStatus>('aktiv');
@@ -175,11 +201,31 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
   const [personnelCount, setPersonnelCount] = useState(9);
   const [involvedVehicles, setInvolvedVehicles] = useState<string[]>([]);
   const [involvedBrigades, setInvolvedBrigades] = useState<string[]>([]);
+  const [sharedTenantIds, setSharedTenantIds] = useState<string[]>([]);
   const [summary, setSummary] = useState('');
-  const [lat, setLat] = useState(54.0535);
-  const [lng, setLng] = useState(12.0615);
+  const [lat, setLat] = useState(activeTenant.centerLat);
+  const [lng, setLng] = useState(activeTenant.centerLng);
   const [autoSeedMapSymbols, setAutoSeedMapSymbols] = useState(true);
   const [modalVehicleSearch, setModalVehicleSearch] = useState('');
+
+  const detectExternalVehicleTenants = (
+    vehicleTokens: string[],
+    ownerTenantId: string
+  ): string[] => {
+    const ext = new Set<string>();
+    for (const token of vehicleTokens) {
+      const matched = vehicles.find(
+        (v) => getVehicleIncidentToken(v) === token || (v.callSign && v.callSign === token)
+      );
+      if (matched) {
+        const vTenant = normalizeTenantId(matched.tenantId);
+        if (vTenant !== ownerTenantId) {
+          ext.add(vTenant);
+        }
+      }
+    }
+    return Array.from(ext);
+  };
 
   const boundMap = useMemo(() => buildBoundMarkersMap(vehicles, markers), [vehicles, markers]);
   const markerVehicleMap = useMemo(
@@ -189,8 +235,8 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
 
   const tenantFirstVehicles = useMemo(() => {
     return [...vehicles].sort((a, b) => {
-      const aHome = (a.tenantId || DEFAULT_TENANT_ID) === DEFAULT_TENANT_ID ? 0 : 1;
-      const bHome = (b.tenantId || DEFAULT_TENANT_ID) === DEFAULT_TENANT_ID ? 0 : 1;
+      const aHome = normalizeTenantId(a.tenantId) === activeTenant.id ? 0 : 1;
+      const bHome = normalizeTenantId(b.tenantId) === activeTenant.id ? 0 : 1;
       if (aHome !== bHome) return aHome - bHome;
       const aBound = boundMap.has(a.id) ? 0 : 1;
       const bBound = boundMap.has(b.id) ? 0 : 1;
@@ -200,7 +246,7 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
       if (da !== db) return da.localeCompare(db, 'de');
       return a.vehicleType.localeCompare(b.vehicleType, 'de');
     });
-  }, [vehicles, boundMap]);
+  }, [vehicles, boundMap, activeTenant.id]);
 
   const modalFilteredVehicles = useMemo(() => {
     const q = modalVehicleSearch.trim().toLowerCase();
@@ -237,34 +283,48 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
   }, [drawings]);
 
   const openCreateModal = () => {
-    const defaultBrigade =
-      activeBrigadeId === 'amt'
+    const defaultBrigade: BrigadeId = isWarnowWest
+      ? activeBrigadeId === 'amt'
         ? currentUser.brigadeId === 'amt'
           ? 'staebelow'
           : currentUser.brigadeId
-        : activeBrigadeId;
+        : activeBrigadeId
+      : currentUser.brigadeId;
     const bMeta = getBrigadeById(defaultBrigade);
-    const nextNum = `${new Date().getFullYear()}-WW-${String(incidents.length + 1).padStart(3, '0')}`;
+    const numPrefix = isWarnowWest
+      ? 'WW'
+      : activeTenant.shortName
+          .replace(/[^A-Za-z0-9]/g, '')
+          .slice(0, 3)
+          .toUpperCase() || 'EF';
+    const nextNum = `${new Date().getFullYear()}-${numPrefix}-${String(incidents.length + 1).padStart(3, '0')}`;
+    const defaultMuni = isWarnowWest
+      ? bMeta.municipality
+      : activeTenant.municipalities[0] || activeTenant.seat;
+    const commanderSuffix = isWarnowWest
+      ? getBrigadeById(currentUser.brigadeId).shortName
+      : currentUser.departmentName || activeTenant.shortName;
 
     setEditing(null);
     setIncidentNumber(nextNum);
     setKeyword(INCIDENT_KEYWORDS[6]);
     setTitle('');
     setLocation('');
-    setMunicipality(bMeta.municipality);
-    setCorridorTag('BAB A20');
+    setMunicipality(defaultMuni);
+    setCorridorTag(isWarnowWest ? 'BAB A20' : 'Ortslage / Wohngebiet');
     setBrigadeId(defaultBrigade);
-    setScope(workMode);
+    setScope(isWarnowWest ? workMode : 'amt');
     setStatus('aktiv');
     setAlarmTime(nowLocalInputValue());
     setEndTime('');
-    setCommander(`${currentUser.displayName} (${getBrigadeById(currentUser.brigadeId).shortName})`);
+    setCommander(`${currentUser.displayName} (${commanderSuffix})`);
     setPersonnelCount(9);
     setInvolvedVehicles([]);
-    setInvolvedBrigades([defaultBrigade]);
+    setInvolvedBrigades(isWarnowWest ? [defaultBrigade] : [defaultMuni]);
+    setSharedTenantIds([]);
     setSummary('');
-    setLat(bMeta.lat);
-    setLng(bMeta.lng);
+    setLat(isWarnowWest ? bMeta.lat : activeTenant.centerLat);
+    setLng(isWarnowWest ? bMeta.lng : activeTenant.centerLng);
     setAutoSeedMapSymbols(true);
     setModalVehicleSearch('');
     setModalOpen(true);
@@ -295,6 +355,7 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
     setPersonnelCount(inc.personnelCount);
     setInvolvedVehicles(inc.involvedVehicles || []);
     setInvolvedBrigades(inc.involvedBrigades || []);
+    setSharedTenantIds(inc.sharedTenantIds || []);
     setSummary(inc.summary);
     setLat(inc.lat);
     setLng(inc.lng);
@@ -304,8 +365,33 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
   };
 
   const toggleVehicle = (callSign: string) => {
-    setInvolvedVehicles((prev) =>
-      prev.includes(callSign) ? prev.filter((v) => v !== callSign) : [...prev, callSign]
+    const ownerTenantId = editing ? normalizeTenantId(editing.tenantId) : activeTenant.id;
+    setInvolvedVehicles((prev) => {
+      const exists = prev.includes(callSign);
+      const next = exists ? prev.filter((v) => v !== callSign) : [...prev, callSign];
+      if (!exists) {
+        const matched = vehicles.find(
+          (v) => getVehicleIncidentToken(v) === callSign || (v.callSign && v.callSign === callSign)
+        );
+        if (matched) {
+          const vehTenant = normalizeTenantId(matched.tenantId);
+          if (vehTenant !== ownerTenantId) {
+            setSharedTenantIds((cur) =>
+              normalizeSharedTenantIds([...cur, vehTenant], ownerTenantId)
+            );
+          }
+        }
+      }
+      return next;
+    });
+  };
+
+  const toggleSharedTenant = (tid: string) => {
+    const ownerTenantId = editing ? normalizeTenantId(editing.tenantId) : activeTenant.id;
+    setSharedTenantIds((prev) =>
+      prev.includes(tid)
+        ? prev.filter((id) => id !== tid)
+        : normalizeSharedTenantIds([...prev, tid], ownerTenantId)
     );
   };
 
@@ -317,10 +403,12 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
 
   const handleMunicipalityChange = (nextMuni: string) => {
     setMunicipality(nextMuni);
-    const match = LOCAL_BRIGADES.find((b) => b.municipality === nextMuni);
-    if (match && !editing) {
-      setLat(match.lat);
-      setLng(match.lng);
+    if (isWarnowWest) {
+      const match = LOCAL_BRIGADES.find((b) => b.municipality === nextMuni);
+      if (match && !editing) {
+        setLat(match.lat);
+        setLng(match.lng);
+      }
     }
   };
 
@@ -329,10 +417,18 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
     setSaving(true);
     try {
       if (editing) {
+        const ownerTenantId = normalizeTenantId(editing.tenantId);
+        const canManageSharing = isAdmin || ownerTenantId === activeTenant.id;
+        const detectedExternal = detectExternalVehicleTenants(involvedVehicles, ownerTenantId);
+        const mergedShared = normalizeSharedTenantIds(
+          [...sharedTenantIds, ...detectedExternal],
+          ownerTenantId
+        );
         const isLeader =
           isAdmin ||
           (isBrigadeLeaderRole(currentUser.role) &&
-            currentUser.brigadeId === editing.brigadeId);
+            ownerTenantId === activeTenant.id &&
+            (currentUser.brigadeId === editing.brigadeId || !isWarnowWest));
         if (isLeader) {
           await updateIncident(editing.id, {
             keyword,
@@ -348,6 +444,7 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
             personnelCount,
             involvedVehicles,
             involvedBrigades,
+            ...(canManageSharing ? { sharedTenantIds: mergedShared } : {}),
             summary,
             lat,
             lng,
@@ -360,11 +457,21 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
             personnelCount,
             involvedVehicles,
             involvedBrigades,
+            ...(canManageSharing ? { sharedTenantIds: mergedShared } : {}),
             summary,
           });
         }
+        if (canManageSharing) {
+          await syncIncidentSharedTenants(editing.id, ownerTenantId, mergedShared);
+        }
       } else {
         const targetBrigade = isAdmin ? brigadeId : currentUser.brigadeId;
+        const ownerTenantId = activeTenant.id;
+        const detectedExternal = detectExternalVehicleTenants(involvedVehicles, ownerTenantId);
+        const mergedShared = normalizeSharedTenantIds(
+          [...sharedTenantIds, ...detectedExternal],
+          ownerTenantId
+        );
         const newIncidentId = await createIncident(currentUser.uid, {
           incidentNumber,
           keyword,
@@ -384,6 +491,8 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
           summary,
           lat,
           lng,
+          tenantId: ownerTenantId,
+          sharedTenantIds: mergedShared,
         });
 
         // Automatically couple initial tactical symbols on the Lagekarte
@@ -402,6 +511,8 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
               brigadeId: targetBrigade,
               scope,
               incidentId: newIncidentId,
+              tenantId: ownerTenantId,
+              sharedTenantIds: mergedShared,
             }),
           ];
 
@@ -428,6 +539,8 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
                 brigadeId: targetBrigade,
                 scope,
                 incidentId: newIncidentId,
+                tenantId: ownerTenantId,
+                sharedTenantIds: mergedShared,
               })
             );
           });
@@ -491,6 +604,18 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
     try {
       const targetBrigade = isAdmin ? inc.brigadeId : currentUser.brigadeId;
       const existingCount = (markersByIncident[inc.id] || []).length;
+      const ownerTenantId = normalizeTenantId(inc.tenantId);
+      const currentShared = normalizeSharedTenantIds(inc.sharedTenantIds, ownerTenantId);
+      const chosenTenantId = chosenVehicle ? normalizeTenantId(chosenVehicle.tenantId) : null;
+      const nextShared =
+        chosenTenantId && chosenTenantId !== ownerTenantId
+          ? normalizeSharedTenantIds([...currentShared, chosenTenantId], ownerTenantId)
+          : currentShared;
+      const sharedGrew = nextShared.length > currentShared.length;
+      const markerShared = normalizeSharedTenantIds(
+        [ownerTenantId, ...nextShared],
+        activeTenant.id
+      );
 
       if (quickPlaceOnMap) {
         const pt = computeOffsetCoords(inc.lat, inc.lng, existingCount + 1);
@@ -510,6 +635,8 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
           brigadeId: targetBrigade,
           scope: inc.scope,
           incidentId: inc.id,
+          tenantId: activeTenant.id,
+          sharedTenantIds: markerShared,
         });
       }
 
@@ -529,7 +656,14 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
       await updateIncident(inc.id, {
         summary: nextSummary,
         involvedVehicles: nextVehicles,
+        ...(sharedGrew && (ownerTenantId === activeTenant.id || isAdmin)
+          ? { sharedTenantIds: nextShared }
+          : {}),
       });
+
+      if (sharedGrew && (ownerTenantId === activeTenant.id || isAdmin)) {
+        await syncIncidentSharedTenants(inc.id, ownerTenantId, nextShared);
+      }
 
       setQuickAddIncidentId(null);
       setQuickVehicleId('');
@@ -611,7 +745,8 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
           <h1 className="text-2xl font-bold tracking-tight text-white">Einsatzberichte-Notizen</h1>
           <p className="text-sm text-slate-400 mt-1">
             Direkt gekoppelt mit der Digitalen Lagekarte, eingesetzten Mitteln, Taktischen Zeichen
-            und Maßnahmen im Amt Warnow-West.
+            und Maßnahmen · {activeTenant.name}. Einsätze bleiben bis zur Amtshilfe-Freigabe
+            ausschließlich im eigenen Amt sichtbar.
           </p>
         </div>
         <button
@@ -726,10 +861,14 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
         ) : (
           <div className="divide-y divide-slate-800/80">
             {filtered.map((inc) => {
+              const ownerTenantId = normalizeTenantId(inc.tenantId);
+              const isExternalMutualAid = ownerTenantId !== activeTenant.id;
+              const incShared = normalizeSharedTenantIds(inc.sharedTenantIds, ownerTenantId);
               const isLeader =
                 isAdmin ||
-                (isBrigadeLeaderRole(currentUser.role) &&
-                  currentUser.brigadeId === inc.brigadeId);
+                (!isExternalMutualAid &&
+                  isBrigadeLeaderRole(currentUser.role) &&
+                  (currentUser.brigadeId === inc.brigadeId || !isWarnowWest));
               const canEdit = isLeader || inc.status !== 'abgeschlossen';
               const linkedMarkers = markersByIncident[inc.id] || [];
               const linkedDrawings = drawingsByIncident[inc.id] || [];
@@ -751,9 +890,22 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
                         <span className="text-slate-300">{inc.keyword}</span>
                         <span aria-hidden="true">·</span>
                         <span>
-                          {inc.scope === 'amt'
-                            ? 'Amtsweiter Verbund-Einsatz'
-                            : `Autark · ${getBrigadeById(inc.brigadeId).name}`}
+                          {isExternalMutualAid ? (
+                            <span className="text-amber-300 font-semibold">
+                              Amtshilfe · {getTenantLabel(ownerTenantId)}
+                            </span>
+                          ) : incShared.length > 0 ? (
+                            <span className="text-sky-300">
+                              Freigegeben für Amtshilfe:{' '}
+                              {incShared.map(getTenantLabel).join(', ')}
+                            </span>
+                          ) : isWarnowWest ? (
+                            inc.scope === 'amt'
+                              ? `Nur eigenes Amt (${activeTenant.shortName})`
+                              : `Autark · ${getBrigadeById(inc.brigadeId).name}`
+                          ) : (
+                            `Nur eigenes Amt (${activeTenant.shortName})`
+                          )}
                         </span>
                       </div>
 
@@ -962,9 +1114,9 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
                                   className="w-full px-2.5 py-1.5 text-xs border border-slate-700 rounded-md bg-[#0b1224] text-slate-100 focus:outline-none focus:border-blue-500"
                                 >
                                   <option value="">Freie Maßnahme / Manuell wählen</option>
-                                  <optgroup label="Amt Warnow-West">
+                                  <optgroup label={activeTenant.name}>
                                     {tenantFirstVehicles
-                                      .filter((v) => (v.tenantId || DEFAULT_TENANT_ID) === DEFAULT_TENANT_ID)
+                                      .filter((v) => normalizeTenantId(v.tenantId) === activeTenant.id)
                                       .map((v) => (
                                         <option key={v.id} value={v.id}>
                                           {boundMap.has(v.id) ? '● [Im Einsatz gebunden] ' : ''}
@@ -973,17 +1125,17 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
                                         </option>
                                       ))}
                                   </optgroup>
-                                  <optgroup label="Weitere Wehren Landkreis Rostock">
+                                  <optgroup label="Nachbarschaftshilfe / Weitere Ämter (löst Amtshilfe aus)">
                                     {tenantFirstVehicles
                                       .filter(
                                         (v) =>
-                                          (v.tenantId || DEFAULT_TENANT_ID) !== DEFAULT_TENANT_ID &&
+                                          normalizeTenantId(v.tenantId) !== activeTenant.id &&
                                           Boolean(v.callSign)
                                       )
                                       .map((v) => (
                                         <option key={v.id} value={v.id}>
                                           {boundMap.has(v.id) ? '● [Im Einsatz gebunden] ' : ''}
-                                          {v.vehicleType} · {v.callSign} ({getVehicleDepartmentLabel(v)})
+                                          {v.vehicleType} · {v.callSign} ({getVehicleDepartmentLabel(v)} · {getVehicleAmtLabel(v)})
                                         </option>
                                       ))}
                                   </optgroup>
@@ -1233,19 +1385,45 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">
-                    Gemeinde
+                    Gemeinde / Ortsteil
                   </label>
-                  <select
-                    value={municipality}
-                    onChange={(e) => handleMunicipalityChange(e.target.value)}
-                    className={fieldClass}
-                  >
-                    {LOCAL_BRIGADES.map((b) => (
-                      <option key={b.id} value={b.municipality}>
-                        {b.municipality}
-                      </option>
-                    ))}
-                  </select>
+                  {isWarnowWest ? (
+                    <select
+                      value={municipality}
+                      onChange={(e) => handleMunicipalityChange(e.target.value)}
+                      className={fieldClass}
+                    >
+                      {LOCAL_BRIGADES.map((b) => (
+                        <option key={b.id} value={b.municipality}>
+                          {b.municipality}
+                        </option>
+                      ))}
+                    </select>
+                  ) : activeTenant.municipalities.length > 0 ? (
+                    <select
+                      value={municipality}
+                      onChange={(e) => handleMunicipalityChange(e.target.value)}
+                      className={fieldClass}
+                    >
+                      {!activeTenant.municipalities.includes(municipality) && municipality && (
+                        <option value={municipality}>{municipality}</option>
+                      )}
+                      {activeTenant.municipalities.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      required
+                      maxLength={80}
+                      value={municipality}
+                      onChange={(e) => setMunicipality(e.target.value)}
+                      className={fieldClass}
+                    />
+                  )}
                 </div>
               </div>
 
@@ -1325,23 +1503,43 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Beteiligte Ortsfeuerwehren
+                    {isWarnowWest
+                      ? 'Beteiligte Ortsfeuerwehren'
+                      : `Beteiligte Gemeinden / Einheiten (${activeTenant.shortName})`}
                   </label>
                   <div className="border border-slate-700/90 bg-[#080e1d] rounded-lg p-3 max-h-36 overflow-y-auto space-y-1.5">
-                    {LOCAL_BRIGADES.map((b) => (
-                      <label
-                        key={b.id}
-                        className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={involvedBrigades.includes(b.id)}
-                          onChange={() => toggleBrigade(b.id)}
-                          className="rounded border-slate-600 accent-blue-500"
-                        />
-                        <span>{b.name}</span>
-                      </label>
-                    ))}
+                    {isWarnowWest
+                      ? LOCAL_BRIGADES.map((b) => (
+                          <label
+                            key={b.id}
+                            className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={involvedBrigades.includes(b.id)}
+                              onChange={() => toggleBrigade(b.id)}
+                              className="rounded border-slate-600 accent-blue-500"
+                            />
+                            <span>{b.name}</span>
+                          </label>
+                        ))
+                      : (activeTenant.municipalities.length > 0
+                          ? activeTenant.municipalities
+                          : [activeTenant.seat]
+                        ).map((m) => (
+                          <label
+                            key={m}
+                            className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={involvedBrigades.includes(m)}
+                              onChange={() => toggleBrigade(m)}
+                              className="rounded border-slate-600 accent-blue-500"
+                            />
+                            <span>FF {m}</span>
+                          </label>
+                        ))}
                   </div>
                 </div>
                 <div>
@@ -1416,6 +1614,54 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
                 </div>
               </div>
 
+              {/* Nachbarschaftshilfe / Amtshilfe Freigabe */}
+              {(!editing ||
+                isAdmin ||
+                normalizeTenantId(editing.tenantId) === activeTenant.id) && (
+                <div className="p-3.5 rounded-lg bg-[#080e1d] border border-slate-700/90 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-semibold text-white">
+                        Nachbarschaftshilfe / Amtshilfe (Beteiligte Ämter freigeben)
+                      </div>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        Standardmäßig sehen nur Kräfte aus {activeTenant.name} diesen Einsatz.
+                        Wählen Sie Nachbarämter aus – oder ein Fahrzeug aus einem anderen Amt – um
+                        Einsatz, Lagekarte &amp; FwDV 100 gemeinsam freizugeben.
+                      </p>
+                    </div>
+                    <span className="text-[11px] font-mono-tabular text-sky-300 shrink-0">
+                      {sharedTenantIds.length === 0
+                        ? 'Privat (eigenes Amt)'
+                        : `${sharedTenantIds.length} Amt/Ämter freigegeben`}
+                    </span>
+                  </div>
+                  <div className="max-h-32 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 pt-1">
+                    {otherTenants.map((t) => {
+                      const active = sharedTenantIds.includes(t.id);
+                      return (
+                        <label
+                          key={t.id}
+                          className={`flex items-center gap-2 px-2 py-1.5 rounded border text-xs cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-blue-950/50 border-blue-500/60 text-sky-200'
+                              : 'bg-[#0b1224] border-slate-800 text-slate-300 hover:border-slate-700'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={active}
+                            onChange={() => toggleSharedTenant(t.id)}
+                            className="rounded border-slate-600 accent-blue-500 shrink-0"
+                          />
+                          <span className="truncate">{t.name}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {/* Coordinates */}
               <div className="grid grid-cols-2 gap-4">
                 <div>
@@ -1425,8 +1671,8 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
                   <input
                     type="number"
                     step="0.0001"
-                    min={53.0}
-                    max={55.0}
+                    min={47.0}
+                    max={55.5}
                     value={lat}
                     onChange={(e) => setLat(Number(e.target.value))}
                     className={`${fieldClass} text-xs font-mono-tabular`}
@@ -1439,8 +1685,8 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
                   <input
                     type="number"
                     step="0.0001"
-                    min={10.5}
-                    max={13.5}
+                    min={5.5}
+                    max={15.5}
                     value={lng}
                     onChange={(e) => setLng(Number(e.target.value))}
                     className={`${fieldClass} text-xs font-mono-tabular`}

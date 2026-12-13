@@ -46,13 +46,16 @@ import {
   getBrigadeById,
   isBrigadeLeaderRole,
 } from '../data/warnowWest';
-import { DEFAULT_TENANT_ID } from '../data/tenants';
+import { DEFAULT_TENANT_ID, getTenantById } from '../data/tenants';
 import {
   createIncident,
   createMapDrawing,
   createTacticalMarker,
   deleteMapDrawing,
   deleteTacticalMarker,
+  normalizeSharedTenantIds,
+  normalizeTenantId,
+  syncIncidentSharedTenants,
   updateIncident,
   updateTacticalMarker,
 } from '../lib/firestoreService';
@@ -357,6 +360,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
   onPrintFallback,
 }) => {
   const isAdmin = currentUser.role === 'amtswehrfuehrer';
+  const isWarnowWest = activeTenant.id === DEFAULT_TENANT_ID;
 
   const [surfaceMode, setSurfaceMode] = useState<'map' | 'whiteboard'>('map');
   const [showWhiteboardGrid, setShowWhiteboardGrid] = useState(true);
@@ -364,8 +368,8 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
     'hybrid'
   );
   const [useFreeMapEngine, setUseFreeMapEngine] = useState<boolean>(!GOOGLE_MAPS_API_KEY);
-  const [showStations, setShowStations] = useState(true);
-  const [showSurroundingStations, setShowSurroundingStations] = useState(true);
+  const [showStations, setShowStations] = useState(isWarnowWest);
+  const [showSurroundingStations, setShowSurroundingStations] = useState(isWarnowWest);
 
   useEffect(() => {
     const onFallback = () => setUseFreeMapEngine(true);
@@ -462,6 +466,19 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
   }, [workMode]);
 
   useEffect(() => {
+    const isWW = activeTenant.id === DEFAULT_TENANT_ID;
+    setShowStations(isWW);
+    setShowSurroundingStations(isWW);
+    setIncidentFilter('all');
+    setCameraTarget({
+      lat: activeTenant.centerLat,
+      lng: activeTenant.centerLng,
+      zoom: activeTenant.defaultZoom,
+      nonce: Date.now(),
+    });
+  }, [activeTenant.id, activeTenant.centerLat, activeTenant.centerLng, activeTenant.defaultZoom]);
+
+  useEffect(() => {
     if (focusTarget) {
       setCameraTarget({
         lat: focusTarget.lat,
@@ -510,40 +527,55 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
       }
 
       const nearest = findNearestLocalBrigade(lat, lng);
-      const targetBrigade: BrigadeId =
-        isAdmin && activeBrigadeId !== 'amt'
+      const targetBrigade: BrigadeId = isWarnowWest
+        ? isAdmin && activeBrigadeId !== 'amt'
           ? activeBrigadeId
           : currentUser.brigadeId === 'amt'
             ? nearest.id
-            : currentUser.brigadeId;
-      const nextNum = `${new Date().getFullYear()}-WW-${String(
+            : currentUser.brigadeId
+        : currentUser.brigadeId;
+      const numPrefix = isWarnowWest
+        ? 'WW'
+        : activeTenant.shortName
+            .replace(/[^A-Za-z0-9]/g, '')
+            .slice(0, 3)
+            .toUpperCase() || 'EF';
+      const nextNum = `${new Date().getFullYear()}-${numPrefix}-${String(
         incidentsRef.current.length + 1
       ).padStart(3, '0')}`;
       const alarmTime = nowLocalInputValue();
       const inferredKeyword = inferKeywordFromSymbol(symbolType);
-      const title = `Lagekarte ${nearest.municipality} – ${triggerLabel}`.slice(0, 155);
-      const locationStr = `${nearest.municipality} (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
-      const commander = `${currentUser.displayName} (${getBrigadeById(currentUser.brigadeId).shortName})`;
+      const muniName = isWarnowWest
+        ? nearest.municipality
+        : activeTenant.municipalities[0] || activeTenant.seat;
+      const title = `Lagekarte ${muniName} – ${triggerLabel}`.slice(0, 155);
+      const locationStr = `${muniName} (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
+      const commanderSuffix = isWarnowWest
+        ? getBrigadeById(currentUser.brigadeId).shortName
+        : currentUser.departmentName || activeTenant.shortName;
+      const commander = `${currentUser.displayName} (${commanderSuffix})`;
 
       const payload: Omit<IncidentReport, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'> = {
         incidentNumber: nextNum,
         keyword: inferredKeyword,
         title,
         location: locationStr,
-        municipality: nearest.municipality,
+        municipality: muniName,
         corridorTag: 'Ortslage / Wohngebiet',
         brigadeId: targetBrigade,
-        scope: placementScope,
+        scope: isWarnowWest ? placementScope : 'amt',
         status: 'aktiv',
         alarmTime,
         endTime: '',
         commander,
         personnelCount: 0,
         involvedVehicles: [],
-        involvedBrigades: [targetBrigade],
+        involvedBrigades: [isWarnowWest ? targetBrigade : muniName],
         summary: `[${formatClockNow()}] Lagekarte automatisch angelegt (Einsatznotiz ${nextNum}).`,
         lat: Number(lat.toFixed(6)),
         lng: Number(lng.toFixed(6)),
+        tenantId: activeTenant.id,
+        sharedTenantIds: [],
       };
 
       const newId = await createIncident(currentUser.uid, payload);
@@ -558,7 +590,21 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
       flashNotice(`Einsatznotiz ${nextNum} automatisch für diese Lagekarte angelegt.`);
       return createdObj;
     },
-    [activeBrigadeId, currentUser.brigadeId, currentUser.displayName, currentUser.uid, flashNotice, isAdmin, placementScope]
+    [
+      activeBrigadeId,
+      activeTenant.id,
+      activeTenant.municipalities,
+      activeTenant.seat,
+      activeTenant.shortName,
+      currentUser.brigadeId,
+      currentUser.departmentName,
+      currentUser.displayName,
+      currentUser.uid,
+      flashNotice,
+      isAdmin,
+      isWarnowWest,
+      placementScope,
+    ]
   );
 
   /**
@@ -602,39 +648,54 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
     e.preventDefault();
     setCreatingLagekarte(true);
     try {
-      const defaultBrigade: BrigadeId =
-        isAdmin && activeBrigadeId !== 'amt'
+      const defaultBrigade: BrigadeId = isWarnowWest
+        ? isAdmin && activeBrigadeId !== 'amt'
           ? activeBrigadeId
           : currentUser.brigadeId === 'amt'
             ? 'staebelow'
-            : currentUser.brigadeId;
+            : currentUser.brigadeId
+        : currentUser.brigadeId;
       const bMeta = getBrigadeById(defaultBrigade);
-      const nextNum = `${new Date().getFullYear()}-WW-${String(
+      const numPrefix = isWarnowWest
+        ? 'WW'
+        : activeTenant.shortName
+            .replace(/[^A-Za-z0-9]/g, '')
+            .slice(0, 3)
+            .toUpperCase() || 'EF';
+      const nextNum = `${new Date().getFullYear()}-${numPrefix}-${String(
         incidentsRef.current.length + 1
       ).padStart(3, '0')}`;
+      const defaultMuni = isWarnowWest
+        ? bMeta.municipality
+        : activeTenant.municipalities[0] || activeTenant.seat;
       const cleanTitle =
-        newMapTitle.trim() || `Lagekarte ${bMeta.municipality} (${formatClockNow()} Uhr)`;
-      const cleanLoc = newMapLocation.trim() || `${bMeta.municipality} (Amt Warnow-West)`;
+        newMapTitle.trim() || `Lagekarte ${defaultMuni} (${formatClockNow()} Uhr)`;
+      const cleanLoc = newMapLocation.trim() || `${defaultMuni} (${activeTenant.name})`;
+      const commanderSuffix = isWarnowWest
+        ? getBrigadeById(currentUser.brigadeId).shortName
+        : currentUser.departmentName || activeTenant.shortName;
 
       const payload: Omit<IncidentReport, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'> = {
         incidentNumber: nextNum,
         keyword: newMapKeyword,
         title: cleanTitle.slice(0, 155),
         location: cleanLoc.slice(0, 195),
-        municipality: bMeta.municipality,
+        municipality: defaultMuni,
         corridorTag: 'Ortslage / Wohngebiet',
         brigadeId: defaultBrigade,
-        scope: placementScope,
+        scope: isWarnowWest ? placementScope : 'amt',
         status: 'aktiv',
         alarmTime: nowLocalInputValue(),
         endTime: '',
-        commander: `${currentUser.displayName} (${getBrigadeById(currentUser.brigadeId).shortName})`,
+        commander: `${currentUser.displayName} (${commanderSuffix})`,
         personnelCount: 0,
         involvedVehicles: [],
-        involvedBrigades: [defaultBrigade],
+        involvedBrigades: [isWarnowWest ? defaultBrigade : defaultMuni],
         summary: `[${formatClockNow()}] Neue Lagekarte angelegt – alle per Drag & Drop eingefügten Zeichen, Fahrzeuge und Skizzen werden automatisch hier dokumentiert.`,
-        lat: bMeta.lat,
-        lng: bMeta.lng,
+        lat: isWarnowWest ? bMeta.lat : activeTenant.centerLat,
+        lng: isWarnowWest ? bMeta.lng : activeTenant.centerLng,
+        tenantId: activeTenant.id,
+        sharedTenantIds: [],
       };
 
       const newId = await createIncident(currentUser.uid, payload);
@@ -665,10 +726,35 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         const notes = (payload.customNotes || '').slice(0, 500);
 
         const targetBrigade: BrigadeId =
-          isAdmin && activeBrigadeId !== 'amt' ? activeBrigadeId : currentUser.brigadeId;
+          isWarnowWest && isAdmin && activeBrigadeId !== 'amt'
+            ? activeBrigadeId
+            : currentUser.brigadeId;
 
         // Auto-create or reuse coupled Einsatzbericht-Notiz
         const linkedInc = await ensureLinkedIncident(lat, lng, label, sym.type);
+        const ownerTenantId = normalizeTenantId(linkedInc.tenantId);
+        const existingShared = normalizeSharedTenantIds(linkedInc.sharedTenantIds, ownerTenantId);
+
+        // Detect if a placed vehicle belongs to another Amt -> auto-enable Amtshilfe sharing!
+        const placedVehicleId = extractVehicleIdTag(notes);
+        const placedVehicle = placedVehicleId
+          ? vehicles.find((v) => v.id === placedVehicleId)
+          : callSign
+            ? vehicles.find((v) => v.callSign && v.callSign.toLowerCase() === callSign.toLowerCase())
+            : undefined;
+        const externalTenantId =
+          placedVehicle && normalizeTenantId(placedVehicle.tenantId) !== ownerTenantId
+            ? normalizeTenantId(placedVehicle.tenantId)
+            : null;
+        const nextShared = externalTenantId
+          ? normalizeSharedTenantIds([...existingShared, externalTenantId], ownerTenantId)
+          : existingShared;
+        const sharedGrew = nextShared.length > existingShared.length;
+
+        const markerShared = normalizeSharedTenantIds(
+          [ownerTenantId, ...nextShared],
+          activeTenant.id
+        );
 
         const newId = await createTacticalMarker(currentUser.uid, {
           symbolType: sym.type,
@@ -680,9 +766,19 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
           lng: Number(lng.toFixed(6)),
           rotation: 0,
           brigadeId: targetBrigade,
-          scope: placementScope,
+          scope: isWarnowWest ? placementScope : 'amt',
           incidentId: linkedInc.id,
+          tenantId: activeTenant.id,
+          sharedTenantIds: markerShared,
         });
+
+        if (sharedGrew && (ownerTenantId === activeTenant.id || isAdmin)) {
+          localIncidentShadowRef.current[linkedInc.id] = {
+            ...linkedInc,
+            sharedTenantIds: nextShared,
+          };
+          await syncIncidentSharedTenants(linkedInc.id, ownerTenantId, nextShared);
+        }
 
         // Automatically write EVERY detail from Drag & Drop into the coupled Einsatznotiz
         const cleanNotesForLog = stripVehicleIdTag(notes);
@@ -704,21 +800,31 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         setEditNotes(cleanNotesForLog);
         setEditRotation(0);
         setEditScope(placementScope);
-        flashNotice(`„${label}“ eingefügt – Fahrzeug ist jetzt als „Im Einsatz gebunden“ markiert.`);
+        if (sharedGrew && externalTenantId) {
+          const extName = getTenantById(externalTenantId).name;
+          flashNotice(
+            `„${label}“ eingefügt – Amtshilfe für ${extName} automatisch freigegeben.`
+          );
+        } else {
+          flashNotice(`„${label}“ eingefügt – Fahrzeug ist jetzt als „Im Einsatz gebunden“ markiert.`);
+        }
       } finally {
         setSavingMarker(false);
       }
     },
     [
       activeBrigadeId,
+      activeTenant.id,
       currentUser.brigadeId,
       currentUser.uid,
       ensureLinkedIncident,
       flashNotice,
       isAdmin,
+      isWarnowWest,
       logDetailIntoIncident,
       onRefresh,
       placementScope,
+      vehicles,
     ]
   );
 
@@ -930,14 +1036,22 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         'EL'
       );
 
+      const ownerTenantId = normalizeTenantId(linkedInc.tenantId);
+      const drawingShared = normalizeSharedTenantIds(
+        [ownerTenantId, ...(linkedInc.sharedTenantIds || [])],
+        activeTenant.id
+      );
+
       await createMapDrawing(currentUser.uid, {
         points,
         color: penColor,
         strokeWeight: penWidth,
         label,
         brigadeId: targetBrigade,
-        scope: placementScope,
+        scope: isWarnowWest ? placementScope : 'amt',
         incidentId: linkedInc.id,
+        tenantId: activeTenant.id,
+        sharedTenantIds: drawingShared,
       });
 
       await logDetailIntoIncident(
@@ -1152,7 +1266,12 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         setSelectedDrawingId(null);
         setPlacingPayload(null);
         setPenMode(false);
-        setCameraTarget({ lat: 54.065, lng: 12.055, zoom: 11, nonce: Date.now() });
+        setCameraTarget({
+          lat: activeTenant.centerLat,
+          lng: activeTenant.centerLng,
+          zoom: activeTenant.defaultZoom,
+          nonce: Date.now(),
+        });
         setResetConfirmOpen(false);
         await onRefresh();
         flashNotice(
@@ -1164,11 +1283,16 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         setSelectedDrawingId(null);
         setPlacingPayload(null);
         setPenMode(false);
-        setShowStations(true);
-        setShowSurroundingStations(true);
-        setCameraTarget({ lat: 54.065, lng: 12.055, zoom: 11, nonce: Date.now() });
+        setShowStations(isWarnowWest);
+        setShowSurroundingStations(isWarnowWest);
+        setCameraTarget({
+          lat: activeTenant.centerLat,
+          lng: activeTenant.centerLng,
+          zoom: activeTenant.defaultZoom,
+          nonce: Date.now(),
+        });
         setResetConfirmOpen(false);
-        flashNotice('Kartenansicht auf Amt Warnow-West zurückgesetzt.');
+        flashNotice(`Kartenansicht auf ${activeTenant.name} zurückgesetzt.`);
       }
     } finally {
       setResettingMap(false);
@@ -1415,31 +1539,35 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
             ))}
           </select>
 
-          <button
-            type="button"
-            onClick={() => setShowStations((s) => !s)}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
-              showStations
-                ? 'bg-blue-600 text-white border-blue-500'
-                : 'bg-[#0d162c] text-slate-300 border-slate-700 hover:border-blue-500/60'
-            }`}
-          >
-            <Building2 className="w-3.5 h-3.5" />
-            Amt-Wehren ({LOCAL_BRIGADES.length + AMT_ADDITIONAL_STATIONS.length})
-          </button>
+          {isWarnowWest && (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowStations((s) => !s)}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                  showStations
+                    ? 'bg-blue-600 text-white border-blue-500'
+                    : 'bg-[#0d162c] text-slate-300 border-slate-700 hover:border-blue-500/60'
+                }`}
+              >
+                <Building2 className="w-3.5 h-3.5" />
+                Amt-Wehren ({LOCAL_BRIGADES.length + AMT_ADDITIONAL_STATIONS.length})
+              </button>
 
-          <button
-            type="button"
-            onClick={() => setShowSurroundingStations((s) => !s)}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
-              showSurroundingStations
-                ? 'bg-red-600 text-white border-red-500'
-                : 'bg-[#0d162c] text-slate-300 border-slate-700 hover:border-red-500/60'
-            }`}
-          >
-            <Radar className="w-3.5 h-3.5" />
-            Umkreis 15 km ({SURROUNDING_FIRE_STATIONS.length})
-          </button>
+              <button
+                type="button"
+                onClick={() => setShowSurroundingStations((s) => !s)}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                  showSurroundingStations
+                    ? 'bg-red-600 text-white border-red-500'
+                    : 'bg-[#0d162c] text-slate-300 border-slate-700 hover:border-red-500/60'
+                }`}
+              >
+                <Radar className="w-3.5 h-3.5" />
+                Umkreis 15 km ({SURROUNDING_FIRE_STATIONS.length})
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -1625,29 +1753,31 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         </div>
       )}
 
-      {/* Quick-Jump Hotspots for Amt Warnow-West */}
-      <div className="bg-[#0b1224] border border-slate-800 rounded-xl px-4 py-2.5 flex items-center gap-2 overflow-x-auto">
-        <span className="text-xs font-semibold text-blue-400 whitespace-nowrap shrink-0 mr-1">
-          Schnellzugriff:
-        </span>
-        {MAP_HOTSPOTS.map((spot) => (
-          <button
-            key={spot.id}
-            type="button"
-            onClick={() =>
-              setCameraTarget({
-                lat: spot.lat,
-                lng: spot.lng,
-                zoom: spot.zoom,
-                nonce: Date.now(),
-              })
-            }
-            className="px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:text-white hover:bg-[#162342] rounded-md transition-colors whitespace-nowrap shrink-0"
-          >
-            {spot.label}
-          </button>
-        ))}
-      </div>
+      {/* Quick-Jump Hotspots (Amt Warnow-West) */}
+      {isWarnowWest && (
+        <div className="bg-[#0b1224] border border-slate-800 rounded-xl px-4 py-2.5 flex items-center gap-2 overflow-x-auto">
+          <span className="text-xs font-semibold text-blue-400 whitespace-nowrap shrink-0 mr-1">
+            Schnellzugriff:
+          </span>
+          {MAP_HOTSPOTS.map((spot) => (
+            <button
+              key={spot.id}
+              type="button"
+              onClick={() =>
+                setCameraTarget({
+                  lat: spot.lat,
+                  lng: spot.lng,
+                  zoom: spot.zoom,
+                  nonce: Date.now(),
+                })
+              }
+              className="px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:text-white hover:bg-[#162342] rounded-md transition-colors whitespace-nowrap shrink-0"
+            >
+              {spot.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Main Tactical Workspace: Palette (Left) + Map Viewport (Center/Right) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
@@ -2346,15 +2476,25 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                     Stift skizzieren.
                   </span>
                 </div>
-              ) : (
+              ) : isWarnowWest ? (
                 <div className="flex flex-wrap items-center gap-4">
                   <span className="inline-flex items-center gap-1.5">
                     <span className="w-2.5 h-2.5 rounded-full bg-blue-500 border border-white/80" />
-                    <span>Amt Warnow-West (eigene Wehren)</span>
+                    <span>{activeTenant.name} (eigene Wehren)</span>
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <span className="w-2.5 h-2.5 rounded-full bg-red-500 border border-white/80" />
                     <span>Nachbar-Feuerwehren im 15-km-Umkreis</span>
+                  </span>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="font-semibold text-sky-300">
+                    Einsatzgebiet {activeTenant.name}
+                  </span>
+                  <span>
+                    Amtshilfe wird automatisch freigeschaltet, sobald ein Fahrzeug aus einem anderen
+                    Amt platziert wird.
                   </span>
                 </div>
               )}
@@ -2379,6 +2519,8 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                   surfaceMode={surfaceMode}
                   showWhiteboardGrid={showWhiteboardGrid}
                   mapTypeId={mapTypeId}
+                  initialCenter={[activeTenant.centerLat, activeTenant.centerLng]}
+                  initialZoom={activeTenant.defaultZoom}
                   penMode={penMode}
                   cameraTarget={cameraTarget}
                   pixelToLatLngRef={pixelToLatLngRef}
@@ -2387,9 +2529,9 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                   markers={filteredMarkers}
                   vehicles={vehicles}
                   selectedMarkerId={selectedMarkerId}
-                  showStations={surfaceMode === 'whiteboard' ? false : showStations}
+                  showStations={surfaceMode === 'whiteboard' || !isWarnowWest ? false : showStations}
                   showSurroundingStations={
-                    surfaceMode === 'whiteboard' ? false : showSurroundingStations
+                    surfaceMode === 'whiteboard' || !isWarnowWest ? false : showSurroundingStations
                   }
                   onMapClickCoords={(lat, lng) => {
                     if (penMode || !placingPayload) return;
@@ -2410,8 +2552,8 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                   <GoogleMap
                     mapId="DEMO_MAP_ID"
                     internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
-                    defaultCenter={{ lat: 54.065, lng: 12.055 }}
-                    defaultZoom={11}
+                    defaultCenter={{ lat: activeTenant.centerLat, lng: activeTenant.centerLng }}
+                    defaultZoom={activeTenant.defaultZoom}
                     mapTypeId={mapTypeId}
                     gestureHandling={penMode ? 'none' : 'greedy'}
                     streetViewControl={false}

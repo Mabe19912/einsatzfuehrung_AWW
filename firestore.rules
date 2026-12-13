@@ -72,6 +72,15 @@ service cloud.firestore {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
 
+    function isValidTenantId(val) {
+      return isValidString(val, 1, 64) && val.matches('^[a-z0-9\\-]+$');
+    }
+
+    function isValidSharedTenantIds(val) {
+      return val is list && val.size() <= 15
+        && (val.size() == 0 || (val[0] is string && isValidTenantId(val[0])));
+    }
+
     function isValidVehicleImageUrl(val) {
       return isValidString(val, 0, 120000) && (
         val == '' ||
@@ -109,11 +118,42 @@ service cloud.firestore {
       return isBootstrappedAdmin() || (isActiveMember() && userProfileData().role == 'amtswehrfuehrer');
     }
 
+    function userTenantId() {
+      return ('tenantId' in userProfileData() && userProfileData().tenantId is string && userProfileData().tenantId.size() > 0)
+        ? userProfileData().tenantId
+        : 'amt-warnow-west';
+    }
+
+    function docTenantId(data) {
+      return ('tenantId' in data && data.tenantId is string && data.tenantId.size() > 0)
+        ? data.tenantId
+        : 'amt-warnow-west';
+    }
+
+    function isSameTenant(data) {
+      return docTenantId(data) == userTenantId();
+    }
+
+    function isSharedWithUserTenant(data) {
+      return 'sharedTenantIds' in data
+        && data.sharedTenantIds is list
+        && userTenantId() in data.sharedTenantIds;
+    }
+
     function isBrigadeLeader(brigadeId) {
       return isAdmin() || (
         isActiveMember() &&
         isBrigadeLeaderRole(userProfileData().role) &&
-        userProfileData().brigadeId == brigadeId
+        (userProfileData().brigadeId == brigadeId || userProfileData().brigadeId == 'amt')
+      );
+    }
+
+    function isTenantBrigadeLeader(data) {
+      return isAdmin() || (
+        isActiveMember() &&
+        isSameTenant(data) &&
+        isBrigadeLeaderRole(userProfileData().role) &&
+        (userProfileData().brigadeId == data.brigadeId || userProfileData().brigadeId == 'amt')
       );
     }
 
@@ -122,6 +162,25 @@ service cloud.firestore {
         isActiveMember() && (
           scope == 'amt' ||
           userProfileData().brigadeId == brigadeId
+        )
+      );
+    }
+
+    function canAccessTenantItem(data) {
+      return isAdmin() || (
+        isActiveMember() && (
+          (isSameTenant(data) && (data.scope == 'amt' || userProfileData().brigadeId == data.brigadeId)) ||
+          isSharedWithUserTenant(data)
+        )
+      );
+    }
+
+    function canAccessStrictTenantItem(data) {
+      return isAdmin() || (
+        isActiveMember() &&
+        isSameTenant(data) && (
+          data.scope == 'amt' ||
+          userProfileData().brigadeId == data.brigadeId
         )
       );
     }
@@ -135,18 +194,28 @@ service cloud.firestore {
       );
     }
 
+    function canWriteForTenant(data) {
+      return isAdmin() || (
+        isActiveMember() &&
+        docTenantId(data) == userTenantId() &&
+        canWriteForBrigade(data.brigadeId, data.scope)
+      );
+    }
+
     // =========================================================================
     // Validation Blueprints (Anti-Update-Gap)
     // =========================================================================
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'username', 'displayName', 'rank', 'brigadeId', 'role', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'username', 'displayName', 'rank', 'brigadeId', 'role', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'username', 'displayName', 'rank', 'brigadeId', 'tenantId', 'departmentName', 'role', 'status', 'createdAt', 'updatedAt'])
         && isValidId(data.uid)
         && isValidString(data.username, 3, 40)
         && data.username.matches('^[a-zA-Z0-9._\\-]+$')
         && isValidString(data.displayName, 2, 100)
         && isValidString(data.rank, 1, 60)
         && isValidBrigadeId(data.brigadeId)
+        && (!('tenantId' in data) || isValidTenantId(data.tenantId))
+        && (!('departmentName' in data) || isValidString(data.departmentName, 0, 100))
         && isValidRole(data.role)
         && data.status in ['active', 'disabled']
         && data.createdAt is timestamp
@@ -217,7 +286,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'incidentNumber', 'keyword', 'title', 'location', 'municipality',
-          'corridorTag', 'brigadeId', 'scope', 'status', 'alarmTime', 'endTime',
+          'corridorTag', 'brigadeId', 'scope', 'tenantId', 'sharedTenantIds',
+          'status', 'alarmTime', 'endTime',
           'commander', 'personnelCount', 'involvedVehicles', 'involvedBrigades',
           'summary', 'lat', 'lng', 'createdBy', 'createdAt', 'updatedAt'
         ])
@@ -229,6 +299,8 @@ service cloud.firestore {
         && isValidString(data.corridorTag, 0, 60)
         && isValidBrigadeId(data.brigadeId)
         && isValidScope(data.scope)
+        && (!('tenantId' in data) || isValidTenantId(data.tenantId))
+        && (!('sharedTenantIds' in data) || isValidSharedTenantIds(data.sharedTenantIds))
         && data.status in ['aktiv', 'in_bearbeitung', 'abgeschlossen']
         && isValidString(data.alarmTime, 4, 40)
         && isValidString(data.endTime, 0, 40)
@@ -239,8 +311,8 @@ service cloud.firestore {
         && data.involvedBrigades is list && data.involvedBrigades.size() <= 10
         && (data.involvedBrigades.size() == 0 || (data.involvedBrigades[0] is string && data.involvedBrigades[0].size() <= 40))
         && isValidString(data.summary, 0, 3000)
-        && data.lat is number && data.lat >= 53.0 && data.lat <= 55.0
-        && data.lng is number && data.lng >= 10.5 && data.lng <= 13.5
+        && data.lat is number && data.lat >= 47.0 && data.lat <= 55.5
+        && data.lng is number && data.lng >= 5.5 && data.lng <= 15.5
         && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -254,7 +326,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'symbolType', 'category', 'label', 'callSign', 'notes',
-          'lat', 'lng', 'rotation', 'brigadeId', 'scope', 'incidentId',
+          'lat', 'lng', 'rotation', 'brigadeId', 'scope', 'tenantId', 'sharedTenantIds', 'incidentId',
           'createdBy', 'createdAt', 'updatedAt'
         ])
         && isValidString(data.symbolType, 2, 50)
@@ -262,11 +334,13 @@ service cloud.firestore {
         && isValidString(data.label, 1, 100)
         && isValidString(data.callSign, 0, 80)
         && isValidString(data.notes, 0, 500)
-        && data.lat is number && data.lat >= 53.0 && data.lat <= 55.0
-        && data.lng is number && data.lng >= 10.5 && data.lng <= 13.5
+        && data.lat is number && data.lat >= 47.0 && data.lat <= 55.5
+        && data.lng is number && data.lng >= 5.5 && data.lng <= 15.5
         && data.rotation is number && data.rotation >= 0 && data.rotation <= 360
         && isValidBrigadeId(data.brigadeId)
         && isValidScope(data.scope)
+        && (!('tenantId' in data) || isValidTenantId(data.tenantId))
+        && (!('sharedTenantIds' in data) || isValidSharedTenantIds(data.sharedTenantIds))
         && isValidString(data.incidentId, 0, 128)
         && isValidId(data.createdBy)
         && data.createdAt is timestamp
@@ -280,7 +354,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'points', 'color', 'strokeWeight', 'label',
-          'brigadeId', 'scope', 'incidentId', 'createdBy', 'createdAt', 'updatedAt'
+          'brigadeId', 'scope', 'tenantId', 'sharedTenantIds', 'incidentId', 'createdBy', 'createdAt', 'updatedAt'
         ])
         && data.points is list
         && data.points.size() >= 2
@@ -288,13 +362,15 @@ service cloud.firestore {
         && data.points[0] is map
         && data.points[0].keys().hasAll(['lat', 'lng'])
         && data.points[0].keys().hasOnly(['lat', 'lng'])
-        && data.points[0].lat is number && data.points[0].lat >= 53.0 && data.points[0].lat <= 55.0
-        && data.points[0].lng is number && data.points[0].lng >= 10.5 && data.points[0].lng <= 13.5
+        && data.points[0].lat is number && data.points[0].lat >= 47.0 && data.points[0].lat <= 55.5
+        && data.points[0].lng is number && data.points[0].lng >= 5.5 && data.points[0].lng <= 15.5
         && data.color in ['#ef4444', '#3b82f6', '#facc15', '#22c55e', '#f97316', '#ffffff', '#0f172a']
         && data.strokeWeight is number && data.strokeWeight >= 2 && data.strokeWeight <= 12
         && isValidString(data.label, 0, 100)
         && isValidBrigadeId(data.brigadeId)
         && isValidScope(data.scope)
+        && (!('tenantId' in data) || isValidTenantId(data.tenantId))
+        && (!('sharedTenantIds' in data) || isValidSharedTenantIds(data.sharedTenantIds))
         && isValidString(data.incidentId, 0, 128)
         && isValidId(data.createdBy)
         && data.createdAt is timestamp
@@ -309,7 +385,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'name', 'roleTitle', 'category', 'municipality', 'brigadeId',
-          'scope', 'phone', 'emergencyPhone', 'email', 'availability',
+          'scope', 'tenantId', 'phone', 'emergencyPhone', 'email', 'availability',
           'notes', 'createdBy', 'createdAt', 'updatedAt'
         ])
         && isValidString(data.name, 2, 100)
@@ -318,6 +394,7 @@ service cloud.firestore {
         && isValidString(data.municipality, 2, 80)
         && isValidBrigadeId(data.brigadeId)
         && isValidScope(data.scope)
+        && (!('tenantId' in data) || isValidTenantId(data.tenantId))
         && isValidString(data.phone, 3, 50)
         && isValidString(data.emergencyPhone, 0, 50)
         && isValidString(data.email, 0, 160)
@@ -335,7 +412,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'title', 'body', 'category', 'priority', 'brigadeId',
-          'scope', 'authorName', 'createdBy', 'createdAt', 'updatedAt'
+          'scope', 'tenantId', 'authorName', 'createdBy', 'createdAt', 'updatedAt'
         ])
         && isValidString(data.title, 3, 160)
         && isValidString(data.body, 3, 2000)
@@ -343,6 +420,7 @@ service cloud.firestore {
         && data.priority in ['normal', 'wichtig', 'eilmeldung']
         && isValidBrigadeId(data.brigadeId)
         && isValidScope(data.scope)
+        && (!('tenantId' in data) || isValidTenantId(data.tenantId))
         && isValidString(data.authorName, 2, 100)
         && isValidId(data.createdBy)
         && data.createdAt is timestamp
@@ -416,7 +494,7 @@ service cloud.firestore {
           's1Personal', 's2Lage', 's3Einsatz', 's4Versorgung', 's5Presse', 's6Iuk',
           'currentPhase', 'lageSchaden', 'lageGefahren', 'lageKraefte', 'lageUmfeld',
           'beurteilungEntwicklung', 'beurteilungOptionen', 'entschlussZiel', 'entschlussMassnahmen',
-          'brigadeId', 'scope', 'createdBy', 'createdAt', 'updatedAt'
+          'brigadeId', 'scope', 'tenantId', 'sharedTenantIds', 'createdBy', 'createdAt', 'updatedAt'
         ])
         && isValidString(data.incidentId, 0, 128)
         && isValidString(data.title, 2, 140)
@@ -444,6 +522,8 @@ service cloud.firestore {
         && isValidString(data.entschlussMassnahmen, 0, 1500)
         && isValidBrigadeId(data.brigadeId)
         && isValidScope(data.scope)
+        && (!('tenantId' in data) || isValidTenantId(data.tenantId))
+        && (!('sharedTenantIds' in data) || isValidSharedTenantIds(data.sharedTenantIds))
         && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -458,7 +538,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'planId', 'incidentId', 'einheit', 'auftrag', 'mittel', 'ziel', 'weg',
           'status', 'feedback', 'issuedAt', 'issuedBy',
-          'brigadeId', 'scope', 'createdBy', 'createdAt', 'updatedAt'
+          'brigadeId', 'scope', 'tenantId', 'sharedTenantIds', 'createdBy', 'createdAt', 'updatedAt'
         ])
         && isValidString(data.planId, 0, 128)
         && isValidString(data.incidentId, 0, 128)
@@ -473,6 +553,8 @@ service cloud.firestore {
         && isValidString(data.issuedBy, 2, 100)
         && isValidBrigadeId(data.brigadeId)
         && isValidScope(data.scope)
+        && (!('tenantId' in data) || isValidTenantId(data.tenantId))
+        && (!('sharedTenantIds' in data) || isValidSharedTenantIds(data.sharedTenantIds))
         && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -489,7 +571,7 @@ service cloud.firestore {
           'incidentId', 'kind', 'code', 'name', 'parentId', 'leader',
           'radioChannel', 'location', 'mission', 'priority', 'status',
           'strength', 'capacity', 'assignedVehicles',
-          'brigadeId', 'scope', 'createdBy', 'createdAt', 'updatedAt'
+          'brigadeId', 'scope', 'tenantId', 'sharedTenantIds', 'createdBy', 'createdAt', 'updatedAt'
         ])
         && isValidString(data.incidentId, 0, 128)
         && data.kind in ['abschnitt', 'unterabschnitt', 'bereitstellungsraum', 'schadenskonto']
@@ -508,6 +590,8 @@ service cloud.firestore {
         && (data.assignedVehicles.size() == 0 || (data.assignedVehicles[0] is string && data.assignedVehicles[0].size() <= 80))
         && isValidBrigadeId(data.brigadeId)
         && isValidScope(data.scope)
+        && (!('tenantId' in data) || isValidTenantId(data.tenantId))
+        && (!('sharedTenantIds' in data) || isValidSharedTenantIds(data.sharedTenantIds))
         && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -520,7 +604,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'channel', 'priority', 'text', 'senderName', 'senderRole',
-          'incidentId', 'tenantId', 'createdBy', 'createdAt'
+          'incidentId', 'tenantId', 'sharedTenantIds', 'createdBy', 'createdAt'
         ])
         && data.channel in ['fuehrung', 'lagekarte', 'logistik', 'dringend']
         && data.priority in ['normal', 'dringend']
@@ -528,9 +612,30 @@ service cloud.firestore {
         && isValidString(data.senderName, 2, 100)
         && isValidString(data.senderRole, 0, 80)
         && isValidString(data.incidentId, 0, 128)
-        && isValidString(data.tenantId, 1, 64)
+        && isValidTenantId(data.tenantId)
+        && (!('sharedTenantIds' in data) || isValidSharedTenantIds(data.sharedTenantIds))
         && isValidId(data.createdBy)
         && data.createdAt is timestamp;
+    }
+
+    function isValidUserPresence(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'rank', 'brigadeId', 'role',
+          'tenantId', 'isOnline', 'activeSection', 'lastSeenAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'rank', 'brigadeId', 'role',
+          'tenantId', 'isOnline', 'activeSection', 'lastSeenAt'
+        ])
+        && isValidId(data.uid)
+        && isValidString(data.displayName, 2, 100)
+        && isValidString(data.rank, 1, 60)
+        && isValidBrigadeId(data.brigadeId)
+        && isValidRole(data.role)
+        && isValidString(data.tenantId, 1, 64)
+        && data.isOnline is bool
+        && isValidString(data.activeSection, 0, 60)
+        && data.lastSeenAt is timestamp;
     }
 
     // =========================================================================
@@ -556,12 +661,10 @@ service cloud.firestore {
       allow get: if isValidId(userId) && (
         isOwner(userId) ||
         isAdmin() ||
-        (isActiveMember() && existing().brigadeId == userProfileData().brigadeId)
+        (isActiveMember() && isSameTenant(existing()))
       );
 
-      allow list: if isAdmin() || (
-        isActiveMember() && existing().brigadeId == userProfileData().brigadeId
-      );
+      allow list: if isAdmin() || (isActiveMember() && existing().tenantId == userTenantId());
 
       allow create: if isValidId(userId)
         && isSignedIn()
@@ -579,7 +682,7 @@ service cloud.firestore {
               && !exists(/databases/$(database)/documents/system/martinBehrensAdmin)
               && existsAfter(/databases/$(database)/documents/system/martinBehrensAdmin)
               && incoming().role == 'amtswehrfuehrer') ||
-            (incoming().role == 'einsatzkraft' && isLocalBrigadeId(incoming().brigadeId))
+            (incoming().role == 'einsatzkraft' && isValidBrigadeId(incoming().brigadeId))
           )) ||
           isAdmin()
         );
@@ -594,7 +697,7 @@ service cloud.firestore {
         && (
           (isAdmin()
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'displayName', 'rank', 'brigadeId', 'role', 'status', 'updatedAt'
+              'displayName', 'rank', 'brigadeId', 'tenantId', 'departmentName', 'role', 'status', 'updatedAt'
             ])) ||
           (isOwner(userId)
             && isDesignatedMartinBehrens(existing().displayName, existing().username)
@@ -605,15 +708,24 @@ service cloud.firestore {
             && incoming().status == 'active'
             && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'brigadeId', 'updatedAt'])) ||
           (isOwner(userId)
+            && !('tenantId' in existing())
+            && incoming().tenantId == 'amt-warnow-west'
             && incoming().role == existing().role
             && incoming().status == existing().status
             && incoming().brigadeId == existing().brigadeId
-            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'rank', 'updatedAt'])) ||
-          (isBrigadeLeader(existing().brigadeId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['tenantId', 'updatedAt'])) ||
+          (isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().status == existing().status
             && incoming().brigadeId == existing().brigadeId
+            && docTenantId(incoming()) == docTenantId(existing())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'rank', 'departmentName', 'updatedAt'])) ||
+          (isTenantBrigadeLeader(existing())
+            && incoming().brigadeId == existing().brigadeId
+            && docTenantId(incoming()) == docTenantId(existing())
             && (isBrigadeLeaderRole(incoming().role) || incoming().role == 'einsatzkraft')
             && existing().role != 'amtswehrfuehrer'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'rank', 'role', 'status', 'updatedAt']))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'rank', 'departmentName', 'role', 'status', 'updatedAt']))
         );
 
       allow delete: if isValidId(userId) && isAdmin() && userId != request.auth.uid;
@@ -658,7 +770,7 @@ service cloud.firestore {
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && (isAdmin() || isBrigadeLeader(incoming().brigadeId));
+        && (isAdmin() || isTenantBrigadeLeader(incoming()));
 
       allow update: if isValidId(vehicleId)
         && isSignedIn()
@@ -674,27 +786,28 @@ service cloud.firestore {
               'notes', 'tenantId', 'amtName', 'municipality', 'fireDepartment',
               'buildYear', 'paCount', 'imageUrl', 'deleted', 'updatedAt'
             ])) ||
-          (isBrigadeLeader(existing().brigadeId)
+          (isTenantBrigadeLeader(existing())
             && incoming().brigadeId == existing().brigadeId
+            && docTenantId(incoming()) == docTenantId(existing())
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'callSign', 'vehicleType', 'licensePlate', 'scope', 'fmsStatus',
               'crewSize', 'waterLiters', 'foamLiters', 'equipment', 'notes',
-              'tenantId', 'amtName', 'municipality', 'fireDepartment',
+              'amtName', 'municipality', 'fireDepartment',
               'buildYear', 'paCount', 'imageUrl', 'deleted', 'updatedAt'
             ])) ||
-          (canWriteForBrigade(existing().brigadeId, existing().scope)
+          (canWriteForTenant(existing())
             && incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'updatedAt']))
         );
 
-      allow delete: if isValidId(vehicleId) && (isAdmin() || isBrigadeLeader(existing().brigadeId));
+      allow delete: if isValidId(vehicleId) && (isAdmin() || isTenantBrigadeLeader(existing()));
     }
 
     match /incidents/{incidentId} {
-      allow get: if isValidId(incidentId) && canAccessBrigadeOrAmt(existing().brigadeId, existing().scope);
+      allow get: if isValidId(incidentId) && canAccessTenantItem(existing());
       allow list: if isAdmin() || (
         isActiveMember() && (
-          existing().scope == 'amt' ||
-          existing().brigadeId == userProfileData().brigadeId
+          existing().tenantId == userTenantId() ||
+          userTenantId() in existing().sharedTenantIds
         )
       );
 
@@ -704,7 +817,7 @@ service cloud.firestore {
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && canWriteForBrigade(incoming().brigadeId, incoming().scope);
+        && canWriteForTenant(incoming());
 
       allow update: if isValidId(incidentId)
         && isSignedIn()
@@ -716,37 +829,39 @@ service cloud.firestore {
           (isAdmin()
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'incidentNumber', 'keyword', 'title', 'location', 'municipality',
-              'corridorTag', 'brigadeId', 'scope', 'status', 'alarmTime',
-              'endTime', 'commander', 'personnelCount', 'involvedVehicles',
-              'involvedBrigades', 'summary', 'lat', 'lng', 'updatedAt'
+              'corridorTag', 'brigadeId', 'scope', 'tenantId', 'sharedTenantIds',
+              'status', 'alarmTime', 'endTime', 'commander', 'personnelCount',
+              'involvedVehicles', 'involvedBrigades', 'summary', 'lat', 'lng', 'updatedAt'
             ])) ||
-          (isBrigadeLeader(existing().brigadeId)
+          (isTenantBrigadeLeader(existing())
             && incoming().brigadeId == existing().brigadeId
+            && docTenantId(incoming()) == docTenantId(existing())
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'keyword', 'title', 'location', 'municipality', 'corridorTag',
-              'scope', 'status', 'alarmTime', 'endTime', 'commander',
+              'scope', 'sharedTenantIds', 'status', 'alarmTime', 'endTime', 'commander',
               'personnelCount', 'involvedVehicles', 'involvedBrigades',
               'summary', 'lat', 'lng', 'updatedAt'
             ])) ||
           (existing().status != 'abgeschlossen'
-            && canAccessBrigadeOrAmt(existing().brigadeId, existing().scope)
+            && canAccessTenantItem(existing())
             && incoming().brigadeId == existing().brigadeId
             && incoming().scope == existing().scope
+            && docTenantId(incoming()) == docTenantId(existing())
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'status', 'endTime', 'commander', 'personnelCount',
+              'status', 'endTime', 'commander', 'personnelCount', 'sharedTenantIds',
               'involvedVehicles', 'involvedBrigades', 'summary', 'updatedAt'
             ]))
         );
 
-      allow delete: if isValidId(incidentId) && (isAdmin() || isBrigadeLeader(existing().brigadeId));
+      allow delete: if isValidId(incidentId) && (isAdmin() || isTenantBrigadeLeader(existing()));
     }
 
     match /tacticalMarkers/{markerId} {
-      allow get: if isValidId(markerId) && canAccessBrigadeOrAmt(existing().brigadeId, existing().scope);
+      allow get: if isValidId(markerId) && canAccessTenantItem(existing());
       allow list: if isAdmin() || (
         isActiveMember() && (
-          existing().scope == 'amt' ||
-          existing().brigadeId == userProfileData().brigadeId
+          existing().tenantId == userTenantId() ||
+          userTenantId() in existing().sharedTenantIds
         )
       );
 
@@ -757,7 +872,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (incoming().incidentId == '' || exists(/databases/$(database)/documents/incidents/$(incoming().incidentId)))
-        && canWriteForBrigade(incoming().brigadeId, incoming().scope);
+        && canWriteForTenant(incoming());
 
       allow update: if isValidId(markerId)
         && isSignedIn()
@@ -770,29 +885,30 @@ service cloud.firestore {
           (isAdmin()
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'symbolType', 'category', 'label', 'callSign', 'notes',
-              'lat', 'lng', 'rotation', 'brigadeId', 'scope', 'incidentId', 'updatedAt'
+              'lat', 'lng', 'rotation', 'brigadeId', 'scope', 'tenantId', 'sharedTenantIds', 'incidentId', 'updatedAt'
             ])) ||
-          (canAccessBrigadeOrAmt(existing().brigadeId, existing().scope)
+          (canAccessTenantItem(existing())
             && incoming().brigadeId == existing().brigadeId
+            && docTenantId(incoming()) == docTenantId(existing())
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'symbolType', 'category', 'label', 'callSign', 'notes',
-              'lat', 'lng', 'rotation', 'scope', 'incidentId', 'updatedAt'
+              'lat', 'lng', 'rotation', 'scope', 'sharedTenantIds', 'incidentId', 'updatedAt'
             ]))
         );
 
       allow delete: if isValidId(markerId) && (
         isAdmin() ||
-        isBrigadeLeader(existing().brigadeId) ||
+        isTenantBrigadeLeader(existing()) ||
         (isActiveMember() && existing().createdBy == request.auth.uid)
       );
     }
 
     match /mapDrawings/{drawingId} {
-      allow get: if isValidId(drawingId) && canAccessBrigadeOrAmt(existing().brigadeId, existing().scope);
+      allow get: if isValidId(drawingId) && canAccessTenantItem(existing());
       allow list: if isAdmin() || (
         isActiveMember() && (
-          existing().scope == 'amt' ||
-          existing().brigadeId == userProfileData().brigadeId
+          existing().tenantId == userTenantId() ||
+          userTenantId() in existing().sharedTenantIds
         )
       );
 
@@ -803,7 +919,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (incoming().incidentId == '' || exists(/databases/$(database)/documents/incidents/$(incoming().incidentId)))
-        && canWriteForBrigade(incoming().brigadeId, incoming().scope);
+        && canWriteForTenant(incoming());
 
       allow update: if isValidId(drawingId)
         && isSignedIn()
@@ -815,29 +931,27 @@ service cloud.firestore {
         && (
           (isAdmin()
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'points', 'color', 'strokeWeight', 'label', 'brigadeId', 'scope', 'incidentId', 'updatedAt'
+              'points', 'color', 'strokeWeight', 'label', 'brigadeId', 'scope', 'tenantId', 'sharedTenantIds', 'incidentId', 'updatedAt'
             ])) ||
-          (canAccessBrigadeOrAmt(existing().brigadeId, existing().scope)
+          (canAccessTenantItem(existing())
             && incoming().brigadeId == existing().brigadeId
+            && docTenantId(incoming()) == docTenantId(existing())
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'points', 'color', 'strokeWeight', 'label', 'scope', 'incidentId', 'updatedAt'
+              'points', 'color', 'strokeWeight', 'label', 'scope', 'sharedTenantIds', 'incidentId', 'updatedAt'
             ]))
         );
 
       allow delete: if isValidId(drawingId) && (
         isAdmin() ||
-        isBrigadeLeader(existing().brigadeId) ||
+        isTenantBrigadeLeader(existing()) ||
         (isActiveMember() && existing().createdBy == request.auth.uid)
       );
     }
 
     match /contacts/{contactId} {
-      allow get: if isValidId(contactId) && canAccessBrigadeOrAmt(existing().brigadeId, existing().scope);
+      allow get: if isValidId(contactId) && canAccessStrictTenantItem(existing());
       allow list: if isAdmin() || (
-        isActiveMember() && (
-          existing().scope == 'amt' ||
-          existing().brigadeId == userProfileData().brigadeId
-        )
+        isActiveMember() && existing().tenantId == userTenantId()
       );
 
       allow create: if isValidId(contactId)
@@ -846,7 +960,7 @@ service cloud.firestore {
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && (isAdmin() || isBrigadeLeader(incoming().brigadeId));
+        && (isAdmin() || isTenantBrigadeLeader(incoming()));
 
       allow update: if isValidId(contactId)
         && isSignedIn()
@@ -858,26 +972,24 @@ service cloud.firestore {
           (isAdmin()
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'roleTitle', 'category', 'municipality', 'brigadeId',
-              'scope', 'phone', 'emergencyPhone', 'email', 'availability', 'notes', 'updatedAt'
+              'scope', 'tenantId', 'phone', 'emergencyPhone', 'email', 'availability', 'notes', 'updatedAt'
             ])) ||
-          (isBrigadeLeader(existing().brigadeId)
+          (isTenantBrigadeLeader(existing())
             && incoming().brigadeId == existing().brigadeId
+            && docTenantId(incoming()) == docTenantId(existing())
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'roleTitle', 'category', 'municipality', 'scope',
               'phone', 'emergencyPhone', 'email', 'availability', 'notes', 'updatedAt'
             ]))
         );
 
-      allow delete: if isValidId(contactId) && (isAdmin() || isBrigadeLeader(existing().brigadeId));
+      allow delete: if isValidId(contactId) && (isAdmin() || isTenantBrigadeLeader(existing()));
     }
 
     match /announcements/{announcementId} {
-      allow get: if isValidId(announcementId) && canAccessBrigadeOrAmt(existing().brigadeId, existing().scope);
+      allow get: if isValidId(announcementId) && canAccessStrictTenantItem(existing());
       allow list: if isAdmin() || (
-        isActiveMember() && (
-          existing().scope == 'amt' ||
-          existing().brigadeId == userProfileData().brigadeId
-        )
+        isActiveMember() && existing().tenantId == userTenantId()
       );
 
       allow create: if isValidId(announcementId)
@@ -886,7 +998,7 @@ service cloud.firestore {
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && canWriteForBrigade(incoming().brigadeId, incoming().scope);
+        && canWriteForTenant(incoming());
 
       allow update: if isValidId(announcementId)
         && isSignedIn()
@@ -897,16 +1009,19 @@ service cloud.firestore {
         && (
           (isAdmin()
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'title', 'body', 'category', 'priority', 'brigadeId', 'scope', 'updatedAt'
+              'title', 'body', 'category', 'priority', 'brigadeId', 'scope', 'tenantId', 'updatedAt'
             ])) ||
-          (isBrigadeLeader(existing().brigadeId)
+          (isTenantBrigadeLeader(existing())
             && incoming().brigadeId == existing().brigadeId
+            && docTenantId(incoming()) == docTenantId(existing())
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'title', 'body', 'category', 'priority', 'scope', 'updatedAt'
             ])) ||
           (isActiveMember()
+            && isSameTenant(existing())
             && existing().createdBy == request.auth.uid
             && incoming().brigadeId == existing().brigadeId
+            && docTenantId(incoming()) == docTenantId(existing())
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'title', 'body', 'category', 'priority', 'updatedAt'
             ]))
@@ -914,8 +1029,8 @@ service cloud.firestore {
 
       allow delete: if isValidId(announcementId) && (
         isAdmin() ||
-        isBrigadeLeader(existing().brigadeId) ||
-        (isActiveMember() && existing().createdBy == request.auth.uid)
+        isTenantBrigadeLeader(existing()) ||
+        (isActiveMember() && isSameTenant(existing()) && existing().createdBy == request.auth.uid)
       );
     }
 
@@ -990,12 +1105,12 @@ service cloud.firestore {
       allow get: if isValidId(planId) && (
         resource == null
           ? (isAdmin() || isActiveMember())
-          : canAccessBrigadeOrAmt(existing().brigadeId, existing().scope)
+          : canAccessTenantItem(existing())
       );
       allow list: if isAdmin() || (
         isActiveMember() && (
-          existing().scope == 'amt' ||
-          existing().brigadeId == userProfileData().brigadeId
+          existing().tenantId == userTenantId() ||
+          userTenantId() in existing().sharedTenantIds
         )
       );
 
@@ -1006,7 +1121,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (incoming().incidentId == '' || exists(/databases/$(database)/documents/incidents/$(incoming().incidentId)))
-        && canWriteForBrigade(incoming().brigadeId, incoming().scope);
+        && canWriteForTenant(incoming());
 
       allow update: if isValidId(planId)
         && isSignedIn()
@@ -1022,22 +1137,23 @@ service cloud.firestore {
               's1Personal', 's2Lage', 's3Einsatz', 's4Versorgung', 's5Presse', 's6Iuk',
               'currentPhase', 'lageSchaden', 'lageGefahren', 'lageKraefte', 'lageUmfeld',
               'beurteilungEntwicklung', 'beurteilungOptionen', 'entschlussZiel', 'entschlussMassnahmen',
-              'brigadeId', 'scope', 'updatedAt'
+              'brigadeId', 'scope', 'tenantId', 'sharedTenantIds', 'updatedAt'
             ])) ||
-          (canAccessBrigadeOrAmt(existing().brigadeId, existing().scope)
+          (canAccessTenantItem(existing())
             && incoming().brigadeId == existing().brigadeId
+            && docTenantId(incoming()) == docTenantId(existing())
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'title', 'fuehrungsstufe', 'einsatzleiter', 'fuehrungsassistent',
               's1Personal', 's2Lage', 's3Einsatz', 's4Versorgung', 's5Presse', 's6Iuk',
               'currentPhase', 'lageSchaden', 'lageGefahren', 'lageKraefte', 'lageUmfeld',
               'beurteilungEntwicklung', 'beurteilungOptionen', 'entschlussZiel', 'entschlussMassnahmen',
-              'scope', 'updatedAt'
+              'scope', 'sharedTenantIds', 'updatedAt'
             ]))
         );
 
       allow delete: if isValidId(planId) && (
         isAdmin() ||
-        isBrigadeLeader(existing().brigadeId) ||
+        isTenantBrigadeLeader(existing()) ||
         (isActiveMember() && existing().createdBy == request.auth.uid)
       );
     }
@@ -1047,12 +1163,12 @@ service cloud.firestore {
       allow get: if isValidId(orderId) && (
         resource == null
           ? (isAdmin() || isActiveMember())
-          : canAccessBrigadeOrAmt(existing().brigadeId, existing().scope)
+          : canAccessTenantItem(existing())
       );
       allow list: if isAdmin() || (
         isActiveMember() && (
-          existing().scope == 'amt' ||
-          existing().brigadeId == userProfileData().brigadeId
+          existing().tenantId == userTenantId() ||
+          userTenantId() in existing().sharedTenantIds
         )
       );
 
@@ -1063,7 +1179,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (incoming().incidentId == '' || exists(/databases/$(database)/documents/incidents/$(incoming().incidentId)))
-        && canWriteForBrigade(incoming().brigadeId, incoming().scope);
+        && canWriteForTenant(incoming());
 
       allow update: if isValidId(orderId)
         && isSignedIn()
@@ -1075,19 +1191,20 @@ service cloud.firestore {
           (isAdmin()
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'einheit', 'auftrag', 'mittel', 'ziel', 'weg',
-              'status', 'feedback', 'brigadeId', 'scope', 'updatedAt'
+              'status', 'feedback', 'brigadeId', 'scope', 'tenantId', 'sharedTenantIds', 'updatedAt'
             ])) ||
-          (canAccessBrigadeOrAmt(existing().brigadeId, existing().scope)
+          (canAccessTenantItem(existing())
             && incoming().brigadeId == existing().brigadeId
+            && docTenantId(incoming()) == docTenantId(existing())
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'einheit', 'auftrag', 'mittel', 'ziel', 'weg',
-              'status', 'feedback', 'scope', 'updatedAt'
+              'status', 'feedback', 'scope', 'sharedTenantIds', 'updatedAt'
             ]))
         );
 
       allow delete: if isValidId(orderId) && (
         isAdmin() ||
-        isBrigadeLeader(existing().brigadeId) ||
+        isTenantBrigadeLeader(existing()) ||
         (isActiveMember() && existing().createdBy == request.auth.uid)
       );
     }
@@ -1097,12 +1214,12 @@ service cloud.firestore {
       allow get: if isValidId(structureId) && (
         resource == null
           ? (isAdmin() || isActiveMember())
-          : canAccessBrigadeOrAmt(existing().brigadeId, existing().scope)
+          : canAccessTenantItem(existing())
       );
       allow list: if isAdmin() || (
         isActiveMember() && (
-          existing().scope == 'amt' ||
-          existing().brigadeId == userProfileData().brigadeId
+          existing().tenantId == userTenantId() ||
+          userTenantId() in existing().sharedTenantIds
         )
       );
 
@@ -1113,7 +1230,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (incoming().incidentId == '' || exists(/databases/$(database)/documents/incidents/$(incoming().incidentId)))
-        && canWriteForBrigade(incoming().brigadeId, incoming().scope);
+        && canWriteForTenant(incoming());
 
       allow update: if isValidId(structureId)
         && isSignedIn()
@@ -1126,32 +1243,41 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'incidentId', 'kind', 'code', 'name', 'parentId', 'leader',
               'radioChannel', 'location', 'mission', 'priority', 'status',
-              'strength', 'capacity', 'assignedVehicles', 'brigadeId', 'scope', 'updatedAt'
+              'strength', 'capacity', 'assignedVehicles', 'brigadeId', 'scope', 'tenantId', 'sharedTenantIds', 'updatedAt'
             ])) ||
-          (canAccessBrigadeOrAmt(existing().brigadeId, existing().scope)
+          (canAccessTenantItem(existing())
             && incoming().brigadeId == existing().brigadeId
+            && docTenantId(incoming()) == docTenantId(existing())
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'kind', 'code', 'name', 'parentId', 'leader',
               'radioChannel', 'location', 'mission', 'priority', 'status',
-              'strength', 'capacity', 'assignedVehicles', 'scope', 'updatedAt'
+              'strength', 'capacity', 'assignedVehicles', 'scope', 'sharedTenantIds', 'updatedAt'
             ]))
         );
 
       allow delete: if isValidId(structureId) && (
         isAdmin() ||
-        isBrigadeLeader(existing().brigadeId) ||
+        isTenantBrigadeLeader(existing()) ||
         (isActiveMember() && existing().createdBy == request.auth.uid)
       );
     }
 
-    // Real-Time Operational Chat (Echtzeit-Einsatzkommunikation)
+    // Real-Time Operational Chat (Echtzeit-Einsatzkommunikation, per Amt + Amtshilfe)
     match /chatMessages/{messageId} {
-      allow get: if isValidId(messageId) && (isAdmin() || isActiveMember());
-      allow list: if isAdmin() || isActiveMember();
+      allow get: if isValidId(messageId) && (
+        isAdmin() ||
+        (isActiveMember() && (isSameTenant(existing()) || isSharedWithUserTenant(existing())))
+      );
+      allow list: if isAdmin() || (
+        isActiveMember() && (
+          existing().tenantId == userTenantId() ||
+          userTenantId() in existing().sharedTenantIds
+        )
+      );
 
       allow create: if isValidId(messageId)
         && isSignedIn()
-        && (isAdmin() || isActiveMember())
+        && (isAdmin() || (isActiveMember() && incoming().tenantId == userTenantId()))
         && isValidChatMessage(incoming())
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time;
@@ -1160,8 +1286,40 @@ service cloud.firestore {
 
       allow delete: if isValidId(messageId) && (
         isAdmin() ||
-        (isActiveMember() && existing().createdBy == request.auth.uid)
+        (isActiveMember() && isSameTenant(existing()) && existing().createdBy == request.auth.uid)
       );
+    }
+
+    // Real-Time Member Online/Offline Presence (Zero PII, scoped per Amt)
+    match /userPresence/{userId} {
+      allow get: if isValidId(userId) && (
+        isOwner(userId) ||
+        isAdmin() ||
+        (isActiveMember() && isSameTenant(existing()))
+      );
+      allow list: if isAdmin() || (
+        isActiveMember() && existing().tenantId == userTenantId()
+      );
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && (isAdmin() || (isActiveMember() && incoming().tenantId == userTenantId()))
+        && isValidUserPresence(incoming())
+        && incoming().uid == userId
+        && incoming().lastSeenAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && (isAdmin() || (isActiveMember() && incoming().tenantId == userTenantId()))
+        && isValidUserPresence(incoming())
+        && incoming().uid == existing().uid
+        && incoming().lastSeenAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'rank', 'brigadeId', 'role',
+          'tenantId', 'isOnline', 'activeSection', 'lastSeenAt'
+        ]);
+
+      allow delete: if isValidId(userId) && isAdmin();
     }
   }
 }

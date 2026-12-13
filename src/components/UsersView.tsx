@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { KeyRound, Save, Search, Shield, UserCheck, UserX } from 'lucide-react';
+import { DEFAULT_TENANT_ID } from '../data/tenants';
 import {
   BRIGADES,
-  DESIGNATED_ADMIN_NAME,
   FIRE_RANKS,
   ROLE_LABELS,
   getBrigadeById,
@@ -16,29 +16,61 @@ import {
   savePrivateContact,
   updateUserProfileRecord,
 } from '../lib/firestoreService';
-import { BrigadeId, UserProfile, UserRole } from '../types';
+import { MergedMemberPresence, formatLastSeen } from '../lib/presenceUtils';
+import { BrigadeId, TenantConfig, UserProfile, UserRole } from '../types';
 
 interface UsersViewProps {
   currentUser: UserProfile;
+  activeTenant: TenantConfig;
   currentEmail: string;
   users: UserProfile[];
+  presenceList?: MergedMemberPresence[];
+  presenceNowMs?: number;
   loading: boolean;
   onRefresh: () => Promise<void>;
   onProfileUpdated: () => Promise<void>;
 }
 
+interface DirectoryRow {
+  uid: string;
+  displayName: string;
+  username?: string;
+  rank: string;
+  brigadeId: BrigadeId;
+  departmentName?: string;
+  role: UserRole;
+  managedProfile?: UserProfile;
+  isOnline: boolean;
+  activeSection: string;
+  lastSeenMs: number | null;
+  hasLoggedIn: boolean;
+}
+
 export const UsersView: React.FC<UsersViewProps> = ({
   currentUser,
+  activeTenant,
   currentEmail,
   users,
+  presenceList = [],
+  presenceNowMs = Date.now(),
   loading,
   onRefresh,
   onProfileUpdated,
 }) => {
   const isAdmin = currentUser.role === 'amtswehrfuehrer';
   const isLeader = isBrigadeLeaderRole(currentUser.role);
+  const isWarnowWest = activeTenant.id === DEFAULT_TENANT_ID;
+  const ownBrigade = getBrigadeById(currentUser.brigadeId);
+  const ownUnitLabel =
+    currentUser.departmentName || (isWarnowWest ? ownBrigade.shortName : activeTenant.shortName);
+  const canFilterOwnUnit = isWarnowWest || Boolean(currentUser.departmentName);
+
+  const getRowUnitLabel = (row: { brigadeId: BrigadeId; departmentName?: string }) =>
+    row.departmentName || (isWarnowWest ? getBrigadeById(row.brigadeId).name : activeTenant.name);
 
   const [searchTerm, setSearchTerm] = useState('');
+  const [scopeTab, setScopeTab] = useState<'amt' | 'own'>('amt');
+  const [presenceFilter, setPresenceFilter] = useState<'all' | 'online' | 'offline'>('all');
   const [brigadeFilter, setBrigadeFilter] = useState<string>('all');
   const [savingUid, setSavingUid] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'info' | 'error'; text: string } | null>(null);
@@ -145,16 +177,121 @@ export const UsersView: React.FC<UsersViewProps> = ({
     }
   };
 
-  const filteredUsers = users.filter((u) => {
-    const q = searchTerm.toLowerCase();
-    const matchesSearch =
-      u.displayName.toLowerCase().includes(q) ||
-      (u.username || '').toLowerCase().includes(q) ||
-      u.rank.toLowerCase().includes(q) ||
-      getBrigadeById(u.brigadeId).name.toLowerCase().includes(q);
-    const matchesBrigade = brigadeFilter === 'all' || u.brigadeId === brigadeFilter;
-    return matchesSearch && matchesBrigade;
-  });
+  const directoryRows = useMemo<DirectoryRow[]>(() => {
+    const byUid = new Map<string, DirectoryRow>();
+    const presenceByUid = new Map<string, MergedMemberPresence>();
+    for (const p of presenceList) {
+      presenceByUid.set(p.uid, p);
+    }
+
+    // 1. All managed profiles (own brigade for members/leaders, all brigades for admin)
+    for (const u of users) {
+      const p = presenceByUid.get(u.uid);
+      byUid.set(u.uid, {
+        uid: u.uid,
+        displayName: u.displayName,
+        username: u.username,
+        rank: u.rank,
+        brigadeId: u.brigadeId,
+        departmentName: u.departmentName,
+        role: u.role,
+        managedProfile: u,
+        isOnline: p?.isOnline ?? false,
+        activeSection: p?.activeSection ?? '',
+        lastSeenMs: p?.lastSeenMs ?? null,
+        hasLoggedIn: p?.hasLoggedIn ?? false,
+      });
+    }
+
+    // 2. Include Amt-wide members from presenceList so every member can view Amt-wide online/offline status
+    for (const p of presenceList) {
+      if (!byUid.has(p.uid)) {
+        byUid.set(p.uid, {
+          uid: p.uid,
+          displayName: p.displayName,
+          username: p.username,
+          rank: p.rank,
+          brigadeId: p.brigadeId,
+          departmentName: p.departmentName,
+          role: p.role,
+          managedProfile: undefined,
+          isOnline: p.isOnline,
+          activeSection: p.activeSection,
+          lastSeenMs: p.lastSeenMs,
+          hasLoggedIn: p.hasLoggedIn,
+        });
+      }
+    }
+
+    return Array.from(byUid.values()).sort((a, b) => {
+      if (a.isOnline !== b.isOnline) return a.isOnline ? -1 : 1;
+      const aOwn = isWarnowWest
+        ? a.brigadeId === currentUser.brigadeId
+        : Boolean(currentUser.departmentName && a.departmentName === currentUser.departmentName);
+      const bOwn = isWarnowWest
+        ? b.brigadeId === currentUser.brigadeId
+        : Boolean(currentUser.departmentName && b.departmentName === currentUser.departmentName);
+      if (aOwn !== bOwn) return aOwn ? -1 : 1;
+      return a.displayName.localeCompare(b.displayName, 'de');
+    });
+  }, [users, presenceList, isWarnowWest, currentUser.brigadeId, currentUser.departmentName]);
+
+  const scopedRows = useMemo(() => {
+    return directoryRows.filter((row) => {
+      if (scopeTab === 'own' && canFilterOwnUnit) {
+        if (isWarnowWest && row.brigadeId !== currentUser.brigadeId) return false;
+        if (
+          !isWarnowWest &&
+          currentUser.departmentName &&
+          row.departmentName !== currentUser.departmentName
+        ) {
+          return false;
+        }
+      }
+      if (
+        isWarnowWest &&
+        scopeTab === 'amt' &&
+        brigadeFilter !== 'all' &&
+        row.brigadeId !== brigadeFilter
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [
+    directoryRows,
+    scopeTab,
+    canFilterOwnUnit,
+    isWarnowWest,
+    brigadeFilter,
+    currentUser.brigadeId,
+    currentUser.departmentName,
+  ]);
+
+  const presenceCounts = useMemo(() => {
+    let online = 0;
+    let offline = 0;
+    for (const row of scopedRows) {
+      if (row.isOnline) online += 1;
+      else offline += 1;
+    }
+    return { total: scopedRows.length, online, offline };
+  }, [scopedRows]);
+
+  const filteredUsers = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return scopedRows.filter((u) => {
+      if (presenceFilter === 'online' && !u.isOnline) return false;
+      if (presenceFilter === 'offline' && u.isOnline) return false;
+      if (!q) return true;
+      return (
+        u.displayName.toLowerCase().includes(q) ||
+        (u.username || '').toLowerCase().includes(q) ||
+        u.rank.toLowerCase().includes(q) ||
+        getRowUnitLabel(u).toLowerCase().includes(q)
+      );
+    });
+  }, [scopedRows, presenceFilter, searchTerm, isWarnowWest, activeTenant.name]);
 
   const fieldClass =
     'w-full px-3 py-2 text-sm border border-slate-700/90 rounded-lg bg-[#080e1d] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500';
@@ -168,14 +305,14 @@ export const UsersView: React.FC<UsersViewProps> = ({
             Benutzerverwaltung & Rollen
           </h1>
           <p className="text-sm text-slate-400 mt-1">
-            Zugriffsrechte für Administrator ({DESIGNATED_ADMIN_NAME}, FF Stäbelow),
-            Wehrführungen und Einsatzkräfte im Amt Warnow-West.
+            Zugriffsrechte, Rollen und Online-Status für Wehrführungen und Einsatzkräfte in{' '}
+            {activeTenant.name}.
           </p>
         </div>
         <div className="text-xs font-medium text-sky-400">
           {isAdmin
-            ? 'Amtsweiter Zugriff · Alle 7 Ortsfeuerwehren'
-            : `Zuständigkeit · ${getBrigadeById(currentUser.brigadeId).name}`}
+            ? `Amtsweiter Zugriff · ${activeTenant.name}`
+            : `Zuständigkeit · ${ownUnitLabel}`}
         </div>
       </div>
 
@@ -205,7 +342,10 @@ export const UsersView: React.FC<UsersViewProps> = ({
                   <span aria-hidden="true">·</span>
                 </>
               )}
-              <span>{getBrigadeById(currentUser.brigadeId).name}</span>
+              <span>
+                {currentUser.departmentName ||
+                  (isWarnowWest ? getBrigadeById(currentUser.brigadeId).name : activeTenant.name)}
+              </span>
               <span aria-hidden="true">·</span>
               <span className={isAdmin ? 'text-sky-400 font-semibold' : 'text-slate-300'}>
                 {ROLE_LABELS[currentUser.role]}
@@ -288,34 +428,93 @@ export const UsersView: React.FC<UsersViewProps> = ({
         </form>
       </section>
 
-      {/* Member Directory & RBAC Table */}
+      {/* Member Directory, Presence & RBAC Table */}
       <section className="bg-[#0b1224] border border-slate-800/90 rounded-xl overflow-hidden">
-        <div className="p-5 border-b border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="relative flex-1 max-w-md">
-            <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Name, Benutzername, Dienstgrad oder Wehr suchen..."
-              className="w-full pl-9 pr-3 py-2 text-sm border border-slate-700/90 rounded-lg bg-[#080e1d] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
-            />
-          </div>
+        <div className="p-5 border-b border-slate-800 space-y-3">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            {/* Scope Toggle: Gesamtes Amt vs. Meine Wehr */}
+            <div className="flex flex-wrap items-center gap-2">
+              {canFilterOwnUnit && (
+                <div className="inline-flex p-1 bg-[#080e1d] border border-slate-800 rounded-lg">
+                  <button
+                    type="button"
+                    onClick={() => setScopeTab('amt')}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                      scopeTab === 'amt'
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {activeTenant.shortName}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setScopeTab('own')}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                      scopeTab === 'own'
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Meine Wehr ({ownUnitLabel})
+                  </button>
+                </div>
+              )}
 
-          {isAdmin && (
-            <select
-              value={brigadeFilter}
-              onChange={(e) => setBrigadeFilter(e.target.value)}
-              className="px-3 py-2 text-sm border border-slate-700/90 rounded-lg bg-[#080e1d] text-slate-100 focus:outline-none focus:border-blue-500"
-            >
-              <option value="all">Alle Wehren im Amt Warnow-West</option>
-              {BRIGADES.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          )}
+              {/* Online / Offline Filter */}
+              <div className="inline-flex items-center gap-1">
+                {(
+                  [
+                    { id: 'all', label: `Alle (${presenceCounts.total})` },
+                    { id: 'online', label: `Online (${presenceCounts.online})` },
+                    { id: 'offline', label: `Offline (${presenceCounts.offline})` },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setPresenceFilter(tab.id)}
+                    className={`px-2.5 py-1.5 text-xs font-semibold rounded-md border transition-colors whitespace-nowrap font-mono-tabular ${
+                      presenceFilter === tab.id
+                        ? 'bg-[#121d38] border-slate-600 text-white'
+                        : 'bg-[#080e1d] border-slate-800 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Search & Optional Brigade Filter */}
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+              <div className="relative w-full sm:w-64">
+                <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder="Name, Dienstgrad oder Wehr..."
+                  className="w-full pl-9 pr-3 py-2 text-sm border border-slate-700/90 rounded-lg bg-[#080e1d] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+
+              {isWarnowWest && scopeTab === 'amt' && (
+                <select
+                  value={brigadeFilter}
+                  onChange={(e) => setBrigadeFilter(e.target.value)}
+                  className="px-3 py-2 text-sm border border-slate-700/90 rounded-lg bg-[#080e1d] text-slate-100 focus:outline-none focus:border-blue-500"
+                >
+                  <option value="all">Alle Wehren ({activeTenant.name})</option>
+                  {BRIGADES.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          </div>
         </div>
 
         {loading ? (
@@ -326,7 +525,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
           </div>
         ) : filteredUsers.length === 0 ? (
           <div className="p-10 text-center text-sm text-slate-400">
-            Keine registrierten Einsatzkräfte für diese Auswahl gefunden.
+            Keine Einsatzkräfte für diese Auswahl gefunden.
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -335,15 +534,18 @@ export const UsersView: React.FC<UsersViewProps> = ({
                 <tr className="border-b border-slate-800 bg-[#080e1d] text-xs font-semibold text-slate-400">
                   <th className="py-3 px-5">Name, Benutzername & Dienstgrad</th>
                   <th className="py-3 px-4">Ortsfeuerwehr</th>
+                  <th className="py-3 px-4">Online-Status</th>
                   <th className="py-3 px-4">Funktion / Rolle</th>
-                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4">Konto</th>
                   {(isAdmin || isLeader) && <th className="py-3 px-5 text-right">Aktion</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/80 text-sm">
                 {filteredUsers.map((u) => {
+                  const managed = u.managedProfile;
                   const isDesignatedAdmin = isDesignatedMartinBehrens(u.displayName, u.username);
                   const canEditRow =
+                    Boolean(managed) &&
                     u.uid !== currentUser.uid &&
                     (isAdmin ||
                       (isLeader &&
@@ -377,12 +579,12 @@ export const UsersView: React.FC<UsersViewProps> = ({
                       </td>
 
                       <td className="py-3.5 px-4">
-                        {isAdmin && u.uid !== currentUser.uid ? (
+                        {isAdmin && isWarnowWest && managed && u.uid !== currentUser.uid ? (
                           <select
                             disabled={savingUid === u.uid}
                             value={u.brigadeId}
                             onChange={(e) =>
-                              void handleBrigadeChange(u, e.target.value as BrigadeId)
+                              void handleBrigadeChange(managed, e.target.value as BrigadeId)
                             }
                             className="px-2.5 py-1.5 text-xs border border-slate-700/90 rounded-md bg-[#080e1d] text-slate-100 focus:outline-none focus:border-blue-500"
                           >
@@ -393,16 +595,50 @@ export const UsersView: React.FC<UsersViewProps> = ({
                             ))}
                           </select>
                         ) : (
-                          <span className="text-slate-200">{getBrigadeById(u.brigadeId).name}</span>
+                          <span className="text-slate-200">{getRowUnitLabel(u)}</span>
                         )}
                       </td>
 
                       <td className="py-3.5 px-4">
-                        {canEditRow ? (
+                        {u.isOnline ? (
+                          <div>
+                            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400">
+                              <span
+                                className="w-2 h-2 rounded-full bg-emerald-400 shrink-0"
+                                aria-hidden="true"
+                              />
+                              <span>Online</span>
+                            </div>
+                            {u.activeSection && (
+                              <div className="text-[11px] text-slate-400 truncate max-w-[200px]">
+                                {u.activeSection}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <div>
+                            <div className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400">
+                              <span
+                                className="w-2 h-2 rounded-full bg-slate-600 shrink-0"
+                                aria-hidden="true"
+                              />
+                              <span>Offline</span>
+                            </div>
+                            <div className="text-[11px] text-slate-500 font-mono-tabular">
+                              {formatLastSeen(u.lastSeenMs, false, u.hasLoggedIn, presenceNowMs)}
+                            </div>
+                          </div>
+                        )}
+                      </td>
+
+                      <td className="py-3.5 px-4">
+                        {canEditRow && managed ? (
                           <select
                             disabled={savingUid === u.uid}
                             value={u.role}
-                            onChange={(e) => void handleRoleChange(u, e.target.value as UserRole)}
+                            onChange={(e) =>
+                              void handleRoleChange(managed, e.target.value as UserRole)
+                            }
                             className="px-2.5 py-1.5 text-xs border border-slate-700/90 rounded-md bg-[#080e1d] text-slate-100 focus:outline-none focus:border-blue-500"
                           >
                             {isAdmin && (
@@ -433,27 +669,31 @@ export const UsersView: React.FC<UsersViewProps> = ({
                       </td>
 
                       <td className="py-3.5 px-4">
-                        <span
-                          className={
-                            u.status === 'active'
-                              ? 'text-xs font-semibold text-emerald-400'
-                              : 'text-xs font-semibold text-red-400'
-                          }
-                        >
-                          {u.status === 'active' ? 'Aktiv freigeschaltet' : 'Gesperrt'}
-                        </span>
+                        {managed ? (
+                          <span
+                            className={
+                              managed.status === 'active'
+                                ? 'text-xs font-semibold text-emerald-400'
+                                : 'text-xs font-semibold text-red-400'
+                            }
+                          >
+                            {managed.status === 'active' ? 'Aktiv freigeschaltet' : 'Gesperrt'}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-slate-500">Amtsangehörig</span>
+                        )}
                       </td>
 
                       {(isAdmin || isLeader) && (
                         <td className="py-3.5 px-5 text-right">
-                          {canEditRow ? (
+                          {canEditRow && managed ? (
                             <button
                               type="button"
                               disabled={savingUid === u.uid}
-                              onClick={() => void handleToggleStatus(u)}
+                              onClick={() => void handleToggleStatus(managed)}
                               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#080e1d] border border-slate-700/80 rounded-md hover:bg-[#121d38] text-slate-200 transition-colors whitespace-nowrap"
                             >
-                              {u.status === 'active' ? (
+                              {managed.status === 'active' ? (
                                 <>
                                   <UserX className="w-3.5 h-3.5 text-red-400" />
                                   Sperren
