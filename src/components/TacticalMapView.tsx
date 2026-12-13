@@ -724,9 +724,15 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
     setPlacingPayload(null);
     try {
       e.dataTransfer.setData(DND_MIME, payload.symbol.type);
-      if (payload.customLabel) {
-        e.dataTransfer.setData(DND_VEHICLE_MIME, payload.customLabel);
-      }
+      e.dataTransfer.setData(
+        DND_VEHICLE_MIME,
+        JSON.stringify({
+          symbolType: payload.symbol.type,
+          customLabel: payload.customLabel || '',
+          customCallSign: payload.customCallSign || '',
+          customNotes: payload.customNotes || '',
+        })
+      );
       e.dataTransfer.setData('text/plain', payload.customLabel || payload.symbol.type);
       e.dataTransfer.effectAllowed = 'copy';
     } catch {
@@ -760,13 +766,36 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
 
     if (!payload) {
       const symbolType = e.dataTransfer.getData(DND_MIME) || e.dataTransfer.getData('text/plain');
-      const customVeh = e.dataTransfer.getData(DND_VEHICLE_MIME);
-      if (!symbolType) return;
-      payload = {
-        symbol: getTacticalSymbol(symbolType),
-        customLabel: customVeh || undefined,
-        customCallSign: customVeh || undefined,
-      };
+      const rawVeh = e.dataTransfer.getData(DND_VEHICLE_MIME);
+      if (rawVeh) {
+        try {
+          const parsed = JSON.parse(rawVeh) as {
+            symbolType?: string;
+            customLabel?: string;
+            customCallSign?: string;
+            customNotes?: string;
+          };
+          payload = {
+            symbol: getTacticalSymbol(parsed.symbolType || symbolType),
+            customLabel: parsed.customLabel || undefined,
+            customCallSign: parsed.customCallSign || undefined,
+            customNotes: parsed.customNotes || undefined,
+          };
+        } catch {
+          if (symbolType) {
+            payload = {
+              symbol: getTacticalSymbol(symbolType),
+              customLabel: rawVeh || undefined,
+              customCallSign: rawVeh || undefined,
+            };
+          }
+        }
+      } else if (symbolType) {
+        payload = {
+          symbol: getTacticalSymbol(symbolType),
+        };
+      }
+      if (!payload) return;
     }
 
     const rect = mapContainerRef.current?.getBoundingClientRect();

@@ -161,6 +161,8 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Vehicle | null>(null);
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [uploadingRowId, setUploadingRowId] = useState<string | null>(null);
   const [rowUploadError, setRowUploadError] = useState<string | null>(null);
@@ -379,6 +381,7 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
     setImageUrl('');
     setImageUrlInput('');
     setImageError(null);
+    setFormError(null);
     setModalOpen(true);
   };
 
@@ -407,6 +410,7 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
     setImageUrl(existingImg);
     setImageUrlInput(existingImg.startsWith('https://') ? existingImg : '');
     setImageError(null);
+    setFormError(null);
     setModalOpen(true);
   };
 
@@ -484,6 +488,9 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
         deleted: false,
       });
       await onRefresh();
+      setSaveNotice(
+        `Fahrzeuggrafik für „${target.vehicleType}${target.callSign ? ` (${target.callSign})` : ''}“ gespeichert — wird automatisch auf der Lagekarte verwendet.`
+      );
     } catch (err) {
       setRowUploadError(
         err instanceof Error
@@ -517,6 +524,7 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setFormError(null);
     try {
       const effectiveTenantId = isAdmin ? formTenantId : editing?.tenantId || DEFAULT_TENANT_ID;
       const effectiveTenantMeta = PREPARED_TENANTS.find((t) => t.id === effectiveTenantId);
@@ -533,6 +541,7 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
           ? editing.brigadeId
           : currentUser.brigadeId;
 
+      const safeImage = isSafeVehicleImageUrl(imageUrl) ? imageUrl : '';
       const payload: Omit<Vehicle, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'> = {
         callSign: callSign.trim(),
         vehicleType: vehicleType.trim() || 'HLF 20',
@@ -551,7 +560,7 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
         municipality: formMunicipality.trim() || effectiveTenantMeta?.seat || '',
         fireDepartment: effectiveDept,
         buildYear: buildYear.trim(),
-        imageUrl: isSafeVehicleImageUrl(imageUrl) ? imageUrl : '',
+        imageUrl: safeImage,
         deleted: false,
       };
 
@@ -562,6 +571,17 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
       }
       setModalOpen(false);
       await onRefresh();
+      setSaveNotice(
+        safeImage
+          ? `Fahrzeug „${payload.vehicleType}${payload.callSign ? ` (${payload.callSign})` : ''}“ inkl. Fahrzeuggrafik gespeichert — auf der Lagekarte aktiv.`
+          : `Fahrzeug „${payload.vehicleType}${payload.callSign ? ` (${payload.callSign})` : ''}“ gespeichert.`
+      );
+    } catch (err) {
+      setFormError(
+        err instanceof Error
+          ? err.message
+          : 'Änderungen konnten nicht gespeichert werden. Bitte erneut versuchen.'
+      );
     } finally {
       setSaving(false);
     }
@@ -625,6 +645,20 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
             onClick={() => setRowUploadError(null)}
             className="text-red-300 hover:text-white"
             aria-label="Hinweis schließen"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {saveNotice && (
+        <div className="px-4 py-3 rounded-xl bg-emerald-950/60 border border-emerald-500/50 text-xs text-emerald-200 flex items-center justify-between gap-3">
+          <span>{saveNotice}</span>
+          <button
+            type="button"
+            onClick={() => setSaveNotice(null)}
+            className="text-emerald-300 hover:text-white"
+            aria-label="Meldung schließen"
           >
             <X className="w-4 h-4" />
           </button>
@@ -1470,6 +1504,12 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
                   className={fieldClass}
                 />
               </div>
+
+              {formError && (
+                <div className="px-3.5 py-2.5 rounded-lg bg-red-950/70 border border-red-500/60 text-xs text-red-200">
+                  {formError}
+                </div>
+              )}
 
               <div className="pt-3 border-t border-slate-800 flex items-center justify-end gap-3">
                 <button

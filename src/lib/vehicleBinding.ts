@@ -1,5 +1,6 @@
 import { getBrigadeById } from '../data/warnowWest';
 import { TacticalMarker, Vehicle } from '../types';
+import { isSafeVehicleImageUrl } from './vehicleImage';
 
 const VEHICLE_TAG_REGEX = /\[#v:([a-zA-Z0-9_-]+)\]/;
 
@@ -200,14 +201,16 @@ export function buildMarkerVehicleMap(
   const byId = new Map<string, Vehicle>();
   const byNormCallSign = new Map<string, Vehicle>();
   const byLowerLabel = new Map<string, Vehicle>();
+  const byBrigadeAndType = new Map<string, Vehicle>();
 
   for (const v of vehicles) {
     byId.set(v.id, v);
+    const hasValidImg = isSafeVehicleImageUrl(v.imageUrl);
 
     const vNorm = normalizeCallSign(v.callSign);
     if (vNorm) {
       const existing = byNormCallSign.get(vNorm);
-      if (!existing || (!existing.imageUrl && v.imageUrl)) {
+      if (!existing || (!isSafeVehicleImageUrl(existing.imageUrl) && hasValidImg)) {
         byNormCallSign.set(vNorm, v);
       }
     }
@@ -215,22 +218,33 @@ export function buildMarkerVehicleMap(
     const primaryLabel = getVehiclePrimaryTitle(v).trim().toLowerCase();
     if (primaryLabel) {
       const existing = byLowerLabel.get(primaryLabel);
-      if (!existing || (!existing.imageUrl && v.imageUrl)) {
+      if (!existing || (!isSafeVehicleImageUrl(existing.imageUrl) && hasValidImg)) {
         byLowerLabel.set(primaryLabel, v);
       }
+    }
+
+    const bTypeKey = `${v.brigadeId}::${v.vehicleType.trim().toLowerCase()}`;
+    const existingBType = byBrigadeAndType.get(bTypeKey);
+    if (!existingBType || (!isSafeVehicleImageUrl(existingBType.imageUrl) && hasValidImg)) {
+      byBrigadeAndType.set(bTypeKey, v);
     }
   }
 
   for (const m of markers) {
+    // 1. Direct [#v:<id>] tag match
     const tagId = extractVehicleIdTag(m.notes);
     if (tagId) {
       const direct = byId.get(tagId);
       if (direct) {
-        // If direct vehicle has no graphic, check if a duplicate callSign sibling has one
-        if (!direct.imageUrl) {
+        if (!isSafeVehicleImageUrl(direct.imageUrl)) {
           const vNorm = normalizeCallSign(direct.callSign);
           const siblingWithImg = vNorm ? byNormCallSign.get(vNorm) : undefined;
-          map.set(m.id, siblingWithImg?.imageUrl ? siblingWithImg : direct);
+          map.set(
+            m.id,
+            siblingWithImg && isSafeVehicleImageUrl(siblingWithImg.imageUrl)
+              ? siblingWithImg
+              : direct
+          );
         } else {
           map.set(m.id, direct);
         }
@@ -238,6 +252,7 @@ export function buildMarkerVehicleMap(
       }
     }
 
+    // 2. Normalized BOS radio callSign match
     const mNorm = normalizeCallSign(m.callSign);
     if (mNorm) {
       const csMatch = byNormCallSign.get(mNorm);
@@ -247,11 +262,31 @@ export function buildMarkerVehicleMap(
       }
     }
 
+    // 3. CallSign embedded inside marker label (e.g. if user typed callSign into label)
+    const labelNorm = normalizeCallSign(m.label);
+    if (labelNorm) {
+      const lblCsMatch = byNormCallSign.get(labelNorm);
+      if (lblCsMatch) {
+        map.set(m.id, lblCsMatch);
+        continue;
+      }
+    }
+
+    // 4. Exact primary label match
     const lbl = (m.label || '').trim().toLowerCase();
     if (lbl) {
       const lblMatch = byLowerLabel.get(lbl);
       if (lblMatch) {
         map.set(m.id, lblMatch);
+        continue;
+      }
+    }
+
+    // 5. Fallback for unit markers matching brigadeId + vehicleType that have a custom graphic
+    if (m.category === 'einheiten' && lbl) {
+      const bTypeMatch = byBrigadeAndType.get(`${m.brigadeId}::${lbl}`);
+      if (bTypeMatch && isSafeVehicleImageUrl(bTypeMatch.imageUrl)) {
+        map.set(m.id, bTypeMatch);
       }
     }
   }

@@ -510,7 +510,11 @@ service cloud.firestore {
     }
 
     match /vehicles/{vehicleId} {
-      allow get: if isValidId(vehicleId) && canAccessBrigadeOrAmt(existing().brigadeId, existing().scope);
+      allow get: if isValidId(vehicleId) && (
+        resource == null
+          ? (isAdmin() || isActiveMember())
+          : canAccessBrigadeOrAmt(existing().brigadeId, existing().scope)
+      );
       allow list: if isAdmin() || (
         isActiveMember() && (
           existing().scope == 'amt' ||

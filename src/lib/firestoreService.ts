@@ -498,10 +498,33 @@ export async function updateUserProfileRecord(
 // =============================================================================
 export async function listVehicles(
   profile: UserProfile,
-  workMode: WorkScope,
-  selectedBrigadeId: BrigadeId
+  _workMode: WorkScope,
+  _selectedBrigadeId: BrigadeId
 ): Promise<Vehicle[]> {
-  return fetchScopedCollection<Vehicle>('vehicles', profile, workMode, selectedBrigadeId, 250);
+  const path = 'vehicles';
+  const colRef = collection(db, path);
+  const isAdmin = profile.role === 'amtswehrfuehrer';
+  try {
+    if (isAdmin) {
+      const q = query(colRef, limit(500));
+      const snap = await getDocs(q);
+      return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Vehicle, 'id'>) }) as Vehicle);
+    }
+
+    const qAmt = query(colRef, where('scope', '==', 'amt'), limit(500));
+    const qOwn = query(colRef, where('brigadeId', '==', profile.brigadeId), limit(500));
+    const [snapAmt, snapOwn] = await Promise.all([getDocs(qAmt), getDocs(qOwn)]);
+    const merged: Record<string, Vehicle> = {};
+    for (const d of snapAmt.docs) {
+      merged[d.id] = { id: d.id, ...(d.data() as Omit<Vehicle, 'id'>) } as Vehicle;
+    }
+    for (const d of snapOwn.docs) {
+      merged[d.id] = { id: d.id, ...(d.data() as Omit<Vehicle, 'id'>) } as Vehicle;
+    }
+    return Object.values(merged);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
 }
 
 function buildSanitizedVehiclePayload(

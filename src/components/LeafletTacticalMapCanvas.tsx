@@ -70,15 +70,24 @@ function createBaseLayers(mapTypeId: TacticalMapTypeId): L.TileLayer[] {
       L.tileLayer(
         'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
         {
-          attribution: '&copy; Esri World Imagery &amp; OpenStreetMap',
+          attribution: '&copy; Esri World Imagery',
           maxZoom: 19,
         }
       ),
-      L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}{r}.png', {
-        subdomains: 'abcd',
-        maxZoom: 19,
-        pane: 'overlayPane',
-      }),
+      L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
+        {
+          maxZoom: 19,
+          pane: 'overlayPane',
+        }
+      ),
+      L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+        {
+          maxZoom: 19,
+          pane: 'overlayPane',
+        }
+      ),
     ];
   }
 
@@ -132,7 +141,7 @@ function buildTacticalMarkerIcon(
   const hasCustomImage = isSafeVehicleImageUrl(customImageUrl);
   const rotationDeg = Number(m.rotation) || 0;
   const visualMarkup = hasCustomImage
-    ? `<img src="${escapeHtml(customImageUrl)}" alt="${escapeHtml(bottomLabel)}" style="max-width:74px;max-height:48px;width:auto;height:auto;object-fit:contain;display:block;transform:rotate(${rotationDeg}deg);filter:drop-shadow(0 2px 6px rgba(0,0,0,0.75));" />`
+    ? `<img src="${escapeHtml(customImageUrl)}" alt="${escapeHtml(bottomLabel)}" style="width:78px;height:48px;max-width:none;object-fit:contain;display:block;flex-shrink:0;transform:rotate(${rotationDeg}deg);filter:drop-shadow(0 2px 6px rgba(0,0,0,0.75));" />`
     : renderToStaticMarkup(
         <TacticalSymbolSvg
           symbolType={m.symbolType}
@@ -154,9 +163,9 @@ function buildTacticalMarkerIcon(
     : '';
 
   const html = `
-    <div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-55%);cursor:grab;">
+    <div style="width:max-content;display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-55%);cursor:grab;">
       ${callSignBadge}
-      <div style="transform:${isSelected ? 'scale(1.1)' : 'scale(1)'};${
+      <div style="display:flex;align-items:center;justify-content:center;flex-shrink:0;transform:${isSelected ? 'scale(1.1)' : 'scale(1)'};${
         hasCustomImage ? '' : 'filter:drop-shadow(0 2px 4px rgba(0,0,0,0.55));'
       }">
         ${visualMarkup}
