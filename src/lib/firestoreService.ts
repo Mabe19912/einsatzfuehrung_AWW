@@ -500,27 +500,45 @@ export async function listVehicles(
   workMode: WorkScope,
   selectedBrigadeId: BrigadeId
 ): Promise<Vehicle[]> {
-  return fetchScopedCollection<Vehicle>('vehicles', profile, workMode, selectedBrigadeId, 100);
+  return fetchScopedCollection<Vehicle>('vehicles', profile, workMode, selectedBrigadeId, 250);
+}
+
+function buildSanitizedVehiclePayload(
+  data: Omit<Vehicle, 'id' | 'createdBy' | 'createdAt' | 'updatedAt' | 'isCatalog'>
+) {
+  const payload: Record<string, unknown> = {
+    callSign: clampString(data.callSign, 80),
+    vehicleType: clampString(data.vehicleType, 60) || 'Einsatzfahrzeug',
+    licensePlate: clampString(data.licensePlate, 30),
+    brigadeId: data.brigadeId,
+    scope: data.scope,
+    fmsStatus: data.fmsStatus || '2',
+    crewSize: clampString(data.crewSize, 20),
+    waterLiters: Math.min(30000, Math.max(0, Number(data.waterLiters) || 0)),
+    foamLiters: Math.min(5000, Math.max(0, Number(data.foamLiters) || 0)),
+    equipment: clampString(data.equipment, 400),
+    notes: clampString(data.notes, 500),
+  };
+
+  if (data.tenantId !== undefined) payload.tenantId = clampString(data.tenantId, 64);
+  if (data.amtName !== undefined) payload.amtName = clampString(data.amtName, 120);
+  if (data.municipality !== undefined) payload.municipality = clampString(data.municipality, 100);
+  if (data.fireDepartment !== undefined) payload.fireDepartment = clampString(data.fireDepartment, 120);
+  if (data.buildYear !== undefined) payload.buildYear = clampString(data.buildYear, 10);
+  if (data.paCount !== undefined) payload.paCount = Math.min(30, Math.max(0, Number(data.paCount) || 0));
+  if (data.deleted !== undefined) payload.deleted = Boolean(data.deleted);
+
+  return payload;
 }
 
 export async function createVehicle(
   uid: string,
-  data: Omit<Vehicle, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
+  data: Omit<Vehicle, 'id' | 'createdBy' | 'createdAt' | 'updatedAt' | 'isCatalog'>
 ): Promise<string> {
   const path = 'vehicles';
   try {
     const ref = await addDoc(collection(db, path), {
-      callSign: clampString(data.callSign, 80),
-      vehicleType: clampString(data.vehicleType, 40),
-      licensePlate: clampString(data.licensePlate, 30),
-      brigadeId: data.brigadeId,
-      scope: data.scope,
-      fmsStatus: data.fmsStatus,
-      crewSize: clampString(data.crewSize, 20) || '1/8',
-      waterLiters: Math.min(30000, Math.max(0, Number(data.waterLiters) || 0)),
-      foamLiters: Math.min(5000, Math.max(0, Number(data.foamLiters) || 0)),
-      equipment: clampString(data.equipment, 400),
-      notes: clampString(data.notes, 500),
+      ...buildSanitizedVehiclePayload(data),
       createdBy: uid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -533,13 +551,13 @@ export async function createVehicle(
 
 export async function updateVehicle(
   id: string,
-  updates: Partial<Omit<Vehicle, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>>
+  updates: Partial<Omit<Vehicle, 'id' | 'createdBy' | 'createdAt' | 'updatedAt' | 'isCatalog'>>
 ): Promise<void> {
   const path = `vehicles/${id}`;
   try {
     const clean: Record<string, unknown> = { updatedAt: serverTimestamp() };
     if (updates.callSign !== undefined) clean.callSign = clampString(updates.callSign, 80);
-    if (updates.vehicleType !== undefined) clean.vehicleType = clampString(updates.vehicleType, 40);
+    if (updates.vehicleType !== undefined) clean.vehicleType = clampString(updates.vehicleType, 60);
     if (updates.licensePlate !== undefined) clean.licensePlate = clampString(updates.licensePlate, 30);
     if (updates.brigadeId !== undefined) clean.brigadeId = updates.brigadeId;
     if (updates.scope !== undefined) clean.scope = updates.scope;
@@ -551,9 +569,45 @@ export async function updateVehicle(
       clean.foamLiters = Math.min(5000, Math.max(0, Number(updates.foamLiters) || 0));
     if (updates.equipment !== undefined) clean.equipment = clampString(updates.equipment, 400);
     if (updates.notes !== undefined) clean.notes = clampString(updates.notes, 500);
+    if (updates.tenantId !== undefined) clean.tenantId = clampString(updates.tenantId, 64);
+    if (updates.amtName !== undefined) clean.amtName = clampString(updates.amtName, 120);
+    if (updates.municipality !== undefined) clean.municipality = clampString(updates.municipality, 100);
+    if (updates.fireDepartment !== undefined) clean.fireDepartment = clampString(updates.fireDepartment, 120);
+    if (updates.buildYear !== undefined) clean.buildYear = clampString(updates.buildYear, 10);
+    if (updates.paCount !== undefined)
+      clean.paCount = Math.min(30, Math.max(0, Number(updates.paCount) || 0));
+    if (updates.deleted !== undefined) clean.deleted = Boolean(updates.deleted);
     await updateDoc(doc(db, 'vehicles', id), clean);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+/**
+ * Persists edits to either an existing Firestore vehicle OR a catalog vehicle
+ * (creating its Firestore override document with the same ID if not yet present).
+ */
+export async function upsertVehicle(
+  uid: string,
+  vehicleId: string,
+  data: Omit<Vehicle, 'id' | 'createdBy' | 'createdAt' | 'updatedAt' | 'isCatalog'>
+): Promise<void> {
+  const path = `vehicles/${vehicleId}`;
+  try {
+    const docRef = doc(db, 'vehicles', vehicleId);
+    const snap = await getDoc(docRef);
+    if (snap.exists()) {
+      await updateVehicle(vehicleId, data);
+    } else {
+      await setDoc(docRef, {
+        ...buildSanitizedVehiclePayload(data),
+        createdBy: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 
@@ -563,6 +617,33 @@ export async function deleteVehicle(id: string): Promise<void> {
     await deleteDoc(doc(db, 'vehicles', id));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function deleteOrHideVehicle(uid: string, vehicle: Vehicle): Promise<void> {
+  if (vehicle.isCatalog) {
+    await upsertVehicle(uid, vehicle.id, {
+      callSign: vehicle.callSign,
+      vehicleType: vehicle.vehicleType,
+      licensePlate: vehicle.licensePlate || '',
+      brigadeId: vehicle.brigadeId,
+      scope: vehicle.scope,
+      fmsStatus: '2',
+      crewSize: vehicle.crewSize || '',
+      waterLiters: vehicle.waterLiters || 0,
+      foamLiters: vehicle.foamLiters || 0,
+      equipment: vehicle.equipment || '',
+      notes: vehicle.notes || '',
+      tenantId: vehicle.tenantId,
+      amtName: vehicle.amtName,
+      municipality: vehicle.municipality,
+      fireDepartment: vehicle.fireDepartment,
+      buildYear: vehicle.buildYear,
+      paCount: vehicle.paCount,
+      deleted: true,
+    });
+  } else {
+    await deleteVehicle(vehicle.id);
   }
 }
 

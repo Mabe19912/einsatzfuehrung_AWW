@@ -6,6 +6,7 @@ import {
   MapPin,
   Pencil,
   Plus,
+  Radio,
   Search,
   Trash2,
   X,
@@ -21,12 +22,22 @@ import {
   getBrigadeById,
   isBrigadeLeaderRole,
 } from '../data/warnowWest';
+import { DEFAULT_TENANT_ID } from '../data/tenants';
 import {
   createIncident,
   createTacticalMarker,
   deleteIncident,
   updateIncident,
 } from '../lib/firestoreService';
+import {
+  buildBoundMarkersMap,
+  encodeVehicleIdTag,
+  getVehicleAmtLabel,
+  getVehicleDepartmentLabel,
+  getVehicleIncidentToken,
+  getVehiclePrimaryTitle,
+  stripVehicleIdTag,
+} from '../lib/vehicleBinding';
 import {
   BrigadeId,
   IncidentReport,
@@ -167,6 +178,38 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
   const [lat, setLat] = useState(54.0535);
   const [lng, setLng] = useState(12.0615);
   const [autoSeedMapSymbols, setAutoSeedMapSymbols] = useState(true);
+  const [modalVehicleSearch, setModalVehicleSearch] = useState('');
+
+  const boundMap = useMemo(() => buildBoundMarkersMap(vehicles, markers), [vehicles, markers]);
+
+  const tenantFirstVehicles = useMemo(() => {
+    return [...vehicles].sort((a, b) => {
+      const aHome = (a.tenantId || DEFAULT_TENANT_ID) === DEFAULT_TENANT_ID ? 0 : 1;
+      const bHome = (b.tenantId || DEFAULT_TENANT_ID) === DEFAULT_TENANT_ID ? 0 : 1;
+      if (aHome !== bHome) return aHome - bHome;
+      const aBound = boundMap.has(a.id) ? 0 : 1;
+      const bBound = boundMap.has(b.id) ? 0 : 1;
+      if (aBound !== bBound) return aBound - bBound;
+      const da = getVehicleDepartmentLabel(a);
+      const db = getVehicleDepartmentLabel(b);
+      if (da !== db) return da.localeCompare(db, 'de');
+      return a.vehicleType.localeCompare(b.vehicleType, 'de');
+    });
+  }, [vehicles, boundMap]);
+
+  const modalFilteredVehicles = useMemo(() => {
+    const q = modalVehicleSearch.trim().toLowerCase();
+    if (!q) return tenantFirstVehicles.slice(0, 60);
+    return tenantFirstVehicles
+      .filter(
+        (v) =>
+          v.callSign.toLowerCase().includes(q) ||
+          v.vehicleType.toLowerCase().includes(q) ||
+          getVehicleDepartmentLabel(v).toLowerCase().includes(q) ||
+          getVehicleAmtLabel(v).toLowerCase().includes(q)
+      )
+      .slice(0, 60);
+  }, [tenantFirstVehicles, modalVehicleSearch]);
 
   const markersByIncident = useMemo(() => {
     const map: Record<string, TacticalMarker[]> = {};
@@ -218,6 +261,7 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
     setLat(bMeta.lat);
     setLng(bMeta.lng);
     setAutoSeedMapSymbols(true);
+    setModalVehicleSearch('');
     setModalOpen(true);
   };
 
@@ -250,6 +294,7 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
     setLat(inc.lat);
     setLng(inc.lng);
     setAutoSeedMapSymbols(false);
+    setModalVehicleSearch('');
     setModalOpen(true);
   };
 
@@ -355,17 +400,23 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
             }),
           ];
 
-          involvedVehicles.slice(0, 6).forEach((callSign, idx) => {
-            const matchedVeh = vehicles.find((v) => v.callSign === callSign);
+          involvedVehicles.slice(0, 6).forEach((token, idx) => {
+            const matchedVeh = vehicles.find(
+              (v) => getVehicleIncidentToken(v) === token || (v.callSign && v.callSign === token)
+            );
             const symType = matchedVeh ? mapVehicleTypeToSymbol(matchedVeh.vehicleType) : 'HLF';
             const pt = computeOffsetCoords(lat, lng, idx + 1);
+            const baseNote = `Eingesetztes Mittel aus Einsatznotiz ${incidentNumber}`;
+            const markerNote = matchedVeh
+              ? `${baseNote} ${encodeVehicleIdTag(matchedVeh.id)}`
+              : baseNote;
             seedCalls.push(
               createTacticalMarker(currentUser.uid, {
                 symbolType: symType,
                 category: 'einheiten',
-                label: matchedVeh ? `${matchedVeh.vehicleType} (${callSign})` : callSign,
-                callSign,
-                notes: `Eingesetztes Mittel aus Einsatznotiz ${incidentNumber}`,
+                label: matchedVeh ? getVehiclePrimaryTitle(matchedVeh) : token,
+                callSign: matchedVeh ? matchedVeh.callSign : token,
+                notes: markerNote,
                 lat: pt.lat,
                 lng: pt.lng,
                 rotation: 0,
@@ -419,7 +470,7 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
     const veh = vehicles.find((v) => v.id === selection);
     if (!veh) return;
     setQuickSymbolType(mapVehicleTypeToSymbol(veh.vehicleType));
-    setQuickLabel(`${veh.vehicleType} · ${veh.callSign}`);
+    setQuickLabel(getVehiclePrimaryTitle(veh));
   };
 
   const handleQuickCoupleSubmit = async (e: React.FormEvent, inc: IncidentReport) => {
@@ -438,12 +489,16 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
 
       if (quickPlaceOnMap) {
         const pt = computeOffsetCoords(inc.lat, inc.lng, existingCount + 1);
+        const baseNote = finalNote || `Eingefügt über Einsatznotiz ${inc.incidentNumber}`;
+        const markerNotes = chosenVehicle
+          ? `${baseNote} ${encodeVehicleIdTag(chosenVehicle.id)}`.slice(0, 500)
+          : baseNote.slice(0, 500);
         await createTacticalMarker(currentUser.uid, {
           symbolType: symDef.type,
           category: symDef.category,
           label: finalLabel,
           callSign: chosenVehicle?.callSign || '',
-          notes: finalNote || `Eingefügt über Einsatznotiz ${inc.incidentNumber}`,
+          notes: markerNotes,
           lat: pt.lat,
           lng: pt.lng,
           rotation: 0,
@@ -461,7 +516,7 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
       const nextSummary = inc.summary ? `${inc.summary}\n${entryLine}` : entryLine;
 
       const nextVehicles = [...(inc.involvedVehicles || [])];
-      const vehicleEntry = chosenVehicle?.callSign || catalogType;
+      const vehicleEntry = chosenVehicle ? getVehicleIncidentToken(chosenVehicle) : catalogType;
       if (vehicleEntry && !nextVehicles.includes(vehicleEntry) && nextVehicles.length < 30) {
         nextVehicles.push(vehicleEntry);
       }
@@ -491,10 +546,12 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
       const timestamp = formatNowClock();
       const parts: string[] = [];
       if (linkedMarkers.length > 0) {
-        const items = linkedMarkers.map(
-          (m) =>
-            `${m.label}${m.callSign ? ` (${m.callSign})` : ''}${m.notes ? `: ${m.notes}` : ''}`
-        );
+        const items = linkedMarkers.map((m) => {
+          const cleanNote = stripVehicleIdTag(m.notes);
+          return `${m.label}${m.callSign ? ` (${m.callSign})` : ''}${
+            cleanNote ? `: ${cleanNote}` : ''
+          }`;
+        });
         parts.push(`Zeichen/Mittel: ${items.join('; ')}`);
       }
       if (linkedDrawings.length > 0) {
@@ -844,9 +901,9 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
                                         <div className="text-[11px] text-slate-400 truncate">
                                           {TACTICAL_CATEGORY_LABELS[m.category]}
                                         </div>
-                                        {m.notes && (
+                                        {stripVehicleIdTag(m.notes) && (
                                           <div className="text-[11px] text-slate-300 mt-0.5 line-clamp-2">
-                                            {m.notes}
+                                            {stripVehicleIdTag(m.notes)}
                                           </div>
                                         )}
                                       </div>
@@ -887,7 +944,7 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
                               <div>
                                 <label className="block text-[11px] font-semibold text-slate-300 mb-1">
-                                  Fahrzeug / Fachdienst (FW, RD, KatS, Bestatter …)
+                                  Fahrzeug / Fachdienst (LK Rostock, RD, KatS …)
                                 </label>
                                 <select
                                   value={quickVehicleId}
@@ -895,15 +952,31 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
                                   className="w-full px-2.5 py-1.5 text-xs border border-slate-700 rounded-md bg-[#0b1224] text-slate-100 focus:outline-none focus:border-blue-500"
                                 >
                                   <option value="">Freie Maßnahme / Manuell wählen</option>
-                                  {vehicles.length > 0 && (
-                                    <optgroup label="Eigener Fuhrpark Amt Warnow-West">
-                                      {vehicles.map((v) => (
+                                  <optgroup label="Amt Warnow-West">
+                                    {tenantFirstVehicles
+                                      .filter((v) => (v.tenantId || DEFAULT_TENANT_ID) === DEFAULT_TENANT_ID)
+                                      .map((v) => (
                                         <option key={v.id} value={v.id}>
-                                          {v.callSign} ({v.vehicleType})
+                                          {boundMap.has(v.id) ? '● [Im Einsatz gebunden] ' : ''}
+                                          {v.vehicleType}
+                                          {v.callSign ? ` · ${v.callSign}` : ''} ({getVehicleDepartmentLabel(v)})
                                         </option>
                                       ))}
-                                    </optgroup>
-                                  )}
+                                  </optgroup>
+                                  <optgroup label="Weitere Wehren Landkreis Rostock">
+                                    {tenantFirstVehicles
+                                      .filter(
+                                        (v) =>
+                                          (v.tenantId || DEFAULT_TENANT_ID) !== DEFAULT_TENANT_ID &&
+                                          Boolean(v.callSign)
+                                      )
+                                      .map((v) => (
+                                        <option key={v.id} value={v.id}>
+                                          {boundMap.has(v.id) ? '● [Im Einsatz gebunden] ' : ''}
+                                          {v.vehicleType} · {v.callSign} ({getVehicleDepartmentLabel(v)})
+                                        </option>
+                                      ))}
+                                  </optgroup>
                                   {VEHICLE_TYPE_GROUPS.map((grp) => (
                                     <optgroup key={grp.group} label={grp.group}>
                                       {grp.types.map((t) => (
@@ -1263,41 +1336,70 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Eingesetzte Fahrzeuge / Mittel
+                    Eingesetzte Fahrzeuge / Mittel ({involvedVehicles.length} gewählt)
                   </label>
-                  <div className="border border-slate-700/90 bg-[#080e1d] rounded-lg p-3 max-h-36 overflow-y-auto space-y-1.5">
-                    {vehicles.length === 0 ? (
-                      <div className="text-xs text-slate-500">
-                        Noch keine Fahrzeuge im Fuhrpark hinterlegt.
-                      </div>
-                    ) : (
-                      vehicles.map((v) => (
-                        <label
-                          key={v.id}
-                          className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={involvedVehicles.includes(v.callSign)}
-                            onChange={() => toggleVehicle(v.callSign)}
-                            className="rounded border-slate-600 accent-blue-500 shrink-0"
-                          />
-                          <TacticalSymbolSvg
-                            symbolType={mapVehicleTypeToSymbol(v.vehicleType)}
-                            badgeText={v.vehicleType}
-                            size={20}
-                          />
-                          <span className="truncate">
-                            <span className="font-mono-tabular font-semibold text-sky-300">
-                              {v.callSign}
-                            </span>{' '}
-                            <span className="text-slate-400">
-                              ({v.vehicleType} · {getBrigadeById(v.brigadeId).shortName})
-                            </span>
-                          </span>
-                        </label>
-                      ))
-                    )}
+                  <div className="border border-slate-700/90 bg-[#080e1d] rounded-lg overflow-hidden">
+                    <div className="p-2 border-b border-slate-800">
+                      <input
+                        type="text"
+                        value={modalVehicleSearch}
+                        onChange={(e) => setModalVehicleSearch(e.target.value)}
+                        placeholder="Landkreis Rostock suchen (Feuerwehr, Funkruf, Typ)..."
+                        className="w-full px-2.5 py-1 text-xs border border-slate-700 rounded bg-[#0b1224] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
+                    <div className="p-2.5 max-h-36 overflow-y-auto space-y-1.5">
+                      {modalFilteredVehicles.length === 0 ? (
+                        <div className="text-xs text-slate-500">
+                          Keine passenden Fahrzeuge gefunden.
+                        </div>
+                      ) : (
+                        modalFilteredVehicles.map((v) => {
+                          const token = getVehicleIncidentToken(v);
+                          const isBound = boundMap.has(v.id);
+                          return (
+                            <label
+                              key={v.id}
+                              className={`flex items-center gap-2 text-xs cursor-pointer px-1.5 py-1 rounded ${
+                                isBound
+                                  ? 'bg-amber-950/55 border border-amber-500/45 text-amber-100'
+                                  : 'text-slate-200 hover:bg-slate-800/40'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={involvedVehicles.includes(token)}
+                                onChange={() => toggleVehicle(token)}
+                                className="rounded border-slate-600 accent-blue-500 shrink-0"
+                              />
+                              <TacticalSymbolSvg
+                                symbolType={mapVehicleTypeToSymbol(v.vehicleType)}
+                                badgeText={v.vehicleType}
+                                size={20}
+                              />
+                              <span className="truncate flex-1">
+                                <span
+                                  className={`font-mono-tabular font-semibold ${
+                                    isBound ? 'text-amber-300' : 'text-sky-300'
+                                  }`}
+                                >
+                                  {v.callSign || v.vehicleType}
+                                </span>{' '}
+                                <span className="text-slate-400">
+                                  ({v.vehicleType} · {getVehicleDepartmentLabel(v)})
+                                </span>
+                              </span>
+                              {isBound && (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-300 shrink-0">
+                                  <Radio className="w-3 h-3" />
+                                  Gebunden
+                                </span>
+                              )}
+                            </label>
+                          );
+                        })
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>

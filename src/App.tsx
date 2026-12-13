@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   User as FirebaseUser,
   onAuthStateChanged,
@@ -39,6 +39,8 @@ import {
   saveTenantConfig,
   seedAmtWarnowWestBaseline,
 } from './lib/firestoreService';
+import { mergeCatalogWithFirestoreVehicles } from './lib/vehicleBinding';
+import { ROSTOCK_VEHICLES_CATALOG } from './data/rostockVehiclesCatalog';
 import {
   APP_BRAND_NAME,
   LOCAL_BRIGADES,
@@ -95,7 +97,7 @@ const SECTION_BREADCRUMBS: Record<AppSection, string> = {
   dashboard: 'Startseite & Aktuelles',
   map: 'Lagekarte (DV 102)',
   incidents: 'Einsatzberichte-Notizen',
-  vehicles: 'Fahrzeugverwaltung & FMS',
+  vehicles: 'Fahrzeugverwaltung (LK Rostock)',
   hazmat: 'Gefahrgutdatenbank (ADR / UN)',
   hydrants: 'Hydranten Karte (OpenFireMap)',
   rescueSheets: 'Rettungskarten (VU / ISO 17840)',
@@ -140,6 +142,7 @@ function AppContent() {
   // Cross-view triggers
   const [openNewIncidentFlag, setOpenNewIncidentFlag] = useState(false);
   const [focusedIncidentId, setFocusedIncidentId] = useState<string | null>(null);
+  const [pendingVehicleToPlace, setPendingVehicleToPlace] = useState<Vehicle | null>(null);
   const [mapFocusTarget, setMapFocusTarget] = useState<{
     lat: number;
     lng: number;
@@ -147,6 +150,12 @@ function AppContent() {
     incidentId?: string;
     nonce: number;
   } | null>(null);
+
+  // Merge complete Landkreis Rostock vehicle catalog with persisted Firestore edits & custom vehicles
+  const mergedVehicles = useMemo(
+    () => mergeCatalogWithFirestoreVehicles(ROSTOCK_VEHICLES_CATALOG, vehicles),
+    [vehicles]
+  );
 
   useEffect(() => {
     const onQuota = () => setGmpQuotaExceeded(true);
@@ -337,6 +346,22 @@ function AppContent() {
   const handleOpenNewIncident = () => {
     setActiveSection('incidents');
     setOpenNewIncidentFlag(true);
+  };
+
+  const handleFocusMarkerOnMap = (marker: TacticalMarker) => {
+    setMapFocusTarget({
+      lat: marker.lat,
+      lng: marker.lng,
+      zoom: 15,
+      incidentId: marker.incidentId || undefined,
+      nonce: Date.now(),
+    });
+    setActiveSection('map');
+  };
+
+  const handlePlaceVehicleOnMap = (vehicle: Vehicle) => {
+    setPendingVehicleToPlace(vehicle);
+    setActiveSection('map');
   };
 
   const quotaBanner = gmpQuotaExceeded ? (
@@ -679,7 +704,7 @@ function AppContent() {
                 workMode={workMode}
                 activeBrigadeId={effectiveBrigadeId}
                 incidents={incidents}
-                vehicles={vehicles}
+                vehicles={mergedVehicles}
                 markers={markers}
                 drawings={drawings}
                 announcements={announcements}
@@ -698,13 +723,16 @@ function AppContent() {
             {activeSection === 'map' && (
               <TacticalMapView
                 currentUser={profile}
+                activeTenant={activeTenant}
                 workMode={workMode}
                 activeBrigadeId={effectiveBrigadeId}
                 markers={markers}
                 drawings={drawings}
                 incidents={incidents}
-                vehicles={vehicles}
+                vehicles={mergedVehicles}
                 focusTarget={mapFocusTarget}
+                pendingVehicleToPlace={pendingVehicleToPlace}
+                onConsumePendingVehicle={() => setPendingVehicleToPlace(null)}
                 onRefresh={refreshOperationalData}
                 onOpenIncidentNote={handleOpenIncidentNote}
               />
@@ -716,7 +744,7 @@ function AppContent() {
                 workMode={workMode}
                 activeBrigadeId={effectiveBrigadeId}
                 incidents={incidents}
-                vehicles={vehicles}
+                vehicles={mergedVehicles}
                 markers={markers}
                 drawings={drawings}
                 loading={loadingData}
@@ -732,11 +760,15 @@ function AppContent() {
             {activeSection === 'vehicles' && (
               <VehiclesView
                 currentUser={profile}
+                activeTenant={activeTenant}
                 workMode={workMode}
                 activeBrigadeId={effectiveBrigadeId}
-                vehicles={vehicles}
+                vehicles={mergedVehicles}
+                markers={markers}
                 loading={loadingData}
                 onRefresh={refreshOperationalData}
+                onFocusMarker={handleFocusMarkerOnMap}
+                onPlaceOnMap={handlePlaceVehicleOnMap}
               />
             )}
 

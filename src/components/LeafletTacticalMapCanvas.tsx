@@ -9,6 +9,7 @@ import {
   getBrigadeById,
 } from '../data/warnowWest';
 import { DrawingPoint, MapDrawing, TacticalMarker, Vehicle } from '../types';
+import { stripVehicleIdTag } from '../lib/vehicleBinding';
 import { TacticalSymbolSvg, getTacticalSymbol } from './TacticalSymbolSvg';
 
 export type TacticalMapTypeId = 'hybrid' | 'roadmap' | 'satellite' | 'terrain';
@@ -449,6 +450,8 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
         m.scope === 'amt' ? 'Amtsverbund' : getBrigadeById(m.brigadeId).shortName;
       const symbolMeta = getTacticalSymbol(m.symbolType);
 
+      const cleanNotes = stripVehicleIdTag(m.notes);
+
       const tooltipHtml = `
         <div style="min-width:210px;max-width:255px;font-family:ui-sans-serif,system-ui,sans-serif;line-height:1.35;">
           ${
@@ -459,8 +462,8 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
           <div style="font-size:12px;font-weight:700;color:#ffffff;">${escapeHtml(bottomLabel)}</div>
           <div style="font-size:11px;color:#cbd5e1;margin-top:2px;">${escapeHtml(symbolMeta.label)}</div>
           ${
-            m.notes
-              ? `<div style="font-size:11px;color:#cbd5e1;margin-top:4px;">${escapeHtml(m.notes)}</div>`
+            cleanNotes
+              ? `<div style="font-size:11px;color:#cbd5e1;margin-top:4px;">${escapeHtml(cleanNotes)}</div>`
               : ''
           }
           <div style="font-size:10px;color:#94a3b8;font-family:ui-monospace,monospace;margin-top:4px;">${m.lat.toFixed(5)}, ${m.lng.toFixed(5)} · ${escapeHtml(scopeText)}</div>

@@ -124,6 +124,14 @@ export interface Vehicle {
   foamLiters: number;
   equipment: string;
   notes: string;
+  tenantId?: string;
+  amtName?: string;
+  municipality?: string;
+  fireDepartment?: string;
+  buildYear?: string;
+  paCount?: number;
+  isCatalog?: boolean;
+  deleted?: boolean;
   createdBy: string;
   createdAt?: unknown;
   updatedAt?: unknown;

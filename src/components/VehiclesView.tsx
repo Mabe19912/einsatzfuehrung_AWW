@@ -1,112 +1,407 @@
-import React, { useState } from 'react';
-import { Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Map as MapIcon,
+  MapPin,
+  Pencil,
+  Plus,
+  Radio,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
 import {
   BRIGADES,
-  FMS_STATUS_META,
-  LOCAL_BRIGADES,
   VEHICLE_TYPES,
   VEHICLE_TYPE_GROUPS,
   getBrigadeById,
   isBrigadeLeaderRole,
 } from '../data/warnowWest';
-import { createVehicle, deleteVehicle, updateVehicle } from '../lib/firestoreService';
-import { BrigadeId, FmsStatus, UserProfile, Vehicle, WorkScope } from '../types';
+import { DEFAULT_TENANT_ID, PREPARED_TENANTS } from '../data/tenants';
+import { ROSTOCK_AMT_GROUPS } from '../data/rostockVehiclesCatalog';
+import {
+  createVehicle,
+  deleteOrHideVehicle,
+  upsertVehicle,
+} from '../lib/firestoreService';
+import {
+  buildBoundMarkersMap,
+  getVehicleAmtLabel,
+  getVehicleDepartmentLabel,
+} from '../lib/vehicleBinding';
+import {
+  BrigadeId,
+  TacticalMarker,
+  TenantConfig,
+  UserProfile,
+  Vehicle,
+  WorkScope,
+} from '../types';
 import { TacticalSymbolSvg, mapVehicleTypeToTacticalSymbol } from './TacticalSymbolSvg';
 
 interface VehiclesViewProps {
   currentUser: UserProfile;
+  activeTenant: TenantConfig;
   workMode: WorkScope;
   activeBrigadeId: BrigadeId;
   vehicles: Vehicle[];
+  markers: TacticalMarker[];
   loading: boolean;
   onRefresh: () => Promise<void>;
+  onFocusMarker?: (marker: TacticalMarker) => void;
+  onPlaceOnMap?: (vehicle: Vehicle) => void;
 }
 
-const FMS_CODES: FmsStatus[] = ['1', '2', '3', '4', '6'];
+const ALL_KNOWN_VEHICLE_TYPES = Array.from(
+  new Set([
+    ...VEHICLE_TYPES,
+    'LF 8',
+    'LF 8/6',
+    'LF 10/6',
+    'LF 16/12',
+    'LF 20/16',
+    'LF 16-TS',
+    'LF KatS',
+    'HLF 10/6',
+    'HLF 20/16',
+    'TLF 16',
+    'TLF 16/25',
+    'TLF-W M-V',
+    'GTLF',
+    'KTLF',
+    'KLF',
+    'DLK 18-12',
+    'TMB F32 TLK',
+    'MTW (MTF)',
+    'MZF',
+    'RW 1',
+    'RW 2 - Kran',
+    'GW-G 2',
+    'GW-Dekon P',
+    'GW-Öl',
+    'GW-KatS',
+    'SW 2000 (Tr.)',
+    'CBRN-ErkW',
+    'First Responder',
+    'Amphibienfahrzeug',
+    'Quad',
+    'Krad',
+    'RTB 1',
+    'RTB 2',
+    'Schlauchboot',
+    'FwA Schlauch',
+    'FwA TS (TSA)',
+    'FwA Rettungsboot',
+    'FwA Öl',
+    'FwA Ölskimmer',
+    'FwA Logistik',
+    'FwA Technische Hilfeleistung',
+    'FwA Rüstsatz Bahn',
+    'FwA Schaummittel',
+    'FwA Pulver',
+    'FwA CO2',
+    'FwA NEA',
+    'FwA Stromerzeuger 50KVA',
+    'FwA JF',
+    'FwA (sonst.)',
+    'FKH (Feldkochherd)',
+    'STA',
+    'Ölwehr-Bootstrailer',
+    'Anhänger (einachsig)',
+    'Anhänger (zweiachsig)',
+    'sonstige KFZ',
+  ])
+);
+
+const INITIAL_VISIBLE_COUNT = 60;
+
+function inferBrigadeIdFromDept(tenantId: string, dept: string): BrigadeId {
+  if (tenantId !== DEFAULT_TENANT_ID) return 'amt';
+  const lower = dept.toLowerCase();
+  if (lower.includes('elmenhorst') || lower.includes('lichtenhagen')) return 'elmenhorst';
+  if (lower.includes('kritzmow') || lower.includes('schwaß') || lower.includes('schwass'))
+    return 'kritzmow';
+  if (lower.includes('lambrechtshagen')) return 'lambrechtshagen';
+  if (lower.includes('papendorf')) return 'papendorf';
+  if (lower.includes('pölchow') || lower.includes('poelchow')) return 'poelchow';
+  if (lower.includes('stäbelow') || lower.includes('staebelow')) return 'staebelow';
+  if (lower.includes('ziesendorf')) return 'ziesendorf';
+  return 'amt';
+}
 
 export const VehiclesView: React.FC<VehiclesViewProps> = ({
   currentUser,
+  activeTenant,
   workMode,
   activeBrigadeId,
   vehicles,
+  markers,
   loading,
   onRefresh,
+  onFocusMarker,
+  onPlaceOnMap,
 }) => {
   const isAdmin = currentUser.role === 'amtswehrfuehrer';
   const canCreate = isAdmin || isBrigadeLeaderRole(currentUser.role);
 
+  const [fleetScope, setFleetScope] = useState<'tenant' | 'all'>('all');
+  const [amtFilter, setAmtFilter] = useState<string>('all');
+  const [departmentFilter, setDepartmentFilter] = useState<string>('all');
+  const [onlyBound, setOnlyBound] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
-  const [brigadeFilter, setBrigadeFilter] = useState<string>('all');
-  const [fmsFilter, setFmsFilter] = useState<string>('all');
-  const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [visibleLimit, setVisibleLimit] = useState(INITIAL_VISIBLE_COUNT);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Vehicle | null>(null);
   const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  // Form fields
+  // Form fields (NO FMS anywhere)
+  const [formTenantId, setFormTenantId] = useState<string>(activeTenant.id);
+  const [formAmtName, setFormAmtName] = useState<string>(activeTenant.name);
+  const [formMunicipality, setFormMunicipality] = useState<string>(activeTenant.seat);
+  const [formFireDepartment, setFormFireDepartment] = useState<string>('');
   const [callSign, setCallSign] = useState('');
-  const [vehicleType, setVehicleType] = useState(VEHICLE_TYPES[0]);
-  const [licensePlate, setLicensePlate] = useState('LRO-FW ');
+  const [vehicleType, setVehicleType] = useState('HLF 20');
+  const [buildYear, setBuildYear] = useState('');
+  const [licensePlate, setLicensePlate] = useState('');
   const [brigadeId, setBrigadeId] = useState<BrigadeId>(
-    currentUser.brigadeId === 'amt' ? 'kritzmow' : currentUser.brigadeId
+    currentUser.brigadeId === 'amt' ? 'staebelow' : currentUser.brigadeId
   );
   const [scope, setScope] = useState<WorkScope>('amt');
-  const [fmsStatus, setFmsStatus] = useState<FmsStatus>('2');
   const [crewSize, setCrewSize] = useState('1/8');
   const [waterLiters, setWaterLiters] = useState(2000);
-  const [foamLiters, setFoamLiters] = useState(120);
+  const [paCount, setPaCount] = useState(4);
+  const [foamLiters, setFoamLiters] = useState(0);
   const [equipment, setEquipment] = useState('');
   const [notes, setNotes] = useState('');
 
+  // Reset pagination when filters change
+  useEffect(() => {
+    setVisibleLimit(INITIAL_VISIBLE_COUNT);
+  }, [fleetScope, amtFilter, departmentFilter, onlyBound, searchTerm]);
+
+  // Reset department filter when Amt changes
+  useEffect(() => {
+    setDepartmentFilter('all');
+  }, [fleetScope, amtFilter]);
+
+  // Live mapping: vehicle.id -> TacticalMarker currently placed on the Lagekarte
+  const boundMap = useMemo(() => buildBoundMarkersMap(vehicles, markers), [vehicles, markers]);
+
+  // All Ämter options (catalog + any custom)
+  const amtOptions = useMemo(() => {
+    const map = new Map<string, { tenantId: string; amtName: string; count: number }>();
+    for (const grp of ROSTOCK_AMT_GROUPS) {
+      map.set(grp.tenantId, {
+        tenantId: grp.tenantId,
+        amtName: grp.amtName,
+        count: 0,
+      });
+    }
+    for (const v of vehicles) {
+      const tid = v.tenantId || DEFAULT_TENANT_ID;
+      const existing = map.get(tid) || {
+        tenantId: tid,
+        amtName: getVehicleAmtLabel(v),
+        count: 0,
+      };
+      existing.count += 1;
+      map.set(tid, existing);
+    }
+    return Array.from(map.values())
+      .filter((a) => a.count > 0)
+      .sort((a, b) => {
+        if (a.tenantId === activeTenant.id) return -1;
+        if (b.tenantId === activeTenant.id) return 1;
+        if (a.tenantId === DEFAULT_TENANT_ID) return -1;
+        if (b.tenantId === DEFAULT_TENANT_ID) return 1;
+        return a.amtName.localeCompare(b.amtName, 'de');
+      });
+  }, [vehicles, activeTenant.id]);
+
+  // Vehicles scoped to current Amt or full Landkreis Rostock
+  const scopedVehicles = useMemo(() => {
+    return vehicles.filter((v) => {
+      const vTenant = v.tenantId || DEFAULT_TENANT_ID;
+      if (fleetScope === 'tenant') {
+        if (vTenant !== activeTenant.id) return false;
+        if (
+          activeTenant.id === DEFAULT_TENANT_ID &&
+          workMode === 'brigade' &&
+          activeBrigadeId !== 'amt'
+        ) {
+          return v.brigadeId === activeBrigadeId;
+        }
+        return true;
+      }
+      if (amtFilter !== 'all' && vTenant !== amtFilter) return false;
+      return true;
+    });
+  }, [vehicles, fleetScope, activeTenant.id, workMode, activeBrigadeId, amtFilter]);
+
+  // Department options within current Amt/scope
+  const departmentOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const v of scopedVehicles) {
+      const dept = getVehicleDepartmentLabel(v);
+      counts.set(dept, (counts.get(dept) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  }, [scopedVehicles]);
+
+  // Final filtered & sorted list (bound vehicles first when helpful, otherwise sorted cleanly by Amt -> Feuerwehr -> Typ)
+  const filtered = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    const list = scopedVehicles.filter((v) => {
+      if (departmentFilter !== 'all' && getVehicleDepartmentLabel(v) !== departmentFilter) {
+        return false;
+      }
+      if (onlyBound && !boundMap.has(v.id)) {
+        return false;
+      }
+      if (!q) return true;
+      const dept = getVehicleDepartmentLabel(v).toLowerCase();
+      const amt = getVehicleAmtLabel(v).toLowerCase();
+      return (
+        v.callSign.toLowerCase().includes(q) ||
+        v.vehicleType.toLowerCase().includes(q) ||
+        dept.includes(q) ||
+        amt.includes(q) ||
+        (v.municipality || '').toLowerCase().includes(q) ||
+        (v.buildYear || '').toLowerCase().includes(q) ||
+        v.licensePlate.toLowerCase().includes(q) ||
+        v.equipment.toLowerCase().includes(q) ||
+        v.notes.toLowerCase().includes(q)
+      );
+    });
+
+    return list.sort((a, b) => {
+      // Bound vehicles float to top so dispatchers immediately spot active resources
+      const aBound = boundMap.has(a.id) ? 0 : 1;
+      const bBound = boundMap.has(b.id) ? 0 : 1;
+      if (aBound !== bBound) return aBound - bBound;
+
+      const amtA = getVehicleAmtLabel(a);
+      const amtB = getVehicleAmtLabel(b);
+      if (amtA !== amtB) {
+        if (a.tenantId === activeTenant.id) return -1;
+        if (b.tenantId === activeTenant.id) return 1;
+        return amtA.localeCompare(amtB, 'de');
+      }
+      const deptA = getVehicleDepartmentLabel(a);
+      const deptB = getVehicleDepartmentLabel(b);
+      if (deptA !== deptB) return deptA.localeCompare(deptB, 'de');
+      return a.vehicleType.localeCompare(b.vehicleType, 'de');
+    });
+  }, [scopedVehicles, departmentFilter, onlyBound, searchTerm, boundMap, activeTenant.id]);
+
+  // KPI metrics (Zero FMS!)
+  const boundInScopeCount = useMemo(
+    () => scopedVehicles.filter((v) => boundMap.has(v.id)).length,
+    [scopedVehicles, boundMap]
+  );
+  const totalBoundAllCount = useMemo(
+    () => vehicles.filter((v) => boundMap.has(v.id)).length,
+    [vehicles, boundMap]
+  );
+  const totalWaterFiltered = useMemo(
+    () => filtered.reduce((sum, v) => sum + (v.waterLiters || 0), 0),
+    [filtered]
+  );
+  const totalPaFiltered = useMemo(
+    () => filtered.reduce((sum, v) => sum + (v.paCount || 0), 0),
+    [filtered]
+  );
+
+  const tenantVehicleCount = useMemo(
+    () => vehicles.filter((v) => (v.tenantId || DEFAULT_TENANT_ID) === activeTenant.id).length,
+    [vehicles, activeTenant.id]
+  );
+
+  const visibleRows = filtered.slice(0, visibleLimit);
+
   const openCreateModal = () => {
-    const defaultBrigade =
-      isAdmin && activeBrigadeId !== 'amt'
-        ? activeBrigadeId
-        : currentUser.brigadeId === 'amt'
-          ? 'kritzmow'
-          : currentUser.brigadeId;
+    const selectedTenantId =
+      fleetScope === 'all' && amtFilter !== 'all' ? amtFilter : activeTenant.id;
+    const tenantMeta =
+      PREPARED_TENANTS.find((t) => t.id === selectedTenantId) || activeTenant;
+
+    const defaultBrigade: BrigadeId =
+      selectedTenantId === DEFAULT_TENANT_ID
+        ? isAdmin && activeBrigadeId !== 'amt'
+          ? activeBrigadeId
+          : currentUser.brigadeId === 'amt'
+            ? 'staebelow'
+            : currentUser.brigadeId
+        : 'amt';
     const bMeta = getBrigadeById(defaultBrigade);
 
     setEditing(null);
-    setCallSign(`${bMeta.radioPrefix}/44-01`);
+    setFormTenantId(tenantMeta.id);
+    setFormAmtName(tenantMeta.name);
+    setFormMunicipality(
+      selectedTenantId === DEFAULT_TENANT_ID ? bMeta.municipality : tenantMeta.seat
+    );
+    setFormFireDepartment(
+      selectedTenantId === DEFAULT_TENANT_ID ? bMeta.name : `FF ${tenantMeta.seat}`
+    );
+    setCallSign('');
     setVehicleType('HLF 20');
-    setLicensePlate('LRO-FW ');
+    setBuildYear(String(new Date().getFullYear()));
+    setLicensePlate('');
     setBrigadeId(defaultBrigade);
     setScope(workMode);
-    setFmsStatus('2');
     setCrewSize('1/8');
     setWaterLiters(2000);
-    setFoamLiters(120);
+    setPaCount(4);
+    setFoamLiters(0);
     setEquipment('');
     setNotes('');
     setModalOpen(true);
   };
 
   const openEditModal = (v: Vehicle) => {
+    const tid = v.tenantId || DEFAULT_TENANT_ID;
+    const tenantMeta = PREPARED_TENANTS.find((t) => t.id === tid);
+
     setEditing(v);
-    setCallSign(v.callSign);
+    setFormTenantId(tid);
+    setFormAmtName(v.amtName || tenantMeta?.name || 'Amt Warnow-West');
+    setFormMunicipality(v.municipality || tenantMeta?.seat || '');
+    setFormFireDepartment(getVehicleDepartmentLabel(v));
+    setCallSign(v.callSign || '');
     setVehicleType(v.vehicleType);
-    setLicensePlate(v.licensePlate);
+    setBuildYear(v.buildYear || '');
+    setLicensePlate(v.licensePlate || '');
     setBrigadeId(v.brigadeId);
     setScope(v.scope);
-    setFmsStatus(v.fmsStatus);
-    setCrewSize(v.crewSize);
-    setWaterLiters(v.waterLiters);
-    setFoamLiters(v.foamLiters);
-    setEquipment(v.equipment);
-    setNotes(v.notes);
+    setCrewSize(v.crewSize || '1/8');
+    setWaterLiters(v.waterLiters || 0);
+    setPaCount(v.paCount || 0);
+    setFoamLiters(v.foamLiters || 0);
+    setEquipment(v.equipment || '');
+    setNotes(v.notes || '');
     setModalOpen(true);
   };
 
-  const handleQuickFms = async (v: Vehicle, nextFms: FmsStatus) => {
-    if (v.fmsStatus === nextFms) return;
-    setUpdatingId(v.id);
-    try {
-      await updateVehicle(v.id, { fmsStatus: nextFms });
-      await onRefresh();
-    } finally {
-      setUpdatingId(null);
+  const handleTenantChangeInModal = (nextTenantId: string) => {
+    setFormTenantId(nextTenantId);
+    const meta = PREPARED_TENANTS.find((t) => t.id === nextTenantId);
+    if (meta) {
+      setFormAmtName(meta.name);
+      setFormMunicipality(meta.seat);
+      if (nextTenantId === DEFAULT_TENANT_ID) {
+        const nextB: BrigadeId = brigadeId === 'amt' ? 'staebelow' : brigadeId;
+        setBrigadeId(nextB);
+        setFormFireDepartment(getBrigadeById(nextB).name);
+      } else {
+        setBrigadeId('amt');
+        if (!editing) {
+          setFormFireDepartment(`FF ${meta.seat}`);
+        }
+      }
     }
   };
 
@@ -114,34 +409,46 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
     e.preventDefault();
     setSaving(true);
     try {
+      const effectiveTenantId = isAdmin ? formTenantId : editing?.tenantId || DEFAULT_TENANT_ID;
+      const effectiveTenantMeta = PREPARED_TENANTS.find((t) => t.id === effectiveTenantId);
+      const effectiveAmtName =
+        effectiveTenantMeta?.name || formAmtName.trim() || 'Amt Warnow-West';
+      const effectiveDept = formFireDepartment.trim() || getBrigadeById(brigadeId).name;
+      const effectiveBrigade: BrigadeId = isAdmin
+        ? effectiveTenantId === DEFAULT_TENANT_ID
+          ? brigadeId !== 'amt'
+            ? brigadeId
+            : inferBrigadeIdFromDept(effectiveTenantId, effectiveDept)
+          : 'amt'
+        : editing
+          ? editing.brigadeId
+          : currentUser.brigadeId;
+
+      const payload: Omit<Vehicle, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'> = {
+        callSign: callSign.trim(),
+        vehicleType: vehicleType.trim() || 'HLF 20',
+        licensePlate: licensePlate.trim(),
+        brigadeId: effectiveBrigade,
+        scope,
+        fmsStatus: '2', // Internal schema default; FMS is not used or shown in the UI
+        crewSize: crewSize.trim() || '—',
+        waterLiters: Math.max(0, Math.min(30000, Number(waterLiters) || 0)),
+        foamLiters: Math.max(0, Math.min(5000, Number(foamLiters) || 0)),
+        paCount: Math.max(0, Math.min(20, Number(paCount) || 0)),
+        equipment: equipment.trim(),
+        notes: notes.trim(),
+        tenantId: effectiveTenantId,
+        amtName: effectiveAmtName,
+        municipality: formMunicipality.trim() || effectiveTenantMeta?.seat || '',
+        fireDepartment: effectiveDept,
+        buildYear: buildYear.trim(),
+        deleted: false,
+      };
+
       if (editing) {
-        await updateVehicle(editing.id, {
-          callSign,
-          vehicleType,
-          licensePlate,
-          brigadeId: isAdmin ? brigadeId : editing.brigadeId,
-          scope,
-          fmsStatus,
-          crewSize,
-          waterLiters,
-          foamLiters,
-          equipment,
-          notes,
-        });
+        await upsertVehicle(currentUser.uid, editing.id, payload);
       } else {
-        await createVehicle(currentUser.uid, {
-          callSign,
-          vehicleType,
-          licensePlate,
-          brigadeId: isAdmin ? brigadeId : currentUser.brigadeId,
-          scope,
-          fmsStatus,
-          crewSize,
-          waterLiters,
-          foamLiters,
-          equipment,
-          notes,
-        });
+        await createVehicle(currentUser.uid, payload);
       }
       setModalOpen(false);
       await onRefresh();
@@ -150,24 +457,15 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
     }
   };
 
-  const handleDelete = async (id: string) => {
-    await deleteVehicle(id);
-    await onRefresh();
+  const handleDelete = async (v: Vehicle) => {
+    setDeletingId(v.id);
+    try {
+      await deleteOrHideVehicle(currentUser.uid, v);
+      await onRefresh();
+    } finally {
+      setDeletingId(null);
+    }
   };
-
-  const filtered = vehicles.filter((v) => {
-    const q = searchTerm.toLowerCase();
-    const matchSearch =
-      !q ||
-      v.callSign.toLowerCase().includes(q) ||
-      v.vehicleType.toLowerCase().includes(q) ||
-      v.licensePlate.toLowerCase().includes(q) ||
-      v.equipment.toLowerCase().includes(q) ||
-      getBrigadeById(v.brigadeId).name.toLowerCase().includes(q);
-    const matchBrigade = brigadeFilter === 'all' || v.brigadeId === brigadeFilter;
-    const matchFms = fmsFilter === 'all' || v.fmsStatus === fmsFilter;
-    return matchSearch && matchBrigade && matchFms;
-  });
 
   const fieldClass =
     'w-full px-3 py-2 text-sm border border-slate-700/90 rounded-lg bg-[#080e1d] text-slate-100 placeholder:text-slate-500 disabled:opacity-50 focus:outline-none focus:border-blue-500';
@@ -178,11 +476,13 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-white">
-            Fahrzeugverwaltung & FMS-Status
+            Fahrzeugverwaltung Landkreis Rostock
           </h1>
           <p className="text-sm text-slate-400 mt-1">
-            Einsatzfahrzeuge der Feuerwehren, Rettungsdienst, Katastrophenschutz, THW, Polizei sowie
-            Bestatter & Fachdienste mit BOS-Funkrufnamen und FMS-Status.
+            Vollständiger Fahrzeugbestand aller Feuerwehren im Landkreis Rostock. Fahrzeuge lassen
+            sich jederzeit anlegen und bearbeiten — sobald ein Fahrzeug auf der Lagekarte platziert
+            wird, wechselt es automatisch farblich auf{' '}
+            <span className="text-amber-300 font-semibold">Im Einsatz gebunden</span>.
           </p>
         </div>
 
@@ -198,44 +498,168 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
         )}
       </div>
 
-      {/* Filters */}
-      <div className="bg-[#0b1224] border border-slate-800/90 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Suche nach Funkrufname, Typ (HLF, TLF), Kennzeichen, Beladung..."
-            className="w-full pl-9 pr-3 py-2 text-sm border border-slate-700/90 rounded-lg bg-[#080e1d] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
-          />
+      {/* 4-Column Flat Operational Summary Strip (Zero FMS) */}
+      <section className="grid grid-cols-2 lg:grid-cols-4 bg-[#0b1224] border border-slate-800/90 rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-slate-800/90">
+        <div className="p-4 sm:p-5">
+          <div className="text-xs font-medium text-slate-400">Fahrzeuge in Auswahl</div>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="text-2xl sm:text-3xl font-bold font-mono-tabular text-white">
+              {filtered.length}
+            </span>
+            <span className="text-xs text-slate-400">von {vehicles.length} gesamt</span>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {workMode === 'amt' && (
+        <button
+          type="button"
+          onClick={() => setOnlyBound((v) => !v)}
+          className={`p-4 sm:p-5 text-left transition-colors ${
+            onlyBound
+              ? 'bg-amber-950/60'
+              : totalBoundAllCount > 0
+                ? 'hover:bg-amber-950/30'
+                : 'hover:bg-[#101a31]'
+          }`}
+        >
+          <div className="text-xs font-medium text-slate-400 flex items-center justify-between gap-2">
+            <span>Im Einsatz gebunden</span>
+            {onlyBound && (
+              <span className="text-[10px] font-bold text-amber-300 uppercase tracking-wide">
+                Filter aktiv
+              </span>
+            )}
+          </div>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span
+              className={`text-2xl sm:text-3xl font-bold font-mono-tabular ${
+                boundInScopeCount > 0 ? 'text-amber-400' : 'text-slate-300'
+              }`}
+            >
+              {boundInScopeCount}
+            </span>
+            <span className="text-xs text-slate-400">
+              auf Lagekarte{totalBoundAllCount !== boundInScopeCount ? ` (${totalBoundAllCount} LK)` : ''}
+            </span>
+          </div>
+        </button>
+
+        <div className="p-4 sm:p-5">
+          <div className="text-xs font-medium text-slate-400">Löschwasser (Auswahl)</div>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="text-2xl sm:text-3xl font-bold font-mono-tabular text-sky-400">
+              {totalWaterFiltered.toLocaleString('de-DE')}
+            </span>
+            <span className="text-xs text-slate-400">Liter</span>
+          </div>
+        </div>
+
+        <div className="p-4 sm:p-5">
+          <div className="text-xs font-medium text-slate-400">PA-Geräte (Auswahl)</div>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="text-2xl sm:text-3xl font-bold font-mono-tabular text-emerald-400">
+              {totalPaFiltered.toLocaleString('de-DE')}
+            </span>
+            <span className="text-xs text-slate-400">Stück</span>
+          </div>
+        </div>
+      </section>
+
+      {/* Filters Toolbar */}
+      <div className="bg-[#0b1224] border border-slate-800/90 rounded-xl p-4 space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          {/* Scope Toggle */}
+          <div className="inline-flex items-center p-1 bg-[#050914] border border-slate-800 rounded-lg self-start">
+            <button
+              type="button"
+              onClick={() => setFleetScope('all')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                fleetScope === 'all'
+                  ? 'bg-blue-600 text-white'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Gesamter Landkreis Rostock ({vehicles.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setFleetScope('tenant')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                fleetScope === 'tenant'
+                  ? 'bg-blue-600 text-white'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              {activeTenant.shortName} ({tenantVehicleCount})
+            </button>
+          </div>
+
+          {/* Live Bound Filter Toggle */}
+          <button
+            type="button"
+            onClick={() => setOnlyBound((prev) => !prev)}
+            className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap self-start lg:self-auto ${
+              onlyBound
+                ? 'bg-amber-500/20 text-amber-200 border-amber-500'
+                : boundInScopeCount > 0
+                  ? 'bg-amber-950/35 text-amber-300 border-amber-500/45 hover:bg-amber-950/60'
+                  : 'bg-[#080e1d] text-slate-300 border-slate-700/90 hover:text-white'
+            }`}
+          >
+            <span
+              className={`w-2 h-2 rounded-full ${
+                boundInScopeCount > 0 ? 'bg-amber-400 animate-pulse' : 'bg-slate-600'
+              }`}
+            />
+            Nur im Einsatz gebunden ({boundInScopeCount})
+          </button>
+        </div>
+
+        <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Suche nach Funkruf (z. B. 098/01/42/01), Feuerwehr, Typ (HLF, DLK, TLF), Amt, Baujahr..."
+              className="w-full pl-9 pr-8 py-2 text-sm border border-slate-700/90 rounded-lg bg-[#080e1d] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+            />
+            {searchTerm && (
+              <button
+                type="button"
+                onClick={() => setSearchTerm('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                aria-label="Suche leeren"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          {fleetScope === 'all' && (
             <select
-              value={brigadeFilter}
-              onChange={(e) => setBrigadeFilter(e.target.value)}
+              value={amtFilter}
+              onChange={(e) => setAmtFilter(e.target.value)}
               className="px-3 py-2 text-xs font-medium border border-slate-700/90 rounded-lg bg-[#080e1d] text-slate-100 focus:outline-none focus:border-blue-500"
             >
-              <option value="all">Alle Wehren</option>
-              {LOCAL_BRIGADES.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
+              <option value="all">Alle Ämter & Städte ({amtOptions.length})</option>
+              {amtOptions.map((a) => (
+                <option key={a.tenantId} value={a.tenantId}>
+                  {a.amtName} ({a.count})
                 </option>
               ))}
             </select>
           )}
 
           <select
-            value={fmsFilter}
-            onChange={(e) => setFmsFilter(e.target.value)}
-            className="px-3 py-2 text-xs font-medium border border-slate-700/90 rounded-lg bg-[#080e1d] text-slate-100 focus:outline-none focus:border-blue-500"
+            value={departmentFilter}
+            onChange={(e) => setDepartmentFilter(e.target.value)}
+            className="px-3 py-2 text-xs font-medium border border-slate-700/90 rounded-lg bg-[#080e1d] text-slate-100 focus:outline-none focus:border-blue-500 max-w-full lg:max-w-[260px]"
           >
-            <option value="all">Alle FMS-Status</option>
-            {FMS_CODES.map((code) => (
-              <option key={code} value={code}>
-                {FMS_STATUS_META[code].label}
+            <option value="all">Alle Feuerwehren ({departmentOptions.length})</option>
+            {departmentOptions.map((d) => (
+              <option key={d.name} value={d.name}>
+                {d.name} ({d.count})
               </option>
             ))}
           </select>
@@ -246,166 +670,285 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
       <div className="bg-[#0b1224] border border-slate-800/90 rounded-xl overflow-hidden">
         {loading ? (
           <div className="p-6 space-y-3">
-            {[1, 2, 3, 4].map((i) => (
+            {[1, 2, 3, 4, 5].map((i) => (
               <div key={i} className="h-12 bg-slate-800/60 rounded animate-pulse" />
             ))}
           </div>
         ) : filtered.length === 0 ? (
           <div className="p-12 text-center space-y-3">
             <p className="text-sm text-slate-400">
-              Keine Fahrzeuge für diese Auswahl hinterlegt.
+              {onlyBound
+                ? 'Derzeit ist kein Fahrzeug aus dieser Auswahl auf der Lagekarte platziert.'
+                : 'Keine Fahrzeuge für diese Filterkriterien gefunden.'}
             </p>
-            {canCreate && (
-              <button
-                type="button"
-                onClick={openCreateModal}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Erstes Fahrzeug anlegen
-              </button>
-            )}
+            <div className="flex items-center justify-center gap-2">
+              {(onlyBound || searchTerm || amtFilter !== 'all' || departmentFilter !== 'all') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOnlyBound(false);
+                    setSearchTerm('');
+                    setAmtFilter('all');
+                    setDepartmentFilter('all');
+                  }}
+                  className="px-3.5 py-2 text-xs font-semibold text-slate-200 bg-[#080e1d] border border-slate-700 hover:bg-[#121d38] rounded-lg"
+                >
+                  Filter zurücksetzen
+                </button>
+              )}
+              {canCreate && (
+                <button
+                  type="button"
+                  onClick={openCreateModal}
+                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Fahrzeug anlegen
+                </button>
+              )}
+            </div>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-800 bg-[#080e1d] text-xs font-semibold text-slate-400">
-                  <th className="py-3 px-5">Funkkenner & Fahrzeugtyp</th>
-                  <th className="py-3 px-4">Ortsfeuerwehr</th>
-                  <th className="py-3 px-4 text-right">Besatzung / Wasser</th>
-                  <th className="py-3 px-4">FMS-Status (Direktwahl)</th>
-                  <th className="py-3 px-5 text-right">Verwaltung</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/80 text-sm">
-                {filtered.map((v) => {
-                  const canManageRow =
-                    isAdmin ||
-                    (isBrigadeLeaderRole(currentUser.role) &&
-                      currentUser.brigadeId === v.brigadeId);
-                  const canChangeFms =
-                    canManageRow || currentUser.brigadeId === v.brigadeId;
-                  const fmsMeta = FMS_STATUS_META[v.fmsStatus];
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-800 bg-[#080e1d] text-xs font-semibold text-slate-400">
+                    <th className="py-3 px-5">Fahrzeug & Funkruf</th>
+                    <th className="py-3 px-4">Feuerwehr & Amt</th>
+                    <th className="py-3 px-4 whitespace-nowrap">Baujahr</th>
+                    <th className="py-3 px-4 text-right whitespace-nowrap">Löschwasser / PA</th>
+                    <th className="py-3 px-4 whitespace-nowrap">Lagekarte</th>
+                    <th className="py-3 px-5 text-right whitespace-nowrap">Aktionen</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/80 text-sm">
+                  {visibleRows.map((v) => {
+                    const boundMarker = boundMap.get(v.id);
+                    const isBound = Boolean(boundMarker);
+                    const deptLabel = getVehicleDepartmentLabel(v);
+                    const amtLabel = getVehicleAmtLabel(v);
+                    const canManageRow =
+                      isAdmin ||
+                      (isBrigadeLeaderRole(currentUser.role) &&
+                        (v.tenantId || DEFAULT_TENANT_ID) === DEFAULT_TENANT_ID &&
+                        currentUser.brigadeId === v.brigadeId);
 
-                  return (
-                    <tr key={v.id} className="hover:bg-[#101a31] transition-colors align-top">
-                      <td className="py-4 px-5">
-                        <div className="flex items-start gap-3">
-                          <div className="shrink-0 flex flex-col items-center">
-                            {v.callSign && (
-                              <div className="mb-0.5 px-1.5 py-0.25 rounded bg-[#071126] border border-sky-400/70 text-[9px] font-mono-tabular font-bold text-sky-300 max-w-[130px] truncate">
-                                {v.callSign}
-                              </div>
-                            )}
-                            <TacticalSymbolSvg
-                              symbolType={mapVehicleTypeToTacticalSymbol(v.vehicleType)}
-                              badgeText={v.vehicleType}
-                              size={36}
-                            />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="font-semibold text-white font-mono-tabular text-xs sm:text-sm">
-                              {v.callSign}
+                    return (
+                      <tr
+                        key={v.id}
+                        className={`transition-colors align-top ${
+                          isBound
+                            ? 'bg-amber-950/55 hover:bg-amber-950/75 border-l-4 border-l-amber-500'
+                            : 'hover:bg-[#101a31]'
+                        }`}
+                      >
+                        <td className="py-3.5 px-5">
+                          <div className="flex items-start gap-3">
+                            <div className="shrink-0 flex flex-col items-center">
+                              {v.callSign && (
+                                <div
+                                  className={`mb-0.5 px-1.5 py-0.25 rounded text-[9px] font-mono-tabular font-bold max-w-[130px] truncate border ${
+                                    isBound
+                                      ? 'bg-amber-950 border-amber-400/80 text-amber-200'
+                                      : 'bg-[#071126] border-sky-400/70 text-sky-300'
+                                  }`}
+                                >
+                                  {v.callSign}
+                                </div>
+                              )}
+                              <TacticalSymbolSvg
+                                symbolType={mapVehicleTypeToTacticalSymbol(v.vehicleType)}
+                                badgeText={v.vehicleType}
+                                size={36}
+                              />
                             </div>
-                            <div className="text-xs text-slate-400 mt-0.5">
-                              <span className="font-semibold text-sky-300">{v.vehicleType}</span> ·{' '}
-                              <span className="font-mono-tabular">{v.licensePlate}</span>
-                            </div>
-                            {v.equipment && (
-                              <div className="text-xs text-slate-400 mt-1 max-w-md">
-                                {v.equipment}
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span
+                                  className={`font-bold text-sm ${
+                                    isBound ? 'text-amber-100' : 'text-white'
+                                  }`}
+                                >
+                                  {v.vehicleType}
+                                </span>
+                                {v.callSign ? (
+                                  <span
+                                    className={`font-mono-tabular text-xs font-semibold ${
+                                      isBound ? 'text-amber-300' : 'text-sky-300'
+                                    }`}
+                                  >
+                                    {v.callSign}
+                                  </span>
+                                ) : (
+                                  <span className="text-[11px] text-slate-500">ohne Funkruf</span>
+                                )}
                               </div>
-                            )}
+                              <div className="text-xs text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                {v.crewSize && v.crewSize !== '—' && (
+                                  <span className="font-mono-tabular">Stärke {v.crewSize}</span>
+                                )}
+                                {v.licensePlate && (
+                                  <span className="font-mono-tabular">· {v.licensePlate}</span>
+                                )}
+                                {v.notes && (
+                                  <span className="text-slate-400">· {v.notes}</span>
+                                )}
+                              </div>
+                              {v.equipment && (
+                                <div className="text-[11px] text-slate-400 mt-0.5 max-w-md truncate">
+                                  {v.equipment}
+                                </div>
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      </td>
+                        </td>
 
-                      <td className="py-4 px-4">
-                        <div className="text-sm font-medium text-slate-100">
-                          {getBrigadeById(v.brigadeId).name}
-                        </div>
-                        <div className="text-xs text-slate-500">
-                          {v.scope === 'amt' ? 'Amtsverbund' : 'Nur eigene Wehr'}
-                        </div>
-                      </td>
+                        <td className="py-3.5 px-4">
+                          <div
+                            className={`text-sm font-semibold ${
+                              isBound ? 'text-amber-100' : 'text-slate-100'
+                            }`}
+                          >
+                            {deptLabel}
+                          </div>
+                          <div className="text-xs text-slate-400">
+                            {amtLabel}
+                            {v.municipality && v.municipality !== amtLabel
+                              ? ` · ${v.municipality}`
+                              : ''}
+                          </div>
+                        </td>
 
-                      <td className="py-4 px-4 text-right font-mono-tabular text-xs whitespace-nowrap">
-                        <div className="font-semibold text-white">{v.crewSize}</div>
-                        <div className="text-slate-400 mt-0.5">
-                          {v.waterLiters > 0 ? `${v.waterLiters.toLocaleString('de-DE')} L Wasser` : 'Kein Tank'}
-                          {v.foamLiters > 0 ? ` · ${v.foamLiters} L Schaum` : ''}
-                        </div>
-                      </td>
+                        <td className="py-3.5 px-4 font-mono-tabular text-xs text-slate-300 whitespace-nowrap">
+                          {v.buildYear || '—'}
+                        </td>
 
-                      <td className="py-4 px-4">
-                        <div className="text-xs font-semibold mb-1.5">
-                          <span className={fmsMeta.textClass}>{fmsMeta.label}</span>
-                        </div>
-                        <div className="inline-flex items-center gap-1">
-                          {FMS_CODES.map((code) => {
-                            const active = v.fmsStatus === code;
-                            return (
+                        <td className="py-3.5 px-4 text-right font-mono-tabular text-xs whitespace-nowrap">
+                          <div
+                            className={`font-semibold ${
+                              v.waterLiters > 0 ? 'text-sky-300' : 'text-slate-500'
+                            }`}
+                          >
+                            {v.waterLiters > 0
+                              ? `${v.waterLiters.toLocaleString('de-DE')} L`
+                              : '—'}
+                          </div>
+                          <div className="text-slate-400 mt-0.5">
+                            {v.paCount && v.paCount > 0 ? `${v.paCount} Stück PA` : '—'}
+                            {v.foamLiters > 0 ? ` · ${v.foamLiters} L Schaum` : ''}
+                          </div>
+                        </td>
+
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          {isBound && boundMarker ? (
+                            <div className="space-y-1">
+                              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-300">
+                                <Radio className="w-3.5 h-3.5 text-amber-400 animate-pulse shrink-0" />
+                                <span>Im Einsatz gebunden</span>
+                              </div>
+                              {onFocusMarker && (
+                                <div>
+                                  <button
+                                    type="button"
+                                    onClick={() => onFocusMarker(boundMarker)}
+                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-200 hover:text-white underline underline-offset-2"
+                                  >
+                                    <MapPin className="w-3 h-3" />
+                                    Auf Karte zeigen
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="space-y-1">
+                              <div className="text-xs text-slate-500">Nicht auf Lagekarte</div>
+                              {onPlaceOnMap && (
+                                <button
+                                  type="button"
+                                  onClick={() => onPlaceOnMap(v)}
+                                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-400 hover:text-sky-300"
+                                >
+                                  <MapIcon className="w-3 h-3" />
+                                  Auf Lagekarte setzen
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </td>
+
+                        <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                          {canManageRow ? (
+                            <div className="inline-flex items-center gap-1.5">
                               <button
-                                key={code}
                                 type="button"
-                                disabled={!canChangeFms || updatingId === v.id}
-                                onClick={() => void handleQuickFms(v, code)}
-                                title={FMS_STATUS_META[code].label}
-                                className={`w-7 h-7 text-xs font-mono-tabular font-bold rounded border transition-colors ${
-                                  active
-                                    ? 'bg-blue-600 text-white border-blue-500'
-                                    : 'bg-[#080e1d] text-slate-300 border-slate-700/80 hover:bg-[#121d38] disabled:opacity-40'
-                                }`}
+                                onClick={() => openEditModal(v)}
+                                className="p-1.5 text-slate-300 hover:text-white bg-[#080e1d] border border-slate-700/80 hover:bg-[#121d38] rounded-md"
+                                title="Fahrzeug bearbeiten"
                               >
-                                {code}
+                                <Pencil className="w-3.5 h-3.5" />
                               </button>
-                            );
-                          })}
-                        </div>
-                      </td>
+                              <button
+                                type="button"
+                                disabled={deletingId === v.id}
+                                onClick={() => void handleDelete(v)}
+                                className="p-1.5 text-slate-400 hover:text-red-400 bg-[#080e1d] border border-slate-700/80 hover:border-red-500/40 rounded-md disabled:opacity-40"
+                                title="Fahrzeug entfernen"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-xs text-slate-600">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
 
-                      <td className="py-4 px-5 text-right whitespace-nowrap">
-                        {canManageRow ? (
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => openEditModal(v)}
-                              className="p-1.5 text-slate-300 hover:text-white bg-[#080e1d] border border-slate-700/80 hover:bg-[#121d38] rounded-md"
-                              title="Fahrzeug bearbeiten"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void handleDelete(v.id)}
-                              className="p-1.5 text-slate-400 hover:text-red-400 bg-[#080e1d] border border-slate-700/80 hover:border-red-500/40 rounded-md"
-                              title="Fahrzeug entfernen"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        ) : (
-                          <span className="text-xs text-slate-600">—</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+            {filtered.length > visibleLimit && (
+              <div className="px-5 py-3.5 border-t border-slate-800 bg-[#080e1d] flex flex-wrap items-center justify-between gap-3 text-xs">
+                <span className="text-slate-400 font-mono-tabular">
+                  Zeige {visibleRows.length} von {filtered.length} Fahrzeugen
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setVisibleLimit((n) => n + 100)}
+                    className="px-3 py-1.5 font-semibold text-sky-300 bg-[#0f1930] border border-blue-500/40 hover:bg-[#162544] rounded-md"
+                  >
+                    + 100 weitere anzeigen
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVisibleLimit(filtered.length)}
+                    className="px-3 py-1.5 font-medium text-slate-300 hover:text-white border border-slate-700 rounded-md"
+                  >
+                    Alle {filtered.length} anzeigen
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
         )}
       </div>
 
-      {/* Create / Edit Vehicle Modal */}
+      {/* Create / Edit Vehicle Modal (Zero FMS) */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-[#0b1224] border border-slate-700/90 rounded-xl w-full max-w-2xl my-8 overflow-hidden shadow-2xl">
             <div className="px-6 py-4 bg-[#070d1d] border-b border-slate-800 text-white flex items-center justify-between">
-              <h2 className="text-lg font-bold text-white">
-                {editing ? 'Fahrzeug bearbeiten' : 'Neues Fahrzeug anlegen'}
-              </h2>
+              <div>
+                <h2 className="text-lg font-bold text-white">
+                  {editing ? 'Fahrzeug bearbeiten' : 'Neues Fahrzeug anlegen'}
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Änderungen werden dauerhaft gespeichert und stehen sofort auf der Lagekarte bereit.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
@@ -415,44 +958,116 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-6 space-y-4">
+            <form onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[82vh] overflow-y-auto">
+              {/* Amt / Kommune + Feuerwehr */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">
-                    Funkkenner / Funkrufname (BOS)
+                    Amt / Amtsfreie Stadt oder Gemeinde
                   </label>
-                  <input
-                    type="text"
-                    required
-                    maxLength={80}
-                    value={callSign}
-                    onChange={(e) => setCallSign(e.target.value)}
-                    placeholder="z. B. Florian Rostock 11/46-01"
-                    className={`${fieldClass} font-mono-tabular`}
-                  />
+                  <select
+                    disabled={!isAdmin}
+                    value={formTenantId}
+                    onChange={(e) => handleTenantChangeInModal(e.target.value)}
+                    className={fieldClass}
+                  >
+                    {PREPARED_TENANTS.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
                 </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Feuerwehr / Einheit
+                  </label>
+                  {formTenantId === DEFAULT_TENANT_ID ? (
+                    <div className="space-y-1.5">
+                      <select
+                        disabled={!isAdmin}
+                        value={brigadeId}
+                        onChange={(e) => {
+                          const nextB = e.target.value as BrigadeId;
+                          setBrigadeId(nextB);
+                          const bMeta = getBrigadeById(nextB);
+                          setFormFireDepartment(bMeta.name);
+                          setFormMunicipality(bMeta.municipality);
+                        }}
+                        className={fieldClass}
+                      >
+                        {BRIGADES.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.name}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        maxLength={100}
+                        value={formFireDepartment}
+                        onChange={(e) => setFormFireDepartment(e.target.value)}
+                        placeholder="z. B. FF Stäbelow oder FF Schwaß"
+                        className={`${fieldClass} text-xs`}
+                      />
+                    </div>
+                  ) : (
+                    <input
+                      type="text"
+                      required
+                      maxLength={100}
+                      value={formFireDepartment}
+                      onChange={(e) => setFormFireDepartment(e.target.value)}
+                      placeholder="z. B. FF Bützow, FF Barlachstadt Güstrow"
+                      className={fieldClass}
+                    />
+                  )}
+                </div>
+              </div>
+
+              {/* Fahrzeugtyp + Funkruf */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">
                     Fahrzeug- / Einsatzmitteltyp
                   </label>
-                  <select
+                  <input
+                    type="text"
+                    required
+                    maxLength={60}
+                    list="lro-vehicle-types"
                     value={vehicleType}
                     onChange={(e) => setVehicleType(e.target.value)}
+                    placeholder="z. B. HLF 20, TLF 3000, DLK 23-12, Anhänger"
                     className={fieldClass}
-                  >
-                    {VEHICLE_TYPE_GROUPS.map((grp) => (
-                      <optgroup key={grp.group} label={grp.group}>
-                        {grp.types.map((t) => (
-                          <option key={t} value={t}>
-                            {t}
-                          </option>
-                        ))}
-                      </optgroup>
+                  />
+                  <datalist id="lro-vehicle-types">
+                    {ALL_KNOWN_VEHICLE_TYPES.map((t) => (
+                      <option key={t} value={t} />
                     ))}
-                  </select>
+                    {VEHICLE_TYPE_GROUPS.flatMap((g) => g.types).map((t) => (
+                      <option key={`grp_${t}`} value={t} />
+                    ))}
+                  </datalist>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Funkruf / Funkkenner (BOS, optional bei Anhängern)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={80}
+                    value={callSign}
+                    onChange={(e) => setCallSign(e.target.value)}
+                    placeholder="z. B. Flo. 098/01/42/01"
+                    className={`${fieldClass} font-mono-tabular`}
+                  />
                 </div>
               </div>
 
+              {/* Live Tactical Symbol Preview */}
               <div className="flex items-center gap-3 px-3.5 py-2.5 rounded-lg bg-[#080e1d] border border-blue-500/30">
                 <div className="shrink-0 flex flex-col items-center">
                   {callSign.trim() && (
@@ -468,47 +1083,54 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
                 </div>
                 <div className="text-xs text-slate-300">
                   <div className="font-semibold text-white">
-                    Automatisches Taktisches Zeichen: {vehicleType}
+                    Taktisches Zeichen: {vehicleType || 'Fahrzeug'}
                     {callSign.trim() ? ` · ${callSign.trim()}` : ''}
                   </div>
                   <div className="text-[11px] text-slate-400">
-                    Der Funkkenner wird automatisch über dem Symbol auf der Lagekarte sowie in allen
-                    Übersichten und Einsatzberichten-Notizen mit angezeigt.
+                    Beim Einfügen auf der Lagekarte wird dieses Fahrzeug automatisch farblich als „Im
+                    Einsatz gebunden“ markiert.
                   </div>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              {/* Baujahr, Gemeinde, Kennzeichen, Sichtbarkeit */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Baujahr</label>
+                  <input
+                    type="text"
+                    maxLength={20}
+                    value={buildYear}
+                    onChange={(e) => setBuildYear(e.target.value)}
+                    placeholder="z. B. 2024"
+                    className={`${fieldClass} font-mono-tabular`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Gemeinde / Ort
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={100}
+                    value={formMunicipality}
+                    onChange={(e) => setFormMunicipality(e.target.value)}
+                    placeholder="z. B. Stäbelow"
+                    className={fieldClass}
+                  />
+                </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">
                     Kennzeichen
                   </label>
                   <input
                     type="text"
-                    required
                     maxLength={30}
                     value={licensePlate}
                     onChange={(e) => setLicensePlate(e.target.value)}
-                    placeholder="LRO-FW 1146"
+                    placeholder="optional"
                     className={`${fieldClass} font-mono-tabular`}
                   />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">
-                    Ortsfeuerwehr
-                  </label>
-                  <select
-                    disabled={!isAdmin}
-                    value={brigadeId}
-                    onChange={(e) => setBrigadeId(e.target.value as BrigadeId)}
-                    className={fieldClass}
-                  >
-                    {BRIGADES.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name}
-                      </option>
-                    ))}
-                  </select>
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">
@@ -519,29 +1141,14 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
                     onChange={(e) => setScope(e.target.value as WorkScope)}
                     className={fieldClass}
                   >
-                    <option value="amt">Amtsverbund (Alle Wehren)</option>
-                    <option value="brigade">Autark (Nur eigene Wehr)</option>
+                    <option value="amt">Amtsverbund</option>
+                    <option value="brigade">Autark (Wehr)</option>
                   </select>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">
-                    FMS-Status
-                  </label>
-                  <select
-                    value={fmsStatus}
-                    onChange={(e) => setFmsStatus(e.target.value as FmsStatus)}
-                    className={fieldClass}
-                  >
-                    {FMS_CODES.map((c) => (
-                      <option key={c} value={c}>
-                        {FMS_STATUS_META[c].label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              {/* Besatzung, Löschwasser, PA-Geräte, Schaum */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">
                     Besatzung
@@ -558,7 +1165,7 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">
-                    Wasser (Liter)
+                    Löschwasser (L)
                   </label>
                   <input
                     type="number"
@@ -571,7 +1178,20 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">
-                    Schaum (Liter)
+                    PA-Geräte (Stück)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={20}
+                    value={paCount}
+                    onChange={(e) => setPaCount(Number(e.target.value))}
+                    className={`${fieldClass} font-mono-tabular`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Schaum (L)
                   </label>
                   <input
                     type="number"
@@ -593,20 +1213,21 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
                   maxLength={400}
                   value={equipment}
                   onChange={(e) => setEquipment(e.target.value)}
-                  placeholder="z. B. Hydraulischer Rettungssatz A20, Wärmebildkamera, 4x PA, Verkehrssicherung"
+                  placeholder="z. B. Hydraulischer Rettungssatz, Wärmebildkamera, 4 Stück PA-Geräte"
                   className={fieldClass}
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1">
-                  Interne Hinweise (z. B. Prüftermine, Einsatzschwerpunkt)
+                  Hinweise / Bemerkungen
                 </label>
                 <textarea
                   rows={2}
                   maxLength={500}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
+                  placeholder="z. B. Auch FüGr, Sonderbeladung, Standort-Hinweis"
                   className={fieldClass}
                 />
               </div>
@@ -624,7 +1245,11 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
                   disabled={saving}
                   className="px-5 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-60 rounded-lg whitespace-nowrap"
                 >
-                  {saving ? 'Wird gespeichert...' : editing ? 'Änderungen speichern' : 'Fahrzeug anlegen'}
+                  {saving
+                    ? 'Wird gespeichert...'
+                    : editing
+                      ? 'Änderungen speichern'
+                      : 'Fahrzeug anlegen'}
                 </button>
               </div>
             </form>

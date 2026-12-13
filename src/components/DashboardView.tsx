@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Database,
   FilePlus2,
   Map as MapIcon,
   Plus,
+  Radio,
   Trash2,
 } from 'lucide-react';
 import {
@@ -15,6 +16,7 @@ import {
   isBrigadeLeaderRole,
 } from '../data/warnowWest';
 import { createAnnouncement, deleteAnnouncement } from '../lib/firestoreService';
+import { buildBoundMarkersMap, getVehiclePrimaryTitle } from '../lib/vehicleBinding';
 import {
   Announcement,
   AnnouncementCategory,
@@ -122,9 +124,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const activeBrigade = getBrigadeById(activeBrigadeId);
 
   const activeIncidents = incidents.filter((i) => i.status === 'aktiv');
-  const readyVehicles = vehicles.filter((v) => v.fmsStatus === '1' || v.fmsStatus === '2');
-  const deployedVehicles = vehicles.filter((v) => v.fmsStatus === '3' || v.fmsStatus === '4');
-  const totalWaterLiters = readyVehicles.reduce((sum, v) => sum + (v.waterLiters || 0), 0);
+  const boundMap = useMemo(() => buildBoundMarkersMap(vehicles, markers), [vehicles, markers]);
+  const tenantVehicles = useMemo(
+    () => vehicles.filter((v) => (v.tenantId || DEFAULT_TENANT_ID) === activeTenant.id),
+    [vehicles, activeTenant.id]
+  );
+  const boundVehicles = useMemo(
+    () => vehicles.filter((v) => boundMap.has(v.id)),
+    [vehicles, boundMap]
+  );
+  const totalWaterLiters = useMemo(
+    () => tenantVehicles.reduce((sum, v) => sum + (v.waterLiters || 0), 0),
+    [tenantVehicles]
+  );
 
   const trafficAnnouncements = announcements.filter((a) => a.category === 'verkehr');
 
@@ -281,42 +293,67 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        <div className="p-5">
-          <div className="text-xs font-medium text-slate-400">Einsatzbereit (FMS 1/2)</div>
+        <button
+          type="button"
+          onClick={() => onNavigate('vehicles')}
+          className="p-5 text-left hover:bg-[#101a31] transition-colors"
+        >
+          <div className="text-xs font-medium text-slate-400">
+            Fahrzeuge ({activeTenant.shortName})
+          </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-3xl font-bold font-mono-tabular text-emerald-400">
-              {readyVehicles.length}
+              {tenantVehicles.length}
             </span>
-            <span className="text-xs text-slate-400">von {vehicles.length} Fahrzeugen</span>
+            <span className="text-xs text-slate-400">LK Rostock: {vehicles.length}</span>
           </div>
-        </div>
+        </button>
 
-        <div className="p-5">
-          <div className="text-xs font-medium text-slate-400">Im Einsatz (FMS 3/4)</div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-3xl font-bold font-mono-tabular text-amber-400">
-              {deployedVehicles.length}
+        <button
+          type="button"
+          onClick={() => onNavigate(boundVehicles.length > 0 ? 'vehicles' : 'map')}
+          className={`p-5 text-left transition-colors ${
+            boundVehicles.length > 0
+              ? 'bg-amber-950/45 hover:bg-amber-950/65'
+              : 'hover:bg-[#101a31]'
+          }`}
+        >
+          <div className="text-xs font-medium text-slate-400 flex items-center gap-1.5">
+            {boundVehicles.length > 0 && (
+              <Radio className="w-3.5 h-3.5 text-amber-400 animate-pulse shrink-0" />
+            )}
+            <span className={boundVehicles.length > 0 ? 'text-amber-200 font-semibold' : ''}>
+              Im Einsatz gebunden
             </span>
-            <span className="text-xs text-slate-400">Fahrzeuge ausgerückt</span>
           </div>
-          {deployedVehicles.length > 0 && (
-            <div className="mt-1.5 text-[11px] font-mono-tabular text-sky-300 truncate">
-              {deployedVehicles
+          <div className="mt-2 flex items-baseline gap-2">
+            <span
+              className={`text-3xl font-bold font-mono-tabular ${
+                boundVehicles.length > 0 ? 'text-amber-400' : 'text-slate-300'
+              }`}
+            >
+              {boundVehicles.length}
+            </span>
+            <span className="text-xs text-slate-400">auf Lagekarte platziert</span>
+          </div>
+          {boundVehicles.length > 0 && (
+            <div className="mt-1.5 text-[11px] font-mono-tabular text-amber-300 truncate">
+              {boundVehicles
                 .slice(0, 2)
-                .map((v) => v.callSign)
+                .map((v) => v.callSign || getVehiclePrimaryTitle(v))
                 .join(' · ')}
-              {deployedVehicles.length > 2 ? ` +${deployedVehicles.length - 2}` : ''}
+              {boundVehicles.length > 2 ? ` +${boundVehicles.length - 2}` : ''}
             </div>
           )}
-        </div>
+        </button>
 
         <div className="p-5">
-          <div className="text-xs font-medium text-slate-400">Sofort-Löschwasser</div>
+          <div className="text-xs font-medium text-slate-400">Löschwasser im Bereich</div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-3xl font-bold font-mono-tabular text-sky-400">
               {totalWaterLiters.toLocaleString('de-DE')}
             </span>
-            <span className="text-xs text-slate-400">Liter (FMS 1/2)</span>
+            <span className="text-xs text-slate-400">Liter ({activeTenant.shortName})</span>
           </div>
         </div>
       </section>

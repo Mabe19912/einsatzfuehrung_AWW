@@ -64,12 +64,12 @@
     },
     "Vehicle": {
       "title": "Vehicle",
-      "description": "Fire brigade vehicle with BOS radio callsign and FMS status.",
+      "description": "Fire brigade vehicle or trailer with BOS radio callsign, water capacity, PA count, and Landkreis Rostock metadata.",
       "type": "object",
       "properties": {
-        "callSign": { "type": "string", "minLength": 2, "maxLength": 80 },
-        "vehicleType": { "type": "string", "minLength": 2, "maxLength": 40 },
-        "licensePlate": { "type": "string", "minLength": 2, "maxLength": 30 },
+        "callSign": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "vehicleType": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "licensePlate": { "type": "string", "minLength": 0, "maxLength": 30 },
         "brigadeId": {
           "type": "string",
           "enum": ["amt", "kritzmow", "elmenhorst", "lambrechtshagen", "papendorf", "poelchow", "staebelow", "ziesendorf"]
@@ -81,6 +81,13 @@
         "foamLiters": { "type": "number" },
         "equipment": { "type": "string", "maxLength": 400 },
         "notes": { "type": "string", "maxLength": 500 },
+        "tenantId": { "type": "string", "maxLength": 64 },
+        "amtName": { "type": "string", "maxLength": 120 },
+        "municipality": { "type": "string", "maxLength": 100 },
+        "fireDepartment": { "type": "string", "maxLength": 120 },
+        "buildYear": { "type": "string", "maxLength": 10 },
+        "paCount": { "type": "number" },
+        "deleted": { "type": "boolean" },
         "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }

@@ -171,19 +171,27 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'callSign', 'vehicleType', 'licensePlate', 'brigadeId', 'scope',
           'fmsStatus', 'crewSize', 'waterLiters', 'foamLiters', 'equipment',
-          'notes', 'createdBy', 'createdAt', 'updatedAt'
+          'notes', 'tenantId', 'amtName', 'municipality', 'fireDepartment',
+          'buildYear', 'paCount', 'deleted', 'createdBy', 'createdAt', 'updatedAt'
         ])
-        && isValidString(data.callSign, 2, 80)
-        && isValidString(data.vehicleType, 2, 40)
-        && isValidString(data.licensePlate, 2, 30)
+        && isValidString(data.callSign, 0, 80)
+        && isValidString(data.vehicleType, 2, 60)
+        && isValidString(data.licensePlate, 0, 30)
         && isValidBrigadeId(data.brigadeId)
         && isValidScope(data.scope)
         && data.fmsStatus in ['1', '2', '3', '4', '6']
-        && isValidString(data.crewSize, 1, 20)
+        && isValidString(data.crewSize, 0, 20)
         && data.waterLiters is number && data.waterLiters >= 0 && data.waterLiters <= 30000
         && data.foamLiters is number && data.foamLiters >= 0 && data.foamLiters <= 5000
         && isValidString(data.equipment, 0, 400)
         && isValidString(data.notes, 0, 500)
+        && (!('tenantId' in data) || isValidString(data.tenantId, 0, 64))
+        && (!('amtName' in data) || isValidString(data.amtName, 0, 120))
+        && (!('municipality' in data) || isValidString(data.municipality, 0, 100))
+        && (!('fireDepartment' in data) || isValidString(data.fireDepartment, 0, 120))
+        && (!('buildYear' in data) || isValidString(data.buildYear, 0, 10))
+        && (!('paCount' in data) || (data.paCount is number && data.paCount >= 0 && data.paCount <= 30))
+        && (!('deleted' in data) || data.deleted is bool)
         && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -518,16 +526,19 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'callSign', 'vehicleType', 'licensePlate', 'brigadeId', 'scope',
               'fmsStatus', 'crewSize', 'waterLiters', 'foamLiters', 'equipment',
-              'notes', 'updatedAt'
+              'notes', 'tenantId', 'amtName', 'municipality', 'fireDepartment',
+              'buildYear', 'paCount', 'deleted', 'updatedAt'
             ])) ||
           (isBrigadeLeader(existing().brigadeId)
             && incoming().brigadeId == existing().brigadeId
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'callSign', 'vehicleType', 'licensePlate', 'scope', 'fmsStatus',
-              'crewSize', 'waterLiters', 'foamLiters', 'equipment', 'notes', 'updatedAt'
+              'crewSize', 'waterLiters', 'foamLiters', 'equipment', 'notes',
+              'tenantId', 'amtName', 'municipality', 'fireDepartment',
+              'buildYear', 'paCount', 'deleted', 'updatedAt'
             ])) ||
           (canWriteForBrigade(existing().brigadeId, existing().scope)
-            && incoming().diff(existing()).affectedKeys().hasOnly(['fmsStatus', 'notes', 'updatedAt']))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'updatedAt']))
         );
 
       allow delete: if isValidId(vehicleId) && (isAdmin() || isBrigadeLeader(existing().brigadeId));

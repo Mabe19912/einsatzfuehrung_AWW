@@ -304,9 +304,10 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   <p className="text-base text-slate-300 leading-relaxed max-w-2xl">
                     <strong className="text-white font-semibold">{APP_BRAND_NAME}</strong> bündelt
                     digitale Lagekarten, Taktische Zeichen, Einsatzberichte-Notizen,
-                    Fahrzeugstatus (FMS), BAM-Gefahrgutdaten, OpenFireMap-Hydrantenkarten und
-                    Fahrzeug-Rettungskarten in einer schnellen, mandantenfähigen Führungsplattform —
-                    sofort nutzbar im ELW, im Gerätehaus oder mobil an der Einsatzstelle.
+                    Fahrzeugverwaltung mit Live-Einsatzbindung, BAM-Gefahrgutdaten,
+                    OpenFireMap-Hydrantenkarten und Fahrzeug-Rettungskarten in einer schnellen,
+                    mandantenfähigen Führungsplattform — sofort nutzbar im ELW, im Gerätehaus oder
+                    mobil an der Einsatzstelle.
                   </p>
 
                   <div className="flex flex-wrap items-center gap-4 pt-1">
@@ -845,15 +846,15 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 <div className="bg-[#0b1224] border border-slate-800/90 rounded-xl p-6 space-y-2.5">
                   <div className="flex items-center gap-2 text-xs font-medium text-sky-400">
                     <FileText className="w-4 h-4" />
-                    <span>Gekoppelte Dokumentation &amp; FMS</span>
+                    <span>Gekoppelte Dokumentation &amp; Fahrzeugbindung</span>
                   </div>
                   <h3 className="text-base font-bold text-white">
-                    Einsatzberichte-Notizen &amp; Fahrzeugstatus
+                    Einsatzberichte-Notizen &amp; Fahrzeugbestand
                   </h3>
                   <p className="text-sm text-slate-400 leading-relaxed">
                     Erfassen Sie Einsatzstichwort, Kräfte, eingesetzte Fahrzeuge und Maßnahmen
-                    direkt gekoppelt an die Lagekarte. Der FMS-Status (1–6) und verfügbare
-                    Löschwassermengen bleiben live im Blick.
+                    direkt gekoppelt an die Lagekarte. Auf der Karte platzierte Fahrzeuge werden in
+                    allen Listen automatisch farblich als „Im Einsatz gebunden“ hervorgehoben.
                   </p>
                 </div>
 
@@ -1037,11 +1038,11 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   <div className="bg-[#0b1224] border border-slate-800/90 rounded-xl p-4 space-y-1">
                     <div className="flex items-center gap-2 text-xs font-semibold text-white">
                       <Truck className="w-3.5 h-3.5 text-sky-400" />
-                      <span>FMS &amp; Kräfte</span>
+                      <span>Fahrzeuge &amp; Einsatzbindung</span>
                     </div>
                     <p className="text-xs text-slate-400 leading-relaxed">
-                      Übersicht aller Einsatzmittel, Besatzungen und sofort verfügbaren
-                      Löschwasserreserven.
+                      Übersicht aller Einsatzmittel, Löschwasserreserven und automatischer
+                      Live-Bindung über die Lagekarte.
                     </p>
                   </div>
                   <div className="bg-[#0b1224] border border-slate-800/90 rounded-xl p-4 space-y-1">
@@ -1079,7 +1080,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
             <span>Digitale Einsatzführung für Feuerwehren, Ämter und Kommunen</span>
           </div>
           <div className="font-mono-tabular text-slate-400">
-            DV 102 · FMS 1–6 · BAM DGG · OpenFireMap · ISO 17840
+            DV 102 · Lagekarte · BAM DGG · OpenFireMap · ISO 17840
           </div>
         </div>
       </footer>
