@@ -61,7 +61,36 @@ export type AppSection =
   | 'hydrants'
   | 'rescueSheets'
   | 'contacts'
-  | 'users';
+  | 'users'
+  | 'tenants';
+
+export type TenantStatus = 'active' | 'prepared' | 'locked';
+
+export type TenantType = 'amt' | 'stadt' | 'gemeinde';
+
+export interface TenantConfig {
+  id: string;
+  name: string;
+  shortName: string;
+  type: TenantType;
+  status: TenantStatus;
+  publicOnLogin: boolean;
+  seat: string;
+  address: string;
+  regionLabel: string;
+  centerLat: number;
+  centerLng: number;
+  defaultZoom: number;
+  radioPrefix: string;
+  brigadeCount: number;
+  municipalities: string[];
+  keyRisks: string[];
+  crestUrl: string;
+  contactPerson: string;
+  notes: string;
+  updatedBy?: string;
+  updatedAt?: unknown;
+}
 
 export interface UserProfile {
   uid: string;

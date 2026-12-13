@@ -6,8 +6,10 @@ import {
 } from 'firebase/auth';
 import {
   BookUser,
+  Building2,
   Car,
   Droplets,
+  Eye,
   FileText,
   Flame,
   Home,
@@ -17,6 +19,7 @@ import {
   RefreshCw,
   Shield,
   Truck,
+  Unlock,
   Users,
   X,
 } from 'lucide-react';
@@ -25,6 +28,7 @@ import {
   ensureMartinBehrensAdmin,
   getUserProfile,
   isBaselineSeeded,
+  listAllTenantsForAdmin,
   listAnnouncements,
   listContacts,
   listIncidents,
@@ -32,6 +36,7 @@ import {
   listTacticalMarkers,
   listUsers,
   listVehicles,
+  saveTenantConfig,
   seedAmtWarnowWestBaseline,
 } from './lib/firestoreService';
 import {
@@ -41,6 +46,7 @@ import {
   ROLE_LABELS,
   getBrigadeById,
 } from './data/warnowWest';
+import { DEFAULT_TENANT_ID, PREPARED_TENANTS, TENANT_STATUS_META, getDefaultTenant } from './data/tenants';
 import {
   Announcement,
   AppSection,
@@ -49,6 +55,7 @@ import {
   MapDrawing,
   MunicipalContact,
   TacticalMarker,
+  TenantConfig,
   UserProfile,
   Vehicle,
   WorkScope,
@@ -64,8 +71,14 @@ import { HydrantMapView } from './components/HydrantMapView';
 import { RescueSheetsView } from './components/RescueSheetsView';
 import { ContactsView } from './components/ContactsView';
 import { UsersView } from './components/UsersView';
+import { TenantsAdminView } from './components/TenantsAdminView';
 
-const NAV_ITEMS: { id: AppSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+const NAV_ITEMS: {
+  id: AppSection;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  adminOnly?: boolean;
+}[] = [
   { id: 'dashboard', label: 'Startseite', icon: Home },
   { id: 'map', label: 'Lagekarte', icon: MapIcon },
   { id: 'incidents', label: 'Einsatzberichte-Notizen', icon: FileText },
@@ -75,6 +88,7 @@ const NAV_ITEMS: { id: AppSection; label: string; icon: React.ComponentType<{ cl
   { id: 'rescueSheets', label: 'Rettungskarten', icon: Car },
   { id: 'contacts', label: 'Ansprechpartner', icon: BookUser },
   { id: 'users', label: 'Benutzer', icon: Users },
+  { id: 'tenants', label: 'Ämter & Freigaben', icon: Building2, adminOnly: true },
 ];
 
 const SECTION_BREADCRUMBS: Record<AppSection, string> = {
@@ -87,6 +101,7 @@ const SECTION_BREADCRUMBS: Record<AppSection, string> = {
   rescueSheets: 'Rettungskarten (VU / ISO 17840)',
   contacts: 'Gemeinde-Ansprechpartner',
   users: 'Benutzerverwaltung',
+  tenants: 'Ämter & Freigaben (Admin)',
 };
 
 function AppContent() {
@@ -104,6 +119,11 @@ function AppContent() {
   const [selectedBrigadeId, setSelectedBrigadeId] = useState<BrigadeId>('staebelow');
   const [activeSection, setActiveSection] = useState<AppSection>('dashboard');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  // Admin-Only Multi-Amt Management & Private Preview State
+  const [allTenants, setAllTenants] = useState<TenantConfig[]>(PREPARED_TENANTS);
+  const [activeTenantId, setActiveTenantId] = useState<string>(DEFAULT_TENANT_ID);
+  const [releasingPreview, setReleasingPreview] = useState(false);
 
   // Operational Data
   const [loadingData, setLoadingData] = useState(false);
@@ -168,6 +188,16 @@ function AppContent() {
       ? selectedBrigadeId
       : profile?.brigadeId || 'staebelow';
 
+  const refreshAdminTenants = useCallback(async () => {
+    if (!profile || profile.role !== 'amtswehrfuehrer') return;
+    try {
+      const list = await listAllTenantsForAdmin();
+      setAllTenants(list);
+    } catch {
+      setAllTenants(PREPARED_TENANTS);
+    }
+  }, [profile]);
+
   const refreshOperationalData = useCallback(async () => {
     if (!profile || profile.status !== 'active') return;
     setLoadingData(true);
@@ -191,10 +221,13 @@ function AppContent() {
       setAnnouncements(annList);
       setUsersList(usrList);
       setBaselineSeeded(seeded);
+      if (profile.role === 'amtswehrfuehrer') {
+        await refreshAdminTenants();
+      }
     } finally {
       setLoadingData(false);
     }
-  }, [profile, workMode, effectiveBrigadeId]);
+  }, [profile, workMode, effectiveBrigadeId, refreshAdminTenants]);
 
   useEffect(() => {
     if (authReady && profile && profile.status === 'active') {
@@ -210,6 +243,8 @@ function AppContent() {
   const handleLogout = async () => {
     await signOut(auth);
     setProfile(null);
+    setActiveTenantId(DEFAULT_TENANT_ID);
+    setActiveSection('dashboard');
     setVehicles([]);
     setIncidents([]);
     setMarkers([]);
@@ -217,6 +252,34 @@ function AppContent() {
     setContacts([]);
     setAnnouncements([]);
     setUsersList([]);
+  };
+
+  const handleSelectPreviewTenant = (tenant: TenantConfig, jumpTo?: 'dashboard' | 'map') => {
+    setActiveTenantId(tenant.id);
+    setMapFocusTarget({
+      lat: tenant.centerLat,
+      lng: tenant.centerLng,
+      zoom: tenant.defaultZoom,
+      nonce: Date.now(),
+    });
+    if (jumpTo) {
+      setActiveSection(jumpTo);
+    }
+  };
+
+  const handleQuickReleaseActiveTenant = async (tenant: TenantConfig) => {
+    if (!profile || profile.role !== 'amtswehrfuehrer') return;
+    setReleasingPreview(true);
+    try {
+      await saveTenantConfig(profile.uid, {
+        ...tenant,
+        status: 'active',
+        publicOnLogin: true,
+      });
+      await refreshAdminTenants();
+    } finally {
+      setReleasingPreview(false);
+    }
   };
 
   const handleSeedBaseline = async () => {
@@ -348,6 +411,11 @@ function AppContent() {
 
   const isAdmin = profile.role === 'amtswehrfuehrer';
   const activeBrigadeMeta = getBrigadeById(effectiveBrigadeId);
+  const activeTenant: TenantConfig = isAdmin
+    ? allTenants.find((t) => t.id === activeTenantId) || getDefaultTenant()
+    : getDefaultTenant();
+  const visibleNavItems = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
+  const isPrivateAdminPreview = isAdmin && activeTenant.status !== 'active';
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-[#070d1d] text-slate-100 border-r border-slate-800/90">
@@ -359,9 +427,9 @@ function AppContent() {
           </div>
           <div className="min-w-0">
             <div className="text-sm font-bold tracking-tight text-white leading-tight truncate">
-              Einsatzführung
+              {APP_BRAND_NAME}
             </div>
-            <div className="text-[11px] text-sky-400 truncate">Amt Warnow West · LRO</div>
+            <div className="text-[11px] text-sky-400 truncate">{activeTenant.shortName}</div>
           </div>
         </div>
         <button
@@ -373,6 +441,32 @@ function AppContent() {
           <X className="w-5 h-5" />
         </button>
       </div>
+
+      {/* Admin-Only Private Tenant Switcher */}
+      {isAdmin && (
+        <div className="px-4 py-3 border-b border-slate-800/90 bg-[#081024] space-y-1.5">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="font-semibold text-slate-400">Admin-Ansicht (Amt)</span>
+            <span className={`font-medium ${TENANT_STATUS_META[activeTenant.status].textClass}`}>
+              {TENANT_STATUS_META[activeTenant.status].shortLabel}
+            </span>
+          </div>
+          <select
+            value={activeTenant.id}
+            onChange={(e) => {
+              const target = allTenants.find((t) => t.id === e.target.value);
+              if (target) handleSelectPreviewTenant(target);
+            }}
+            className="w-full px-2.5 py-1.5 text-xs font-medium border border-slate-700 rounded-md bg-[#050914] text-slate-100 focus:outline-none focus:border-blue-500"
+          >
+            {allTenants.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name} {t.status === 'active' ? '(Aktiv)' : t.status === 'prepared' ? '(Vorbereitet)' : '(Gesperrt)'}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {/* Workspace Mode Switcher (Autark vs. Amtsverbund) */}
       <div className="p-4 border-b border-slate-800/90 bg-[#0a1122] space-y-2.5">
@@ -421,15 +515,15 @@ function AppContent() {
             </div>
           )
         ) : (
-          <div className="text-[11px] text-slate-400">
-            Gemeinsame Lage über alle 7 Wehren
+          <div className="text-[11px] text-slate-400 truncate">
+            {activeTenant.name} · {activeTenant.brigadeCount} Wehren
           </div>
         )}
       </div>
 
       {/* Primary Navigation */}
       <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-        {NAV_ITEMS.map((item) => {
+        {visibleNavItems.map((item) => {
           const Icon = item.icon;
           const active = activeSection === item.id;
           return (
@@ -517,7 +611,11 @@ function AppContent() {
                 className="flex items-center gap-2 text-xs sm:text-sm text-slate-400 min-w-0"
               >
                 <span className="font-semibold text-slate-300 whitespace-nowrap shrink-0">
-                  {workMode === 'amt' ? APP_BRAND_NAME : activeBrigadeMeta.name}
+                  {activeTenant.id === DEFAULT_TENANT_ID
+                    ? workMode === 'amt'
+                      ? `${APP_BRAND_NAME} · ${activeTenant.shortName}`
+                      : activeBrigadeMeta.name
+                    : `${APP_BRAND_NAME} · ${activeTenant.shortName}`}
                 </span>
                 <span aria-hidden="true" className="text-slate-600">/</span>
                 <span className="font-bold text-white truncate">
@@ -541,11 +639,43 @@ function AppContent() {
             </div>
           </header>
 
+          {/* Private Admin Preview Banner when viewing an unreleased Amt */}
+          {isPrivateAdminPreview && (
+            <div className="bg-blue-950/50 border-b border-blue-500/30 px-4 sm:px-8 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2 text-sky-200">
+                <Eye className="w-4 h-4 text-sky-400 shrink-0" />
+                <span>
+                  <strong className="text-white">Admin-Vorschau:</strong> Sie betrachten{' '}
+                  <strong className="text-white">{activeTenant.name}</strong> ({TENANT_STATUS_META[activeTenant.status].label}). Dieser Bereich ist für Dritte noch nicht sichtbar.
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={releasingPreview}
+                  onClick={() => void handleQuickReleaseActiveTenant(activeTenant)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-md transition-colors whitespace-nowrap disabled:opacity-60"
+                >
+                  <Unlock className="w-3.5 h-3.5" />
+                  {releasingPreview ? 'Wird freigegeben...' : 'Jetzt freigeben'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectPreviewTenant(getDefaultTenant(), 'dashboard')}
+                  className="px-3 py-1 text-xs font-medium text-slate-300 hover:text-white border border-slate-700/80 rounded-md whitespace-nowrap"
+                >
+                  Zurück zu Amt Warnow-West
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Main Viewport */}
           <main className="flex-1 px-4 sm:px-8 py-6 max-w-[1440px] w-full mx-auto">
             {activeSection === 'dashboard' && (
               <DashboardView
                 currentUser={profile}
+                activeTenant={activeTenant}
                 workMode={workMode}
                 activeBrigadeId={effectiveBrigadeId}
                 incidents={incidents}
@@ -637,6 +767,17 @@ function AppContent() {
                 onProfileUpdated={async () => {
                   if (firebaseUser) await loadUserProfile(firebaseUser);
                 }}
+              />
+            )}
+
+            {activeSection === 'tenants' && isAdmin && (
+              <TenantsAdminView
+                currentUser={profile}
+                tenants={allTenants}
+                activeTenantId={activeTenant.id}
+                loading={loadingData}
+                onSelectPreviewTenant={handleSelectPreviewTenant}
+                onRefreshTenants={refreshAdminTenants}
               />
             )}
           </main>

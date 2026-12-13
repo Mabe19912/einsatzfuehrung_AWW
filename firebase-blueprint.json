@@ -229,6 +229,35 @@
         "seededAt": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" }
       }
+    },
+    "TenantConfig": {
+      "title": "TenantConfig",
+      "description": "Managed Amt, Stadt, or Gemeinde workspace released and controlled by the platform administrator.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "shortName": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "type": { "type": "string", "enum": ["amt", "stadt", "gemeinde"] },
+        "status": { "type": "string", "enum": ["active", "prepared", "locked"] },
+        "publicOnLogin": { "type": "boolean" },
+        "seat": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "address": { "type": "string", "maxLength": 200 },
+        "regionLabel": { "type": "string", "maxLength": 80 },
+        "centerLat": { "type": "number" },
+        "centerLng": { "type": "number" },
+        "defaultZoom": { "type": "number" },
+        "radioPrefix": { "type": "string", "maxLength": 60 },
+        "brigadeCount": { "type": "number" },
+        "municipalities": { "type": "array" },
+        "keyRisks": { "type": "array" },
+        "crestUrl": { "type": "string", "maxLength": 300 },
+        "contactPerson": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "shortName", "type", "status", "publicOnLogin", "seat", "address", "regionLabel", "centerLat", "centerLng", "defaultZoom", "radioPrefix", "brigadeCount", "municipalities", "keyRisks", "crestUrl", "contactPerson", "notes", "updatedBy", "updatedAt"]
     }
   },
   "firestore": {
@@ -254,19 +283,23 @@
     },
     "/tacticalMarkers/{markerId}": {
       "schema": { "$ref": "#/entities/TacticalMarker" },
-      "description": "DIN/DV 102 tactical map symbols positioned on the Amt Warnow-West Lagekarte."
+      "description": "DIN/DV 102 tactical map symbols positioned on the Lagekarte."
     },
     "/mapDrawings/{drawingId}": {
       "schema": { "$ref": "#/entities/MapDrawing" },
-      "description": "Geo-anchored freehand pen drawings on the Amt Warnow-West Lagekarte."
+      "description": "Geo-anchored freehand pen drawings on the Lagekarte."
     },
     "/contacts/{contactId}": {
       "schema": { "$ref": "#/entities/MunicipalContact" },
-      "description": "Municipal and emergency contacts per community in Amt Warnow-West."
+      "description": "Municipal and emergency contacts per community."
     },
     "/announcements/{announcementId}": {
       "schema": { "$ref": "#/entities/Announcement" },
-      "description": "Current notices, road closures (A20/B103), and operational briefings."
+      "description": "Current notices, road closures, and operational briefings."
+    },
+    "/tenants/{tenantId}": {
+      "schema": { "$ref": "#/entities/TenantConfig" },
+      "description": "Platform-managed Ämter, Städte, and Gemeinden with administrator-controlled release status."
     },
     "/system/{docId}": {
       "schema": { "$ref": "#/entities/SystemSentinel" },

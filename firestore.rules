@@ -346,6 +346,44 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidTenantConfig(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'shortName', 'type', 'status', 'publicOnLogin',
+          'seat', 'address', 'regionLabel', 'centerLat', 'centerLng',
+          'defaultZoom', 'radioPrefix', 'brigadeCount', 'municipalities',
+          'keyRisks', 'crestUrl', 'contactPerson', 'notes', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'shortName', 'type', 'status', 'publicOnLogin',
+          'seat', 'address', 'regionLabel', 'centerLat', 'centerLng',
+          'defaultZoom', 'radioPrefix', 'brigadeCount', 'municipalities',
+          'keyRisks', 'crestUrl', 'contactPerson', 'notes', 'updatedBy', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidString(data.name, 2, 120)
+        && isValidString(data.shortName, 2, 60)
+        && data.type in ['amt', 'stadt', 'gemeinde']
+        && data.status in ['active', 'prepared', 'locked']
+        && data.publicOnLogin is bool
+        && isValidString(data.seat, 2, 100)
+        && isValidString(data.address, 0, 200)
+        && isValidString(data.regionLabel, 0, 80)
+        && data.centerLat is number && data.centerLat >= 47.0 && data.centerLat <= 55.5
+        && data.centerLng is number && data.centerLng >= 5.5 && data.centerLng <= 15.5
+        && data.defaultZoom is number && data.defaultZoom >= 8 && data.defaultZoom <= 17
+        && isValidString(data.radioPrefix, 0, 60)
+        && data.brigadeCount is number && data.brigadeCount >= 1 && data.brigadeCount <= 60
+        && data.municipalities is list && data.municipalities.size() <= 30
+        && (data.municipalities.size() == 0 || (data.municipalities[0] is string && data.municipalities[0].size() <= 80))
+        && data.keyRisks is list && data.keyRisks.size() <= 12
+        && (data.keyRisks.size() == 0 || (data.keyRisks[0] is string && data.keyRisks[0].size() <= 100))
+        && isValidString(data.crestUrl, 0, 300)
+        && isValidString(data.contactPerson, 0, 120)
+        && isValidString(data.notes, 0, 1000)
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
     // =========================================================================
     // Collection Match Blocks
     // =========================================================================
@@ -753,6 +791,42 @@ service cloud.firestore {
         && isValidSeedSentinel(incoming())
         && incoming().seededBy == request.auth.uid
         && incoming().seededAt == request.time;
+    }
+
+    // Managed Ämter / Kommunen: Admin sees & manages all; public only sees active + released
+    match /tenants/{tenantId} {
+      allow get: if isValidId(tenantId) && (
+        isAdmin() ||
+        (existing().status == 'active' && existing().publicOnLogin == true)
+      );
+
+      allow list: if isAdmin() || (
+        existing().status == 'active' && existing().publicOnLogin == true
+      );
+
+      allow create: if isValidId(tenantId)
+        && isSignedIn()
+        && isValidTenantConfig(incoming())
+        && incoming().id == tenantId
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isValidId(tenantId)
+        && isSignedIn()
+        && isValidTenantConfig(incoming())
+        && incoming().id == existing().id
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'shortName', 'type', 'status', 'publicOnLogin',
+          'seat', 'address', 'regionLabel', 'centerLat', 'centerLng',
+          'defaultZoom', 'radioPrefix', 'brigadeCount', 'municipalities',
+          'keyRisks', 'crestUrl', 'contactPerson', 'notes', 'updatedBy', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(tenantId) && isAdmin() && tenantId != 'amt-warnow-west';
     }
   }
 }

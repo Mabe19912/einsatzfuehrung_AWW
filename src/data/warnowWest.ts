@@ -9,7 +9,7 @@ import {
   VehicleTypeGroup,
 } from '../types';
 
-export const APP_BRAND_NAME = 'Einsatzführung Amt Warnow West';
+export const APP_BRAND_NAME = 'Einsatzführung Online';
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'u9820363784@gmail.com';
 export const DESIGNATED_ADMIN_NAME = 'Martin Behrens';
 export const DESIGNATED_ADMIN_BRIGADE_ID = 'staebelow' as const;

@@ -24,14 +24,17 @@ import {
   IncidentReport,
   MapDrawing,
   TacticalMarker,
+  TenantConfig,
   UserProfile,
   Vehicle,
   WorkScope,
 } from '../types';
+import { DEFAULT_TENANT_ID, TENANT_TYPE_LABELS } from '../data/tenants';
 import { RegionalStatusPanel } from './RegionalStatusPanel';
 
 interface DashboardViewProps {
   currentUser: UserProfile;
+  activeTenant: TenantConfig;
   workMode: WorkScope;
   activeBrigadeId: BrigadeId;
   incidents: IncidentReport[];
@@ -66,6 +69,7 @@ const PRIORITY_LABELS: Record<AnnouncementPriority, { label: string; className: 
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   currentUser,
+  activeTenant,
   workMode,
   activeBrigadeId,
   incidents,
@@ -163,6 +167,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   };
 
   const isAdmin = currentUser.role === 'amtswehrfuehrer';
+  const isWarnowWest = activeTenant.id === DEFAULT_TENANT_ID;
 
   return (
     <div className="space-y-7">
@@ -170,11 +175,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <section className="bg-[#0b1224] text-white border border-slate-800/90 rounded-xl p-6 sm:p-7">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="flex items-start sm:items-center gap-4 sm:gap-5 min-w-0">
-            <img
-              src="/assets/aistudio/image_ee9bb865-Photoroom_4ee64540.png"
-              alt="Wappen Amt Warnow-West"
-              className="w-14 h-16 sm:w-16 sm:h-20 object-contain shrink-0 drop-shadow-lg"
-            />
+            {activeTenant.crestUrl ? (
+              <img
+                src={activeTenant.crestUrl}
+                alt={`Wappen ${activeTenant.name}`}
+                referrerPolicy="no-referrer"
+                className="w-14 h-16 sm:w-16 sm:h-20 object-contain shrink-0 drop-shadow-lg"
+              />
+            ) : (
+              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl bg-[#050914] border border-slate-700/80 flex items-center justify-center shrink-0 text-lg font-bold text-sky-400">
+                {activeTenant.shortName.slice(0, 2).toUpperCase()}
+              </div>
+            )}
             <div className="space-y-1.5 min-w-0">
               <div className="text-xs font-medium text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span>{formattedDate}</span>
@@ -182,24 +194,31 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <span className="font-mono-tabular text-slate-300">KW {weekNumber}</span>
                 <span aria-hidden="true">·</span>
                 <span className="text-sky-400 font-semibold">
-                  {workMode === 'amt'
-                    ? 'Amtsverbund Amt Warnow-West (7 Ortsfeuerwehren)'
-                    : `Autark-Modus · ${activeBrigade.name}`}
+                  {isWarnowWest
+                    ? workMode === 'amt'
+                      ? `Amtsverbund ${activeTenant.name} (${activeTenant.brigadeCount} Ortsfeuerwehren)`
+                      : `Autark-Modus · ${activeBrigade.name}`
+                    : `${TENANT_TYPE_LABELS[activeTenant.type]} · Sitz ${activeTenant.seat} (${activeTenant.brigadeCount} Wehren/Orte)`}
                 </span>
               </div>
               <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-                Einsatzführung {workMode === 'amt' ? 'Amt Warnow West' : activeBrigade.name}
+                {isWarnowWest
+                  ? workMode === 'amt'
+                    ? `Einsatzführung ${activeTenant.name}`
+                    : `Einsatzführung ${activeBrigade.name}`
+                  : `Einsatzführung ${activeTenant.name}`}
               </h1>
               <p className="text-sm text-slate-400 max-w-2xl">
-                Landkreis Rostock · Schwerpunkte BAB A20, B103, Ostsee-Park Sievershagen, Warnow
-                und Küstenraum Elmenhorst/Lichtenhagen.
+                {activeTenant.keyRisks.length > 0
+                  ? `Schwerpunkte: ${activeTenant.keyRisks.join(' · ')}`
+                  : `${activeTenant.address || activeTenant.seat}`}
               </p>
             </div>
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-center gap-4 shrink-0">
             <div className="sm:text-right sm:pr-4 sm:border-r border-slate-800">
-              <div className="text-xs text-slate-400">Ortszeit (Rostock)</div>
+              <div className="text-xs text-slate-400">Ortszeit</div>
               <div className="text-3xl font-bold tracking-tight text-sky-400 font-mono-tabular">
                 {formattedTime}
               </div>
@@ -485,37 +504,83 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           )}
         </section>
 
-        {/* Regional Schwerpunkte Amt Warnow-West */}
+        {/* Regional Schwerpunkte */}
         <section className="lg:col-span-5 bg-[#0b1224] border border-slate-800/90 rounded-xl overflow-hidden">
           <div className="px-6 py-4 border-b border-slate-800/90">
             <h2 className="text-base font-semibold text-white">
-              Einsatzschwerpunkte Amt Warnow-West
+              {isWarnowWest
+                ? 'Einsatzschwerpunkte Amt Warnow-West'
+                : `Gebietsprofil ${activeTenant.name}`}
             </h2>
             <p className="text-xs text-slate-400">
-              Direktzugriff auf kritische Verkehrsachsen und Risikobereiche
+              {isWarnowWest
+                ? 'Direktzugriff auf kritische Verkehrsachsen und Risikobereiche'
+                : 'Vorbereitete Gemeinden, Schwerpunkte und Kartenmittelpunkt'}
             </p>
           </div>
-          <div className="divide-y divide-slate-800/80">
-            {REGIONAL_HIGHLIGHTS.map((item) => (
-              <div
-                key={item.id}
-                className="p-5 flex items-start justify-between gap-4 hover:bg-[#101a31] transition-colors"
-              >
-                <div className="space-y-1">
-                  <h3 className="text-sm font-semibold text-white">{item.title}</h3>
-                  <p className="text-xs text-slate-400 leading-relaxed">{item.detail}</p>
+          {isWarnowWest ? (
+            <div className="divide-y divide-slate-800/80">
+              {REGIONAL_HIGHLIGHTS.map((item) => (
+                <div
+                  key={item.id}
+                  className="p-5 flex items-start justify-between gap-4 hover:bg-[#101a31] transition-colors"
+                >
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-semibold text-white">{item.title}</h3>
+                    <p className="text-xs text-slate-400 leading-relaxed">{item.detail}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onJumpToHotspot(item.hotspotId)}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-sky-400 hover:text-sky-300 whitespace-nowrap shrink-0 pt-0.5"
+                  >
+                    Karte
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
                 </div>
+              ))}
+            </div>
+          ) : (
+            <div className="p-5 space-y-4">
+              <div>
+                <div className="text-xs font-semibold text-slate-400 mb-1.5">
+                  Zugehörige Gemeinden / Ortsteile ({activeTenant.municipalities.length})
+                </div>
+                <div className="text-sm text-slate-200 leading-relaxed">
+                  {activeTenant.municipalities.join(' · ') || activeTenant.seat}
+                </div>
+              </div>
+              {activeTenant.keyRisks.length > 0 && (
+                <div>
+                  <div className="text-xs font-semibold text-slate-400 mb-1.5">
+                    Vorbereitete Schwerpunkte
+                  </div>
+                  <div className="text-sm text-slate-300 leading-relaxed">
+                    {activeTenant.keyRisks.join(' · ')}
+                  </div>
+                </div>
+              )}
+              <div className="pt-2 flex items-center justify-between gap-3 border-t border-slate-800/80">
+                <span className="text-xs font-mono-tabular text-slate-400">
+                  {activeTenant.centerLat.toFixed(4)}, {activeTenant.centerLng.toFixed(4)}
+                </span>
                 <button
                   type="button"
-                  onClick={() => onJumpToHotspot(item.hotspotId)}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-sky-400 hover:text-sky-300 whitespace-nowrap shrink-0 pt-0.5"
+                  onClick={() =>
+                    onFocusCoordinates(
+                      activeTenant.centerLat,
+                      activeTenant.centerLng,
+                      activeTenant.defaultZoom
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-400 hover:text-sky-300 whitespace-nowrap"
                 >
-                  Karte
+                  Gebiet auf Lagekarte öffnen
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
-            ))}
-          </div>
+            </div>
+          )}
         </section>
       </div>
 

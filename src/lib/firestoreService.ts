@@ -20,6 +20,7 @@ import {
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError } from './firebase';
 import { DESIGNATED_ADMIN_BRIGADE_ID, isDesignatedMartinBehrens } from '../data/warnowWest';
+import { DEFAULT_TENANT_ID, getDefaultTenant, mergeTenantsWithOverrides } from '../data/tenants';
 import {
   Announcement,
   BrigadeId,
@@ -28,6 +29,7 @@ import {
   MunicipalContact,
   OperationType,
   TacticalMarker,
+  TenantConfig,
   UserPrivateContact,
   UserProfile,
   Vehicle,
@@ -1373,3 +1375,125 @@ export async function seedAmtWarnowWestBaseline(uid: string, authorName: string)
     handleFirestoreError(error, OperationType.WRITE, 'baseline_seed');
   }
 }
+
+// =============================================================================
+// Managed Tenants (Ämter, Städte & Gemeinden — Admin-gesteuerte Freigaben)
+// =============================================================================
+export function sanitizeTenantId(raw: string): string {
+  return (raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/ä/g, 'ae')
+    .replace(/ö/g, 'oe')
+    .replace(/ü/g, 'ue')
+    .replace(/ß/g, 'ss')
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64);
+}
+
+/**
+ * Loads publicly released Ämter/Kommunen for the landing and login screen.
+ * Only returns tenants with status === 'active' && publicOnLogin === true.
+ * Falls back gracefully to Amt Warnow-West if Firestore has no tenant docs yet.
+ */
+export async function listPublicActiveTenants(): Promise<TenantConfig[]> {
+  try {
+    const q = query(
+      collection(db, 'tenants'),
+      where('status', '==', 'active'),
+      where('publicOnLogin', '==', true),
+      limit(50)
+    );
+    const snap = await getDocs(q);
+    const remote = snap.docs.map((d) => d.data() as TenantConfig);
+    const hasDefault = remote.some((t) => t.id === DEFAULT_TENANT_ID);
+    const combined = hasDefault ? remote : [getDefaultTenant(), ...remote];
+    return combined.sort((a, b) => {
+      if (a.id === DEFAULT_TENANT_ID) return -1;
+      if (b.id === DEFAULT_TENANT_ID) return 1;
+      return a.name.localeCompare(b.name, 'de');
+    });
+  } catch {
+    return [getDefaultTenant()];
+  }
+}
+
+/**
+ * Admin-only loader: fetches all saved tenant overrides from Firestore and merges
+ * them with the complete prepared background catalog so the Admin can inspect and
+ * release any Amt/Kommune individually.
+ */
+export async function listAllTenantsForAdmin(): Promise<TenantConfig[]> {
+  try {
+    const q = query(collection(db, 'tenants'), limit(100));
+    const snap = await getDocs(q);
+    const remote = snap.docs.map((d) => d.data() as TenantConfig);
+    return mergeTenantsWithOverrides(remote);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'tenants');
+  }
+}
+
+export async function saveTenantConfig(uid: string, tenant: TenantConfig): Promise<TenantConfig> {
+  const safeId = sanitizeTenantId(tenant.id || tenant.name);
+  if (safeId.length < 2) {
+    throw new Error('Ungültige Mandanten-Kennung (mindestens 2 Zeichen erforderlich).');
+  }
+  const path = `tenants/${safeId}`;
+  const cleanMunicipalities = (tenant.municipalities || [])
+    .map((m) => clampString(m, 80))
+    .filter((m) => m.length > 0)
+    .slice(0, 30);
+  const cleanRisks = (tenant.keyRisks || [])
+    .map((r) => clampString(r, 100))
+    .filter((r) => r.length > 0)
+    .slice(0, 12);
+
+  const payload = {
+    id: safeId,
+    name: clampString(tenant.name, 120) || safeId,
+    shortName: clampString(tenant.shortName || tenant.name, 60) || safeId,
+    type: tenant.type,
+    status: tenant.status,
+    publicOnLogin: tenant.status === 'active' ? Boolean(tenant.publicOnLogin) : false,
+    seat: clampString(tenant.seat, 100) || 'Hauptsitz',
+    address: clampString(tenant.address, 200),
+    regionLabel: clampString(tenant.regionLabel, 80),
+    centerLat: Number(clampCoord(Number(tenant.centerLat), 47.0, 55.5, 54.065).toFixed(5)),
+    centerLng: Number(clampCoord(Number(tenant.centerLng), 5.5, 15.5, 12.055).toFixed(5)),
+    defaultZoom: Math.min(17, Math.max(8, Math.round(Number(tenant.defaultZoom) || 11))),
+    radioPrefix: clampString(tenant.radioPrefix, 60),
+    brigadeCount: Math.min(60, Math.max(1, Math.round(Number(tenant.brigadeCount) || cleanMunicipalities.length || 1))),
+    municipalities: cleanMunicipalities,
+    keyRisks: cleanRisks,
+    crestUrl: clampString(tenant.crestUrl, 300),
+    contactPerson: clampString(tenant.contactPerson, 120),
+    notes: clampString(tenant.notes, 1000),
+    updatedBy: uid,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'tenants', safeId), payload);
+    return {
+      ...payload,
+      updatedAt: new Date().toISOString(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteCustomTenant(tenantId: string): Promise<void> {
+  if (tenantId === DEFAULT_TENANT_ID) {
+    throw new Error('Der Referenzmandant Amt Warnow-West kann nicht gelöscht werden.');
+  }
+  const path = `tenants/${tenantId}`;
+  try {
+    await deleteDoc(doc(db, 'tenants', tenantId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
