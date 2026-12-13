@@ -35,17 +35,16 @@ import {
   X,
 } from 'lucide-react';
 import {
-  AMT_ADDITIONAL_STATIONS,
   DRAWING_COLORS,
   INCIDENT_KEYWORDS,
   LOCAL_BRIGADES,
   MAP_HOTSPOTS,
-  SURROUNDING_FIRE_STATIONS,
   VEHICLE_TYPE_GROUPS,
   findNearestLocalBrigade,
   getBrigadeById,
   isBrigadeLeaderRole,
 } from '../data/warnowWest';
+import { getStationsForTenant } from '../data/fireStationsCatalog';
 import { DEFAULT_TENANT_ID, getTenantById } from '../data/tenants';
 import {
   createIncident,
@@ -368,9 +367,20 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
   const [mapTypeId, setMapTypeId] = useState<'roadmap' | 'hybrid' | 'satellite' | 'terrain'>(
     'hybrid'
   );
+  const { ownStations, surroundingStations } = useMemo(
+    () => getStationsForTenant(activeTenant, 15),
+    [activeTenant]
+  );
+  const ownStationsButtonLabel =
+    activeTenant.type === 'stadt'
+      ? 'Stadt-Wehren'
+      : activeTenant.type === 'gemeinde'
+        ? 'Gemeinde-Wehren'
+        : 'Amt-Wehren';
+
   const [useFreeMapEngine, setUseFreeMapEngine] = useState<boolean>(!GOOGLE_MAPS_API_KEY);
-  const [showStations, setShowStations] = useState(isWarnowWest);
-  const [showSurroundingStations, setShowSurroundingStations] = useState(isWarnowWest);
+  const [showStations, setShowStations] = useState(true);
+  const [showSurroundingStations, setShowSurroundingStations] = useState(true);
 
   useEffect(() => {
     const onFallback = () => setUseFreeMapEngine(true);
@@ -467,9 +477,8 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
   }, [workMode]);
 
   useEffect(() => {
-    const isWW = activeTenant.id === DEFAULT_TENANT_ID;
-    setShowStations(isWW);
-    setShowSurroundingStations(isWW);
+    setShowStations(true);
+    setShowSurroundingStations(true);
     setIncidentFilter('all');
     setCameraTarget({
       lat: activeTenant.centerLat,
@@ -1272,8 +1281,8 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         setSelectedDrawingId(null);
         setPlacingPayload(null);
         setPenMode(false);
-        setShowStations(isWarnowWest);
-        setShowSurroundingStations(isWarnowWest);
+        setShowStations(true);
+        setShowSurroundingStations(true);
         setCameraTarget({
           lat: activeTenant.centerLat,
           lng: activeTenant.centerLng,
@@ -1528,35 +1537,31 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
             ))}
           </select>
 
-          {isWarnowWest && (
-            <>
-              <button
-                type="button"
-                onClick={() => setShowStations((s) => !s)}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
-                  showStations
-                    ? 'bg-blue-600 text-white border-blue-500'
-                    : 'bg-[#0d162c] text-slate-300 border-slate-700 hover:border-blue-500/60'
-                }`}
-              >
-                <Building2 className="w-3.5 h-3.5" />
-                Amt-Wehren ({LOCAL_BRIGADES.length + AMT_ADDITIONAL_STATIONS.length})
-              </button>
+          <button
+            type="button"
+            onClick={() => setShowStations((s) => !s)}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+              showStations
+                ? 'bg-blue-600 text-white border-blue-500'
+                : 'bg-[#0d162c] text-slate-300 border-slate-700 hover:border-blue-500/60'
+            }`}
+          >
+            <Building2 className="w-3.5 h-3.5" />
+            {ownStationsButtonLabel} ({ownStations.length})
+          </button>
 
-              <button
-                type="button"
-                onClick={() => setShowSurroundingStations((s) => !s)}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
-                  showSurroundingStations
-                    ? 'bg-red-600 text-white border-red-500'
-                    : 'bg-[#0d162c] text-slate-300 border-slate-700 hover:border-red-500/60'
-                }`}
-              >
-                <Radar className="w-3.5 h-3.5" />
-                Umkreis 15 km ({SURROUNDING_FIRE_STATIONS.length})
-              </button>
-            </>
-          )}
+          <button
+            type="button"
+            onClick={() => setShowSurroundingStations((s) => !s)}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+              showSurroundingStations
+                ? 'bg-red-600 text-white border-red-500'
+                : 'bg-[#0d162c] text-slate-300 border-slate-700 hover:border-red-500/60'
+            }`}
+          >
+            <Radar className="w-3.5 h-3.5" />
+            Umkreis 15 km ({surroundingStations.length})
+          </button>
         </div>
       </div>
 
@@ -1742,13 +1747,13 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         </div>
       )}
 
-      {/* Quick-Jump Hotspots (Amt Warnow-West) */}
-      {isWarnowWest && (
-        <div className="bg-[#0b1224] border border-slate-800 rounded-xl px-4 py-2.5 flex items-center gap-2 overflow-x-auto">
-          <span className="text-xs font-semibold text-blue-400 whitespace-nowrap shrink-0 mr-1">
-            Schnellzugriff:
-          </span>
-          {MAP_HOTSPOTS.map((spot) => (
+      {/* Quick-Jump Hotspots (All Ämter, amtsfreie Städte & Gemeinden) */}
+      <div className="bg-[#0b1224] border border-slate-800 rounded-xl px-4 py-2.5 flex items-center gap-2 overflow-x-auto">
+        <span className="text-xs font-semibold text-blue-400 whitespace-nowrap shrink-0 mr-1">
+          Schnellzugriff:
+        </span>
+        {isWarnowWest ? (
+          MAP_HOTSPOTS.map((spot) => (
             <button
               key={spot.id}
               type="button"
@@ -1764,9 +1769,43 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
             >
               {spot.label}
             </button>
-          ))}
-        </div>
-      )}
+          ))
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() =>
+                setCameraTarget({
+                  lat: activeTenant.centerLat,
+                  lng: activeTenant.centerLng,
+                  zoom: activeTenant.defaultZoom,
+                  nonce: Date.now(),
+                })
+              }
+              className="px-2.5 py-1.5 text-xs font-semibold text-sky-300 hover:text-white hover:bg-[#162342] rounded-md transition-colors whitespace-nowrap shrink-0"
+            >
+              {activeTenant.name} (Gesamt)
+            </button>
+            {ownStations.map((st) => (
+              <button
+                key={st.id}
+                type="button"
+                onClick={() =>
+                  setCameraTarget({
+                    lat: st.lat,
+                    lng: st.lng,
+                    zoom: 14,
+                    nonce: Date.now(),
+                  })
+                }
+                className="px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:text-white hover:bg-[#162342] rounded-md transition-colors whitespace-nowrap shrink-0"
+              >
+                FW {st.shortName}
+              </button>
+            ))}
+          </>
+        )}
+      </div>
 
       {/* Main Tactical Workspace: Palette (Left) + Map Viewport (Center/Right) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
@@ -2465,7 +2504,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                     Stift skizzieren.
                   </span>
                 </div>
-              ) : isWarnowWest ? (
+              ) : (
                 <div className="flex flex-wrap items-center gap-4">
                   <span className="inline-flex items-center gap-1.5">
                     <span className="w-2.5 h-2.5 rounded-full bg-blue-500 border border-white/80" />
@@ -2474,16 +2513,6 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                   <span className="inline-flex items-center gap-1.5">
                     <span className="w-2.5 h-2.5 rounded-full bg-red-500 border border-white/80" />
                     <span>Nachbar-Feuerwehren im 15-km-Umkreis</span>
-                  </span>
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center gap-3">
-                  <span className="font-semibold text-sky-300">
-                    Einsatzgebiet {activeTenant.name}
-                  </span>
-                  <span>
-                    Amtshilfe wird automatisch freigeschaltet, sobald ein Fahrzeug aus einem anderen
-                    Amt platziert wird.
                   </span>
                 </div>
               )}
@@ -2518,9 +2547,11 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                   markers={filteredMarkers}
                   vehicles={vehicles}
                   selectedMarkerId={selectedMarkerId}
-                  showStations={surfaceMode === 'whiteboard' || !isWarnowWest ? false : showStations}
+                  ownStations={ownStations}
+                  surroundingStations={surroundingStations}
+                  showStations={surfaceMode === 'whiteboard' ? false : showStations}
                   showSurroundingStations={
-                    surfaceMode === 'whiteboard' || !isWarnowWest ? false : showSurroundingStations
+                    surfaceMode === 'whiteboard' ? false : showSurroundingStations
                   }
                   onMapClickCoords={(lat, lng) => {
                     if (penMode || !placingPayload) return;
@@ -2559,9 +2590,9 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                       onSelectDrawing={handleSelectDrawing}
                     />
 
-                    {/* Surrounding Fire Stations within 15 km of Amt Warnow-West (RED, Hover-Only Tooltip) */}
+                    {/* Surrounding Fire Stations within 15 km of active tenant (RED, Hover-Only Tooltip) */}
                     {showSurroundingStations &&
-                      SURROUNDING_FIRE_STATIONS.map((ext) => {
+                      surroundingStations.map((ext) => {
                         const stationKey = `ext_${ext.id}`;
                         const isHovered = hoveredStationKey === stationKey;
                         return (
@@ -2586,7 +2617,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                                     {ext.address}
                                   </div>
                                   <div className="text-[10px] text-slate-400 mt-1 font-mono-tabular">
-                                    {ext.municipality} · ca. {ext.distanceKm.toFixed(1)} km zum Amt
+                                    {ext.tenantName} · ca. {ext.distanceKm.toFixed(1)} km entfernt
                                   </div>
                                   <div className="text-[10px] text-slate-500 font-mono-tabular mt-0.5">
                                     {ext.lat.toFixed(5)}, {ext.lng.toFixed(5)}
@@ -2602,9 +2633,9 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                         );
                       })}
 
-                    {/* Amt Warnow-West Fire Stations at Exact Valid Addresses (BLUE, Hover-Only Tooltip) */}
+                    {/* Active Tenant Fire Stations (BLUE, Hover-Only Tooltip) */}
                     {showStations &&
-                      LOCAL_BRIGADES.map((station) => {
+                      ownStations.map((station) => {
                         const stationKey = `amt_${station.id}`;
                         const isHovered = hoveredStationKey === stationKey;
                         return (
@@ -2626,58 +2657,22 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                                     {station.name}
                                   </div>
                                   <div className="text-[11px] text-slate-200 mt-1">
-                                    {station.stationAddress}
+                                    {station.address}
                                   </div>
                                   <div className="text-[11px] text-slate-300 font-mono-tabular mt-1">
                                     Funk: {station.radioPrefix}
                                   </div>
-                                  <div className="text-[10px] text-slate-400 mt-1">
-                                    Schwerpunkte: {station.keyRisks.join(', ')}
-                                  </div>
+                                  {station.keyRisks && station.keyRisks.length > 0 && (
+                                    <div className="text-[10px] text-slate-400 mt-1">
+                                      Schwerpunkte: {station.keyRisks.join(', ')}
+                                    </div>
+                                  )}
                                 </div>
                               )}
                               <div className="px-2 py-0.5 rounded bg-[#080e1d] text-sky-300 text-[10px] font-bold tracking-tight border border-blue-500 shadow-sm whitespace-nowrap">
-                                FW {station.shortName}
-                              </div>
-                              <div className="w-2.5 h-2.5 rounded-full bg-blue-500 border-2 border-white shadow-sm -mt-0.5" />
-                            </div>
-                          </AdvancedMarker>
-                        );
-                      })}
-
-                    {/* Additional Ortsteil Station inside Amt Warnow-West (FF Kritzmow OT Klein Schwaß, BLUE) */}
-                    {showStations &&
-                      AMT_ADDITIONAL_STATIONS.map((sub) => {
-                        const stationKey = `sub_${sub.id}`;
-                        const isHovered = hoveredStationKey === stationKey;
-                        return (
-                          <AdvancedMarker
-                            key={stationKey}
-                            position={{ lat: sub.lat, lng: sub.lng }}
-                            zIndex={isHovered ? 130 : 24}
-                          >
-                            <div
-                              onMouseEnter={() => setHoveredStationKey(stationKey)}
-                              onMouseLeave={() =>
-                                setHoveredStationKey((cur) => (cur === stationKey ? null : cur))
-                              }
-                              className="relative flex flex-col items-center cursor-default"
-                            >
-                              {isHovered && (
-                                <div className="pointer-events-none absolute bottom-full mb-2 left-1/2 -translate-x-1/2 w-64 p-2.5 rounded-lg bg-[#080e1d]/95 border border-blue-500 shadow-xl text-left z-50">
-                                  <div className="text-xs font-bold text-sky-300 leading-snug">
-                                    {sub.name}
-                                  </div>
-                                  <div className="text-[11px] text-slate-200 mt-1">
-                                    {sub.stationAddress}
-                                  </div>
-                                  <div className="text-[11px] text-slate-300 font-mono-tabular mt-1">
-                                    Funk: {sub.radioPrefix}
-                                  </div>
-                                </div>
-                              )}
-                              <div className="px-2 py-0.5 rounded bg-[#080e1d] text-sky-300 text-[10px] font-bold tracking-tight border border-blue-500 shadow-sm whitespace-nowrap">
-                                FW {sub.shortName}
+                                {station.stationType === 'BF'
+                                  ? station.shortName
+                                  : `FW ${station.shortName}`}
                               </div>
                               <div className="w-2.5 h-2.5 rounded-full bg-blue-500 border-2 border-white shadow-sm -mt-0.5" />
                             </div>

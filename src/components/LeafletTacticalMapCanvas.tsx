@@ -2,12 +2,8 @@ import React, { useEffect, useRef } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import {
-  AMT_ADDITIONAL_STATIONS,
-  LOCAL_BRIGADES,
-  SURROUNDING_FIRE_STATIONS,
-  getBrigadeById,
-} from '../data/warnowWest';
+import { getBrigadeById } from '../data/warnowWest';
+import { SurroundingFireStation, TenantFireStation } from '../data/fireStationsCatalog';
 import { DrawingPoint, MapDrawing, TacticalMarker, Vehicle } from '../types';
 import { buildMarkerVehicleMap, stripVehicleIdTag } from '../lib/vehicleBinding';
 import { isSafeVehicleImageUrl } from '../lib/vehicleImage';
@@ -37,6 +33,8 @@ interface LeafletTacticalMapCanvasProps {
   markers: TacticalMarker[];
   vehicles: Vehicle[];
   selectedMarkerId: string | null;
+  ownStations: TenantFireStation[];
+  surroundingStations: SurroundingFireStation[];
   showStations: boolean;
   showSurroundingStations: boolean;
   onMapClickCoords: (lat: number, lng: number) => void;
@@ -201,6 +199,8 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
   markers,
   vehicles,
   selectedMarkerId,
+  ownStations,
+  surroundingStations,
   showStations,
   showSurroundingStations,
   onMapClickCoords,
@@ -381,14 +381,14 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
     }
   }, [drawings, selectedDrawingId, penMode, surfaceMode]);
 
-  // Render Amt Warnow-West stations (blue) & 15-km surrounding stations (red) with hover-only tooltips
+  // Render active tenant's own fire stations (blue) & 15-km surrounding stations (red) with hover-only tooltips
   useEffect(() => {
     const layer = stationsLayerRef.current;
     if (!layer) return;
     layer.clearLayers();
 
     if (showSurroundingStations) {
-      for (const ext of SURROUNDING_FIRE_STATIONS) {
+      for (const ext of surroundingStations) {
         const label = ext.stationType === 'BF' ? ext.shortName : `FW ${ext.shortName}`;
         const marker = L.marker([ext.lat, ext.lng], {
           icon: buildStationBadgeIcon(label, 'external'),
@@ -396,10 +396,10 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
         });
 
         const tooltipHtml = `
-          <div style="min-width:210px;max-width:250px;font-family:ui-sans-serif,system-ui,sans-serif;line-height:1.35;">
+          <div style="min-width:210px;max-width:255px;font-family:ui-sans-serif,system-ui,sans-serif;line-height:1.35;">
             <div style="font-size:12px;font-weight:700;color:#fca5a5;">${escapeHtml(ext.name)}</div>
             <div style="font-size:11px;color:#e2e8f0;margin-top:3px;">${escapeHtml(ext.address)}</div>
-            <div style="font-size:10px;color:#94a3b8;margin-top:3px;">${escapeHtml(ext.municipality)} · ca. ${ext.distanceKm.toFixed(1)} km zum Amt</div>
+            <div style="font-size:10px;color:#94a3b8;margin-top:3px;">${escapeHtml(ext.tenantName)} · ca. ${ext.distanceKm.toFixed(1)} km entfernt</div>
             <div style="font-size:10px;color:#64748b;font-family:ui-monospace,monospace;margin-top:2px;">${ext.lat.toFixed(5)}, ${ext.lng.toFixed(5)}</div>
           </div>`;
 
@@ -414,40 +414,24 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
     }
 
     if (showStations) {
-      for (const st of LOCAL_BRIGADES) {
+      for (const st of ownStations) {
+        const label = st.stationType === 'BF' ? st.shortName : `FW ${st.shortName}`;
         const marker = L.marker([st.lat, st.lng], {
-          icon: buildStationBadgeIcon(`FW ${st.shortName}`, 'amt'),
+          icon: buildStationBadgeIcon(label, 'amt'),
           zIndexOffset: 240,
         });
+
+        const risksHtml =
+          st.keyRisks && st.keyRisks.length > 0
+            ? `<div style="font-size:10px;color:#94a3b8;margin-top:3px;">Schwerpunkte: ${escapeHtml(st.keyRisks.join(', '))}</div>`
+            : '';
 
         const tooltipHtml = `
           <div style="min-width:220px;max-width:260px;font-family:ui-sans-serif,system-ui,sans-serif;line-height:1.35;">
             <div style="font-size:12px;font-weight:700;color:#7dd3fc;">${escapeHtml(st.name)}</div>
-            <div style="font-size:11px;color:#e2e8f0;margin-top:3px;">${escapeHtml(st.stationAddress)}</div>
+            <div style="font-size:11px;color:#e2e8f0;margin-top:3px;">${escapeHtml(st.address)}</div>
             <div style="font-size:11px;color:#cbd5e1;font-family:ui-monospace,monospace;margin-top:3px;">Funk: ${escapeHtml(st.radioPrefix)}</div>
-            <div style="font-size:10px;color:#94a3b8;margin-top:3px;">Schwerpunkte: ${escapeHtml(st.keyRisks.join(', '))}</div>
-          </div>`;
-
-        marker.bindTooltip(tooltipHtml, {
-          direction: 'top',
-          offset: [0, -24],
-          opacity: 1,
-          className: 'tactical-leaflet-tooltip',
-        });
-        marker.addTo(layer);
-      }
-
-      for (const sub of AMT_ADDITIONAL_STATIONS) {
-        const marker = L.marker([sub.lat, sub.lng], {
-          icon: buildStationBadgeIcon(`FW ${sub.shortName}`, 'amt'),
-          zIndexOffset: 230,
-        });
-
-        const tooltipHtml = `
-          <div style="min-width:210px;max-width:250px;font-family:ui-sans-serif,system-ui,sans-serif;line-height:1.35;">
-            <div style="font-size:12px;font-weight:700;color:#7dd3fc;">${escapeHtml(sub.name)}</div>
-            <div style="font-size:11px;color:#e2e8f0;margin-top:3px;">${escapeHtml(sub.stationAddress)}</div>
-            <div style="font-size:11px;color:#cbd5e1;font-family:ui-monospace,monospace;margin-top:3px;">Funk: ${escapeHtml(sub.radioPrefix)}</div>
+            ${risksHtml}
           </div>`;
 
         marker.bindTooltip(tooltipHtml, {
@@ -459,7 +443,7 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
         marker.addTo(layer);
       }
     }
-  }, [showStations, showSurroundingStations]);
+  }, [showStations, showSurroundingStations, ownStations, surroundingStations]);
 
   // Render placed DV 102 tactical markers (draggable, Funkkenner above symbol, hover-only detail card)
   useEffect(() => {

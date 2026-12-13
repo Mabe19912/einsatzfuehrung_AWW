@@ -25,7 +25,7 @@ import {
   getOpenFireMapUrl,
 } from '../data/hydrantService';
 import { DEFAULT_TENANT_ID } from '../data/tenants';
-import { AMT_ADDITIONAL_STATIONS, LOCAL_BRIGADES } from '../data/warnowWest';
+import { getStationsForTenant } from '../data/fireStationsCatalog';
 import {
   HydrantCategory,
   HydrantFeature,
@@ -250,12 +250,27 @@ interface DetailHydrantMapProps {
   features: HydrantFeature[];
   baseLayerId: BaseLayerId;
   showStations: boolean;
+  showSurroundingStations: boolean;
   showRadius100: boolean;
   showRadius200: boolean;
   selectedFeature: HydrantFeature | null;
   flyTarget: { lat: number; lng: number; zoom: number; nonce: number } | null;
   onSelectFeature: (feature: HydrantFeature) => void;
   onViewportChange: (center: { lat: number; lng: number; zoom: number }) => void;
+}
+
+function buildSurroundingStationIcon(label: string): L.DivIcon {
+  const safe = label.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const html = `<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-100%);">
+    <div style="padding:2px 6px;border-radius:4px;background:rgba(34,10,13,0.95);color:#fecaca;border:1px solid #ef4444;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 2px 5px rgba(0,0,0,0.45);">${safe}</div>
+    <div style="width:9px;height:9px;border-radius:9999px;background:#ef4444;border:2px solid #ffffff;margin-top:-2px;"></div>
+  </div>`;
+  return L.divIcon({
+    html,
+    className: 'bg-transparent border-0',
+    iconSize: [0, 0],
+    iconAnchor: [0, 0],
+  });
 }
 
 const DetailHydrantMap: React.FC<DetailHydrantMapProps> = ({
@@ -265,6 +280,7 @@ const DetailHydrantMap: React.FC<DetailHydrantMapProps> = ({
   features,
   baseLayerId,
   showStations,
+  showSurroundingStations,
   showRadius100,
   showRadius200,
   selectedFeature,
@@ -379,41 +395,41 @@ const DetailHydrantMap: React.FC<DetailHydrantMapProps> = ({
     map.flyTo([flyTarget.lat, flyTarget.lng], flyTarget.zoom, { duration: 0.55 });
   }, [flyTarget]);
 
-  // Render Feuerwehr stations (only for Amt Warnow-West)
+  // Render Feuerwehr stations (blue) & 15-km surrounding stations (red) for the active Amt / Stadt / Gemeinde
   useEffect(() => {
     const layer = stationLayerRef.current;
     if (!layer) return;
     layer.clearLayers();
-    if (!showStations || activeTenant.id !== DEFAULT_TENANT_ID) return;
+    if (!showStations && !showSurroundingStations) return;
 
-    const stations = [
-      ...LOCAL_BRIGADES.map((b) => ({
-        id: b.id,
-        name: b.name,
-        shortName: b.shortName,
-        address: b.stationAddress,
-        lat: b.lat,
-        lng: b.lng,
-      })),
-      ...AMT_ADDITIONAL_STATIONS.map((s) => ({
-        id: s.id,
-        name: s.name,
-        shortName: s.shortName,
-        address: s.stationAddress,
-        lat: s.lat,
-        lng: s.lng,
-      })),
-    ];
+    const { ownStations, surroundingStations } = getStationsForTenant(activeTenant, 15);
 
-    for (const st of stations) {
-      L.marker([st.lat, st.lng], {
-        icon: buildStationIcon(st.shortName),
-        zIndexOffset: 200,
-      })
-        .bindTooltip(`${st.name} · ${st.address}`, { direction: 'top', offset: [0, -12] })
-        .addTo(layer);
+    if (showSurroundingStations) {
+      for (const ext of surroundingStations) {
+        const badgeLabel = ext.stationType === 'BF' ? ext.shortName : `FW ${ext.shortName}`;
+        L.marker([ext.lat, ext.lng], {
+          icon: buildSurroundingStationIcon(badgeLabel),
+          zIndexOffset: 150,
+        })
+          .bindTooltip(
+            `${ext.name} (${ext.tenantName} · ca. ${ext.distanceKm.toFixed(1)} km)`,
+            { direction: 'top', offset: [0, -12] }
+          )
+          .addTo(layer);
+      }
     }
-  }, [showStations, activeTenant.id]);
+
+    if (showStations) {
+      for (const st of ownStations) {
+        L.marker([st.lat, st.lng], {
+          icon: buildStationIcon(st.shortName),
+          zIndexOffset: 220,
+        })
+          .bindTooltip(`${st.name} · ${st.address}`, { direction: 'top', offset: [0, -12] })
+          .addTo(layer);
+      }
+    }
+  }, [showStations, showSurroundingStations, activeTenant]);
 
   // Render Hydrant & Water Supply Markers
   useEffect(() => {
@@ -514,7 +530,12 @@ export const HydrantMapView: React.FC<HydrantMapViewProps> = ({ activeTenant }) 
     suction_pond: true,
     defibrillator: true,
   });
-  const [showStations, setShowStations] = useState(isWarnowWest);
+  const { ownStations, surroundingStations } = useMemo(
+    () => getStationsForTenant(activeTenant, 15),
+    [activeTenant]
+  );
+  const [showStations, setShowStations] = useState(true);
+  const [showSurroundingStations, setShowSurroundingStations] = useState(true);
   const [showRadius100, setShowRadius100] = useState(true);
   const [showRadius200, setShowRadius200] = useState(false);
   const [selectedFeature, setSelectedFeature] = useState<HydrantFeature | null>(null);
@@ -531,23 +552,29 @@ export const HydrantMapView: React.FC<HydrantMapViewProps> = ({ activeTenant }) 
     lng: activeTenant.centerLng,
     zoom: Math.max(activeTenant.defaultZoom, 12),
   });
+  const requestSeqRef = useRef(0);
 
   const loadHydrants = useCallback(
     async (force = false) => {
+      const reqId = ++requestSeqRef.current;
       setLoading(true);
       setError(null);
       try {
         const res = await fetchTenantHydrants(activeTenant, force);
+        if (requestSeqRef.current !== reqId) return;
         setFeatures(res.features);
         setFetchedAt(res.fetchedAt);
       } catch (err) {
+        if (requestSeqRef.current !== reqId) return;
         setError(
           err instanceof Error
             ? err.message
             : 'OpenStreetMap / OpenFireMap-Daten konnten nicht geladen werden.'
         );
       } finally {
-        setLoading(false);
+        if (requestSeqRef.current === reqId) {
+          setLoading(false);
+        }
       }
     },
     [activeTenant]
@@ -560,7 +587,8 @@ export const HydrantMapView: React.FC<HydrantMapViewProps> = ({ activeTenant }) 
     setFetchedAt(cached?.fetchedAt || null);
     setSelectedFeature(null);
     setListSearch('');
-    setShowStations(isWW);
+    setShowStations(true);
+    setShowSurroundingStations(true);
     setSelectedArea(isWW ? null : 'amt');
     setViewport({
       lat: activeTenant.centerLat,
@@ -985,8 +1013,8 @@ export const HydrantMapView: React.FC<HydrantMapViewProps> = ({ activeTenant }) 
         </div>
       </div>
 
-      {/* Quick Municipality Switcher Strip (Amt Warnow-West) */}
-      {isWarnowWest && (
+      {/* Quick Municipality / Fire Station Switcher Strip */}
+      {isWarnowWest ? (
         <div className="flex flex-wrap items-center gap-1.5 bg-[#0b1224] border border-slate-800/90 rounded-xl p-2">
           <button
             type="button"
@@ -1011,6 +1039,40 @@ export const HydrantMapView: React.FC<HydrantMapViewProps> = ({ activeTenant }) 
               }`}
             >
               {m.name.replace('Gemeinde ', '')}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="flex items-center gap-1.5 bg-[#0b1224] border border-slate-800/90 rounded-xl p-2 overflow-x-auto">
+          <button
+            type="button"
+            onClick={() =>
+              setFlyTarget({
+                lat: activeTenant.centerLat,
+                lng: activeTenant.centerLng,
+                zoom: Math.max(activeTenant.defaultZoom, 12),
+                nonce: Date.now(),
+              })
+            }
+            className="px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white whitespace-nowrap shrink-0"
+          >
+            {activeTenant.shortName} (Gesamt)
+          </button>
+          {ownStations.map((st) => (
+            <button
+              key={st.id}
+              type="button"
+              onClick={() =>
+                setFlyTarget({
+                  lat: st.lat,
+                  lng: st.lng,
+                  zoom: 15,
+                  nonce: Date.now(),
+                })
+              }
+              className="px-2.5 py-1.5 text-xs font-semibold rounded-lg text-slate-300 hover:bg-[#121d38] hover:text-white transition-colors whitespace-nowrap shrink-0"
+            >
+              FW {st.shortName}
             </button>
           ))}
         </div>
@@ -1150,20 +1212,30 @@ export const HydrantMapView: React.FC<HydrantMapViewProps> = ({ activeTenant }) 
               </button>
             );
           })}
-          {isWarnowWest && (
-            <button
-              type="button"
-              onClick={() => setShowStations((v) => !v)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors ${
-                showStations
-                  ? 'bg-blue-600/20 border-blue-500/50 text-sky-300'
-                  : 'bg-[#050914] border-slate-800 text-slate-500 line-through'
-              }`}
-            >
-              <Flame className="w-3 h-3" />
-              Feuerwachen
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setShowStations((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors ${
+              showStations
+                ? 'bg-blue-600/20 border-blue-500/50 text-sky-300'
+                : 'bg-[#050914] border-slate-800 text-slate-500 line-through'
+            }`}
+          >
+            <Flame className="w-3 h-3" />
+            Feuerwachen ({ownStations.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowSurroundingStations((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors ${
+              showSurroundingStations
+                ? 'bg-red-600/20 border-red-500/50 text-red-300'
+                : 'bg-[#050914] border-slate-800 text-slate-500 line-through'
+            }`}
+          >
+            <Flame className="w-3 h-3" />
+            Umkreis 15 km ({surroundingStations.length})
+          </button>
         </div>
       </div>
 
@@ -1176,7 +1248,8 @@ export const HydrantMapView: React.FC<HydrantMapViewProps> = ({ activeTenant }) 
             config={activeConfig}
             features={visibleMapFeatures}
             baseLayerId={baseLayerId}
-            showStations={isWarnowWest && showStations}
+            showStations={showStations}
+            showSurroundingStations={showSurroundingStations}
             showRadius100={showRadius100}
             showRadius200={showRadius200}
             selectedFeature={selectedFeature}
