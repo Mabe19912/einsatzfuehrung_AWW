@@ -72,6 +72,16 @@ service cloud.firestore {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
 
+    function isValidVehicleImageUrl(val) {
+      return isValidString(val, 0, 120000) && (
+        val == '' ||
+        (val.size() >= 10 && val[0:8] == 'https://') ||
+        (val.size() >= 26 && val[0:22] == 'data:image/png;base64,') ||
+        (val.size() >= 27 && val[0:23] == 'data:image/webp;base64,') ||
+        (val.size() >= 27 && val[0:23] == 'data:image/jpeg;base64,')
+      );
+    }
+
     function isBootstrappedAdmin() {
       return isSignedIn()
         && request.auth.token.email_verified == true
@@ -172,7 +182,7 @@ service cloud.firestore {
           'callSign', 'vehicleType', 'licensePlate', 'brigadeId', 'scope',
           'fmsStatus', 'crewSize', 'waterLiters', 'foamLiters', 'equipment',
           'notes', 'tenantId', 'amtName', 'municipality', 'fireDepartment',
-          'buildYear', 'paCount', 'deleted', 'createdBy', 'createdAt', 'updatedAt'
+          'buildYear', 'paCount', 'imageUrl', 'deleted', 'createdBy', 'createdAt', 'updatedAt'
         ])
         && isValidString(data.callSign, 0, 80)
         && isValidString(data.vehicleType, 2, 60)
@@ -191,6 +201,7 @@ service cloud.firestore {
         && (!('fireDepartment' in data) || isValidString(data.fireDepartment, 0, 120))
         && (!('buildYear' in data) || isValidString(data.buildYear, 0, 10))
         && (!('paCount' in data) || (data.paCount is number && data.paCount >= 0 && data.paCount <= 30))
+        && (!('imageUrl' in data) || isValidVehicleImageUrl(data.imageUrl))
         && (!('deleted' in data) || data.deleted is bool)
         && isValidId(data.createdBy)
         && data.createdAt is timestamp
@@ -527,7 +538,7 @@ service cloud.firestore {
               'callSign', 'vehicleType', 'licensePlate', 'brigadeId', 'scope',
               'fmsStatus', 'crewSize', 'waterLiters', 'foamLiters', 'equipment',
               'notes', 'tenantId', 'amtName', 'municipality', 'fireDepartment',
-              'buildYear', 'paCount', 'deleted', 'updatedAt'
+              'buildYear', 'paCount', 'imageUrl', 'deleted', 'updatedAt'
             ])) ||
           (isBrigadeLeader(existing().brigadeId)
             && incoming().brigadeId == existing().brigadeId
@@ -535,7 +546,7 @@ service cloud.firestore {
               'callSign', 'vehicleType', 'licensePlate', 'scope', 'fmsStatus',
               'crewSize', 'waterLiters', 'foamLiters', 'equipment', 'notes',
               'tenantId', 'amtName', 'municipality', 'fireDepartment',
-              'buildYear', 'paCount', 'deleted', 'updatedAt'
+              'buildYear', 'paCount', 'imageUrl', 'deleted', 'updatedAt'
             ])) ||
           (canWriteForBrigade(existing().brigadeId, existing().scope)
             && incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'updatedAt']))

@@ -9,7 +9,8 @@ import {
   getBrigadeById,
 } from '../data/warnowWest';
 import { DrawingPoint, MapDrawing, TacticalMarker, Vehicle } from '../types';
-import { stripVehicleIdTag } from '../lib/vehicleBinding';
+import { buildMarkerVehicleMap, stripVehicleIdTag } from '../lib/vehicleBinding';
+import { isSafeVehicleImageUrl } from '../lib/vehicleImage';
 import { TacticalSymbolSvg, getTacticalSymbol } from './TacticalSymbolSvg';
 
 export type TacticalMapTypeId = 'hybrid' | 'roadmap' | 'satellite' | 'terrain';
@@ -125,16 +126,21 @@ function buildTacticalMarkerIcon(
   m: TacticalMarker,
   displayCallSign: string,
   bottomLabel: string,
-  isSelected: boolean
+  isSelected: boolean,
+  customImageUrl?: string
 ): L.DivIcon {
-  const svgMarkup = renderToStaticMarkup(
-    <TacticalSymbolSvg
-      symbolType={m.symbolType}
-      badgeText={m.label}
-      size={42}
-      rotation={m.rotation}
-    />
-  );
+  const hasCustomImage = isSafeVehicleImageUrl(customImageUrl);
+  const rotationDeg = Number(m.rotation) || 0;
+  const visualMarkup = hasCustomImage
+    ? `<img src="${escapeHtml(customImageUrl)}" alt="${escapeHtml(bottomLabel)}" style="max-width:74px;max-height:48px;width:auto;height:auto;object-fit:contain;display:block;transform:rotate(${rotationDeg}deg);filter:drop-shadow(0 2px 6px rgba(0,0,0,0.75));" />`
+    : renderToStaticMarkup(
+        <TacticalSymbolSvg
+          symbolType={m.symbolType}
+          badgeText={m.label}
+          size={42}
+          rotation={m.rotation}
+        />
+      );
 
   const safeCallSign = displayCallSign ? escapeHtml(displayCallSign) : '';
   const safeBottom = escapeHtml(bottomLabel);
@@ -150,8 +156,10 @@ function buildTacticalMarkerIcon(
   const html = `
     <div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-55%);cursor:grab;">
       ${callSignBadge}
-      <div style="transform:${isSelected ? 'scale(1.1)' : 'scale(1)'};filter:drop-shadow(0 2px 4px rgba(0,0,0,0.55));">
-        ${svgMarkup}
+      <div style="transform:${isSelected ? 'scale(1.1)' : 'scale(1)'};${
+        hasCustomImage ? '' : 'filter:drop-shadow(0 2px 4px rgba(0,0,0,0.55));'
+      }">
+        ${visualMarkup}
       </div>
       <div style="margin-top:2px;padding:1px 6px;border-radius:4px;font-size:10px;font-weight:600;color:#ffffff;white-space:nowrap;max-width:155px;overflow:hidden;text-overflow:ellipsis;box-shadow:0 2px 6px rgba(0,0,0,0.5);background:${
         isSelected ? '#1d4ed8' : 'rgba(8,14,29,0.95)'
@@ -419,12 +427,16 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
     if (!layer) return;
     layer.clearLayers();
 
+    const markerVehicleMap = buildMarkerVehicleMap(markers, vehicles);
+
     for (const m of markers) {
       const isSelected = selectedMarkerId === m.id;
+      const matchedVehicle = markerVehicleMap.get(m.id);
       const rawCallSign = (m.callSign || '').trim();
       const matchesKnownVehicle =
-        rawCallSign.length > 0 &&
-        vehicles.some((v) => v.callSign.trim().toLowerCase() === rawCallSign.toLowerCase());
+        Boolean(matchedVehicle) ||
+        (rawCallSign.length > 0 &&
+          vehicles.some((v) => v.callSign.trim().toLowerCase() === rawCallSign.toLowerCase()));
       const displayCallSign =
         rawCallSign &&
         (matchesKnownVehicle || rawCallSign.toLowerCase() !== m.label.trim().toLowerCase())
@@ -441,7 +453,13 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
       }
 
       const marker = L.marker([m.lat, m.lng], {
-        icon: buildTacticalMarkerIcon(m, displayCallSign, bottomLabel, isSelected),
+        icon: buildTacticalMarkerIcon(
+          m,
+          displayCallSign,
+          bottomLabel,
+          isSelected,
+          matchedVehicle?.imageUrl
+        ),
         draggable: !penMode,
         zIndexOffset: isSelected ? 700 : 400,
       });

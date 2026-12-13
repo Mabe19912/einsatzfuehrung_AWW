@@ -95,6 +95,7 @@ export function mergeCatalogWithFirestoreVehicles(
         fireDepartment: override.fireDepartment || base.fireDepartment,
         buildYear: override.buildYear !== undefined ? override.buildYear : base.buildYear,
         paCount: override.paCount !== undefined ? override.paCount : base.paCount,
+        imageUrl: override.imageUrl !== undefined ? override.imageUrl : base.imageUrl,
         isCatalog: true,
       });
     } else {
@@ -182,4 +183,78 @@ export function buildBoundMarkersMap(
   }
 
   return boundMap;
+}
+
+/**
+ * Builds an O(1) lookup map from marker.id -> matching Vehicle so the Lagekarte
+ * can dynamically display custom vehicle graphics (and immediately reflect updates).
+ * When multiple entries share a BOS callSign (e.g. FüGr shared MTWs), prefers one with an imageUrl.
+ */
+export function buildMarkerVehicleMap(
+  markers: TacticalMarker[],
+  vehicles: Vehicle[]
+): Map<string, Vehicle> {
+  const map = new Map<string, Vehicle>();
+  if (markers.length === 0 || vehicles.length === 0) return map;
+
+  const byId = new Map<string, Vehicle>();
+  const byNormCallSign = new Map<string, Vehicle>();
+  const byLowerLabel = new Map<string, Vehicle>();
+
+  for (const v of vehicles) {
+    byId.set(v.id, v);
+
+    const vNorm = normalizeCallSign(v.callSign);
+    if (vNorm) {
+      const existing = byNormCallSign.get(vNorm);
+      if (!existing || (!existing.imageUrl && v.imageUrl)) {
+        byNormCallSign.set(vNorm, v);
+      }
+    }
+
+    const primaryLabel = getVehiclePrimaryTitle(v).trim().toLowerCase();
+    if (primaryLabel) {
+      const existing = byLowerLabel.get(primaryLabel);
+      if (!existing || (!existing.imageUrl && v.imageUrl)) {
+        byLowerLabel.set(primaryLabel, v);
+      }
+    }
+  }
+
+  for (const m of markers) {
+    const tagId = extractVehicleIdTag(m.notes);
+    if (tagId) {
+      const direct = byId.get(tagId);
+      if (direct) {
+        // If direct vehicle has no graphic, check if a duplicate callSign sibling has one
+        if (!direct.imageUrl) {
+          const vNorm = normalizeCallSign(direct.callSign);
+          const siblingWithImg = vNorm ? byNormCallSign.get(vNorm) : undefined;
+          map.set(m.id, siblingWithImg?.imageUrl ? siblingWithImg : direct);
+        } else {
+          map.set(m.id, direct);
+        }
+        continue;
+      }
+    }
+
+    const mNorm = normalizeCallSign(m.callSign);
+    if (mNorm) {
+      const csMatch = byNormCallSign.get(mNorm);
+      if (csMatch) {
+        map.set(m.id, csMatch);
+        continue;
+      }
+    }
+
+    const lbl = (m.label || '').trim().toLowerCase();
+    if (lbl) {
+      const lblMatch = byLowerLabel.get(lbl);
+      if (lblMatch) {
+        map.set(m.id, lblMatch);
+      }
+    }
+  }
+
+  return map;
 }

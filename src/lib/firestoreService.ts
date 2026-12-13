@@ -19,6 +19,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError } from './firebase';
+import { sanitizeVehicleImageUrl } from './vehicleImage';
 import { DESIGNATED_ADMIN_BRIGADE_ID, isDesignatedMartinBehrens } from '../data/warnowWest';
 import { DEFAULT_TENANT_ID, getDefaultTenant, mergeTenantsWithOverrides } from '../data/tenants';
 import {
@@ -526,6 +527,7 @@ function buildSanitizedVehiclePayload(
   if (data.fireDepartment !== undefined) payload.fireDepartment = clampString(data.fireDepartment, 120);
   if (data.buildYear !== undefined) payload.buildYear = clampString(data.buildYear, 10);
   if (data.paCount !== undefined) payload.paCount = Math.min(30, Math.max(0, Number(data.paCount) || 0));
+  if (data.imageUrl !== undefined) payload.imageUrl = sanitizeVehicleImageUrl(data.imageUrl);
   if (data.deleted !== undefined) payload.deleted = Boolean(data.deleted);
 
   return payload;
@@ -576,6 +578,8 @@ export async function updateVehicle(
     if (updates.buildYear !== undefined) clean.buildYear = clampString(updates.buildYear, 10);
     if (updates.paCount !== undefined)
       clean.paCount = Math.min(30, Math.max(0, Number(updates.paCount) || 0));
+    if (updates.imageUrl !== undefined)
+      clean.imageUrl = sanitizeVehicleImageUrl(updates.imageUrl);
     if (updates.deleted !== undefined) clean.deleted = Boolean(updates.deleted);
     await updateDoc(doc(db, 'vehicles', id), clean);
   } catch (error) {
@@ -640,6 +644,7 @@ export async function deleteOrHideVehicle(uid: string, vehicle: Vehicle): Promis
       fireDepartment: vehicle.fireDepartment,
       buildYear: vehicle.buildYear,
       paCount: vehicle.paCount,
+      imageUrl: '',
       deleted: true,
     });
   } else {

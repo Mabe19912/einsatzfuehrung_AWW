@@ -1,5 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Image as ImageIcon,
+  ImagePlus,
+  Loader2,
   Map as MapIcon,
   MapPin,
   Pencil,
@@ -7,6 +10,7 @@ import {
   Radio,
   Search,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import {
@@ -29,6 +33,10 @@ import {
   getVehicleDepartmentLabel,
 } from '../lib/vehicleBinding';
 import {
+  isSafeVehicleImageUrl,
+  processVehicleImageFile,
+} from '../lib/vehicleImage';
+import {
   BrigadeId,
   TacticalMarker,
   TenantConfig,
@@ -36,7 +44,7 @@ import {
   Vehicle,
   WorkScope,
 } from '../types';
-import { TacticalSymbolSvg, mapVehicleTypeToTacticalSymbol } from './TacticalSymbolSvg';
+import { VehicleVisual } from './VehicleVisual';
 
 interface VehiclesViewProps {
   currentUser: UserProfile;
@@ -154,6 +162,11 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
   const [editing, setEditing] = useState<Vehicle | null>(null);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [uploadingRowId, setUploadingRowId] = useState<string | null>(null);
+  const [rowUploadError, setRowUploadError] = useState<string | null>(null);
+  const quickUploadTargetRef = useRef<Vehicle | null>(null);
+  const quickFileInputRef = useRef<HTMLInputElement | null>(null);
+  const modalFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Form fields (NO FMS anywhere)
   const [formTenantId, setFormTenantId] = useState<string>(activeTenant.id);
@@ -174,6 +187,10 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
   const [foamLiters, setFoamLiters] = useState(0);
   const [equipment, setEquipment] = useState('');
   const [notes, setNotes] = useState('');
+  const [imageUrl, setImageUrl] = useState('');
+  const [imageUrlInput, setImageUrlInput] = useState('');
+  const [processingImage, setProcessingImage] = useState(false);
+  const [imageError, setImageError] = useState<string | null>(null);
 
   // Reset pagination when filters change
   useEffect(() => {
@@ -359,6 +376,9 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
     setFoamLiters(0);
     setEquipment('');
     setNotes('');
+    setImageUrl('');
+    setImageUrlInput('');
+    setImageError(null);
     setModalOpen(true);
   };
 
@@ -383,7 +403,96 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
     setFoamLiters(v.foamLiters || 0);
     setEquipment(v.equipment || '');
     setNotes(v.notes || '');
+    const existingImg = isSafeVehicleImageUrl(v.imageUrl) ? v.imageUrl : '';
+    setImageUrl(existingImg);
+    setImageUrlInput(existingImg.startsWith('https://') ? existingImg : '');
+    setImageError(null);
     setModalOpen(true);
+  };
+
+  const handleModalImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setProcessingImage(true);
+    setImageError(null);
+    try {
+      const processed = await processVehicleImageFile(file);
+      setImageUrl(processed);
+      setImageUrlInput('');
+    } catch (err) {
+      setImageError(
+        err instanceof Error ? err.message : 'Fahrzeuggrafik konnte nicht verarbeitet werden.'
+      );
+    } finally {
+      setProcessingImage(false);
+    }
+  };
+
+  const handleApplyExternalImageUrl = (raw: string) => {
+    setImageUrlInput(raw);
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      setImageError(null);
+      if (imageUrl.startsWith('https://')) setImageUrl('');
+      return;
+    }
+    if (isSafeVehicleImageUrl(trimmed) && trimmed.startsWith('https://')) {
+      setImageUrl(trimmed);
+      setImageError(null);
+    } else {
+      setImageError('Bitte eine gültige Bild-URL beginnend mit https:// eingeben.');
+    }
+  };
+
+  const triggerQuickRowImageUpload = (v: Vehicle) => {
+    setRowUploadError(null);
+    quickUploadTargetRef.current = v;
+    quickFileInputRef.current?.click();
+  };
+
+  const handleQuickRowFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    const target = quickUploadTargetRef.current;
+    quickUploadTargetRef.current = null;
+    if (!file || !target) return;
+
+    setUploadingRowId(target.id);
+    setRowUploadError(null);
+    try {
+      const processed = await processVehicleImageFile(file);
+      await upsertVehicle(currentUser.uid, target.id, {
+        callSign: target.callSign,
+        vehicleType: target.vehicleType,
+        licensePlate: target.licensePlate || '',
+        brigadeId: target.brigadeId,
+        scope: target.scope,
+        fmsStatus: '2',
+        crewSize: target.crewSize || '—',
+        waterLiters: target.waterLiters || 0,
+        foamLiters: target.foamLiters || 0,
+        equipment: target.equipment || '',
+        notes: target.notes || '',
+        tenantId: target.tenantId,
+        amtName: target.amtName,
+        municipality: target.municipality,
+        fireDepartment: getVehicleDepartmentLabel(target),
+        buildYear: target.buildYear || '',
+        paCount: target.paCount || 0,
+        imageUrl: processed,
+        deleted: false,
+      });
+      await onRefresh();
+    } catch (err) {
+      setRowUploadError(
+        err instanceof Error
+          ? err.message
+          : 'Fahrzeuggrafik konnte nicht gespeichert werden.'
+      );
+    } finally {
+      setUploadingRowId(null);
+    }
   };
 
   const handleTenantChangeInModal = (nextTenantId: string) => {
@@ -442,6 +551,7 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
         municipality: formMunicipality.trim() || effectiveTenantMeta?.seat || '',
         fireDepartment: effectiveDept,
         buildYear: buildYear.trim(),
+        imageUrl: isSafeVehicleImageUrl(imageUrl) ? imageUrl : '',
         deleted: false,
       };
 
@@ -472,6 +582,15 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* Hidden Quick-Upload File Input for 1-click Vehicle Graphic Upload per Row */}
+      <input
+        ref={quickFileInputRef}
+        type="file"
+        accept="image/png,image/webp,image/jpeg,image/gif,image/svg+xml,.png,.webp,.jpg,.jpeg,.gif,.svg"
+        onChange={(e) => void handleQuickRowFileSelected(e)}
+        className="hidden"
+      />
+
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
@@ -479,9 +598,9 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
             Fahrzeugverwaltung Landkreis Rostock
           </h1>
           <p className="text-sm text-slate-400 mt-1">
-            Vollständiger Fahrzeugbestand aller Feuerwehren im Landkreis Rostock. Fahrzeuge lassen
-            sich jederzeit anlegen und bearbeiten — sobald ein Fahrzeug auf der Lagekarte platziert
-            wird, wechselt es automatisch farblich auf{' '}
+            Vollständiger Fahrzeugbestand aller Feuerwehren im Landkreis Rostock. Hinterlegen Sie
+            eigene Fahrzeuggrafiken — diese ersetzen auf der Lagekarte automatisch das
+            Standard-Symbolbild. Platzierte Fahrzeuge wechseln farblich auf{' '}
             <span className="text-amber-300 font-semibold">Im Einsatz gebunden</span>.
           </p>
         </div>
@@ -497,6 +616,20 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
           </button>
         )}
       </div>
+
+      {rowUploadError && (
+        <div className="px-4 py-3 rounded-xl bg-red-950/60 border border-red-500/50 text-xs text-red-200 flex items-center justify-between gap-3">
+          <span>{rowUploadError}</span>
+          <button
+            type="button"
+            onClick={() => setRowUploadError(null)}
+            className="text-red-300 hover:text-white"
+            aria-label="Hinweis schließen"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* 4-Column Flat Operational Summary Strip (Zero FMS) */}
       <section className="grid grid-cols-2 lg:grid-cols-4 bg-[#0b1224] border border-slate-800/90 rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-slate-800/90">
@@ -745,7 +878,7 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
                       >
                         <td className="py-3.5 px-5">
                           <div className="flex items-start gap-3">
-                            <div className="shrink-0 flex flex-col items-center">
+                            <div className="shrink-0 flex flex-col items-center min-w-[58px]">
                               {v.callSign && (
                                 <div
                                   className={`mb-0.5 px-1.5 py-0.25 rounded text-[9px] font-mono-tabular font-bold max-w-[130px] truncate border ${
@@ -757,10 +890,12 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
                                   {v.callSign}
                                 </div>
                               )}
-                              <TacticalSymbolSvg
-                                symbolType={mapVehicleTypeToTacticalSymbol(v.vehicleType)}
+                              <VehicleVisual
+                                vehicleType={v.vehicleType}
+                                imageUrl={v.imageUrl}
                                 badgeText={v.vehicleType}
                                 size={36}
+                                variant="list"
                               />
                             </div>
                             <div className="min-w-0">
@@ -782,6 +917,12 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
                                   </span>
                                 ) : (
                                   <span className="text-[11px] text-slate-500">ohne Funkruf</span>
+                                )}
+                                {isSafeVehicleImageUrl(v.imageUrl) && (
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-300">
+                                    <ImageIcon className="w-3 h-3" />
+                                    Fahrzeuggrafik
+                                  </span>
                                 )}
                               </div>
                               <div className="text-xs text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -880,6 +1021,27 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
                         <td className="py-3.5 px-5 text-right whitespace-nowrap">
                           {canManageRow ? (
                             <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={uploadingRowId === v.id}
+                                onClick={() => triggerQuickRowImageUpload(v)}
+                                className={`p-1.5 border rounded-md transition-colors disabled:opacity-50 ${
+                                  isSafeVehicleImageUrl(v.imageUrl)
+                                    ? 'text-emerald-300 bg-emerald-950/50 border-emerald-500/50 hover:bg-emerald-900/60'
+                                    : 'text-sky-300 bg-[#080e1d] border-slate-700/80 hover:border-sky-500/60 hover:bg-[#121d38]'
+                                }`}
+                                title={
+                                  isSafeVehicleImageUrl(v.imageUrl)
+                                    ? 'Fahrzeuggrafik ersetzen'
+                                    : 'Fahrzeuggrafik hochladen'
+                                }
+                              >
+                                {uploadingRowId === v.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <ImagePlus className="w-3.5 h-3.5" />
+                                )}
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => openEditModal(v)}
@@ -1067,30 +1229,107 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
                 </div>
               </div>
 
-              {/* Live Tactical Symbol Preview */}
-              <div className="flex items-center gap-3 px-3.5 py-2.5 rounded-lg bg-[#080e1d] border border-blue-500/30">
-                <div className="shrink-0 flex flex-col items-center">
-                  {callSign.trim() && (
-                    <div className="mb-0.5 px-1.5 py-0.25 rounded bg-[#071126] border border-sky-400/75 text-[10px] font-mono-tabular font-bold text-sky-300 max-w-[150px] truncate">
-                      {callSign.trim()}
+              {/* Fahrzeuggrafik Upload & Live Map Preview */}
+              <div className="rounded-xl bg-[#080e1d] border border-blue-500/35 p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+                  <div className="shrink-0 flex flex-col items-center justify-center min-w-[144px] min-h-[86px] px-3 py-2 rounded-lg bg-[#050914] border border-slate-800">
+                    {callSign.trim() && (
+                      <div className="mb-1 px-1.5 py-0.25 rounded bg-[#071126] border border-sky-400/75 text-[10px] font-mono-tabular font-bold text-sky-300 max-w-[136px] truncate">
+                        {callSign.trim()}
+                      </div>
+                    )}
+                    <VehicleVisual
+                      vehicleType={vehicleType}
+                      imageUrl={imageUrl}
+                      badgeText={vehicleType}
+                      size={42}
+                      variant="preview"
+                    />
+                  </div>
+
+                  <div className="flex-1 min-w-0 space-y-2">
+                    <div>
+                      <div className="text-xs font-bold text-white flex items-center gap-2">
+                        <span>Fahrzeuggrafik für Lagekarte & Fahrzeugliste</span>
+                        {isSafeVehicleImageUrl(imageUrl) ? (
+                          <span className="text-[10px] font-semibold text-emerald-300">
+                            ● Grafik aktiv
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-medium text-slate-400">
+                            Standard-Symbol
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
+                        {isSafeVehicleImageUrl(imageUrl)
+                          ? 'Diese Fahrzeuggrafik wird auf der Lagekarte (Google Maps & Weißes Blatt) direkt anstelle des Taktischen Zeichens angezeigt.'
+                          : 'Laden Sie eine Fahrzeuggrafik hoch (PNG/WebP mit transparentem Hintergrund empfohlen, auch JPG/SVG). Sobald ein Bild hinterlegt ist, erscheint dieses statt des Symbolbilds.'}
+                      </p>
                     </div>
-                  )}
-                  <TacticalSymbolSvg
-                    symbolType={mapVehicleTypeToTacticalSymbol(vehicleType)}
-                    badgeText={vehicleType}
-                    size={38}
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        ref={modalFileInputRef}
+                        type="file"
+                        accept="image/png,image/webp,image/jpeg,image/gif,image/svg+xml,.png,.webp,.jpg,.jpeg,.gif,.svg"
+                        onChange={(e) => void handleModalImageFileChange(e)}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        disabled={processingImage}
+                        onClick={() => modalFileInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-60 rounded-lg transition-colors"
+                      >
+                        {processingImage ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Upload className="w-3.5 h-3.5" />
+                        )}
+                        {processingImage
+                          ? 'Optimiere Grafik...'
+                          : isSafeVehicleImageUrl(imageUrl)
+                            ? 'Andere Grafik wählen'
+                            : 'Fahrzeuggrafik hochladen'}
+                      </button>
+
+                      {isSafeVehicleImageUrl(imageUrl) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setImageUrl('');
+                            setImageUrlInput('');
+                            setImageError(null);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-red-300 bg-red-950/40 border border-red-500/40 hover:bg-red-950/70 rounded-lg transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Grafik entfernen
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                    Alternativ: Direkte Bild-URL einfügen (https://...)
+                  </label>
+                  <input
+                    type="url"
+                    value={imageUrlInput}
+                    onChange={(e) => handleApplyExternalImageUrl(e.target.value)}
+                    placeholder="https://beispiel.de/grafiken/hlf20.png"
+                    className={`${fieldClass} text-xs`}
                   />
                 </div>
-                <div className="text-xs text-slate-300">
-                  <div className="font-semibold text-white">
-                    Taktisches Zeichen: {vehicleType || 'Fahrzeug'}
-                    {callSign.trim() ? ` · ${callSign.trim()}` : ''}
+
+                {imageError && (
+                  <div className="text-xs text-red-300 bg-red-950/50 border border-red-500/40 rounded-lg px-3 py-2">
+                    {imageError}
                   </div>
-                  <div className="text-[11px] text-slate-400">
-                    Beim Einfügen auf der Lagekarte wird dieses Fahrzeug automatisch farblich als „Im
-                    Einsatz gebunden“ markiert.
-                  </div>
-                </div>
+                )}
               </div>
 
               {/* Baujahr, Gemeinde, Kennzeichen, Sichtbarkeit */}

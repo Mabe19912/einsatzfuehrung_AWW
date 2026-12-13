@@ -130,6 +130,7 @@ export interface Vehicle {
   fireDepartment?: string;
   buildYear?: string;
   paCount?: number;
+  imageUrl?: string;
   isCatalog?: boolean;
   deleted?: boolean;
   createdBy: string;

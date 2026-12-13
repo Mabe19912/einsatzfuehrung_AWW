@@ -87,6 +87,7 @@
         "fireDepartment": { "type": "string", "maxLength": 120 },
         "buildYear": { "type": "string", "maxLength": 10 },
         "paCount": { "type": "number" },
+        "imageUrl": { "type": "string", "maxLength": 120000 },
         "deleted": { "type": "boolean" },
         "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },

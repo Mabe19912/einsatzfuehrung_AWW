@@ -31,6 +31,7 @@ import {
 } from '../lib/firestoreService';
 import {
   buildBoundMarkersMap,
+  buildMarkerVehicleMap,
   encodeVehicleIdTag,
   getVehicleAmtLabel,
   getVehicleDepartmentLabel,
@@ -52,10 +53,10 @@ import {
 import {
   TACTICAL_CATEGORY_LABELS,
   TACTICAL_SYMBOLS,
-  TacticalSymbolSvg,
   getTacticalSymbol,
   mapVehicleTypeToTacticalSymbol,
 } from './TacticalSymbolSvg';
+import { VehicleVisual } from './VehicleVisual';
 
 interface IncidentsViewProps {
   currentUser: UserProfile;
@@ -181,6 +182,10 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
   const [modalVehicleSearch, setModalVehicleSearch] = useState('');
 
   const boundMap = useMemo(() => buildBoundMarkersMap(vehicles, markers), [vehicles, markers]);
+  const markerVehicleMap = useMemo(
+    () => buildMarkerVehicleMap(markers, vehicles),
+    [markers, vehicles]
+  );
 
   const tenantFirstVehicles = useMemo(() => {
     return [...vehicles].sort((a, b) => {
@@ -882,11 +887,16 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
                                             {rawCallSign}
                                           </div>
                                         )}
-                                        <TacticalSymbolSvg
+                                        <VehicleVisual
+                                          vehicleType={
+                                            markerVehicleMap.get(m.id)?.vehicleType || m.label
+                                          }
                                           symbolType={m.symbolType}
+                                          imageUrl={markerVehicleMap.get(m.id)?.imageUrl}
                                           badgeText={m.label}
                                           size={26}
                                           rotation={m.rotation}
+                                          variant="list"
                                         />
                                       </div>
                                       <div className="min-w-0 flex-1">
@@ -1372,10 +1382,12 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
                                 onChange={() => toggleVehicle(token)}
                                 className="rounded border-slate-600 accent-blue-500 shrink-0"
                               />
-                              <TacticalSymbolSvg
-                                symbolType={mapVehicleTypeToSymbol(v.vehicleType)}
+                              <VehicleVisual
+                                vehicleType={v.vehicleType}
+                                imageUrl={v.imageUrl}
                                 badgeText={v.vehicleType}
                                 size={20}
+                                variant="list"
                               />
                               <span className="truncate flex-1">
                                 <span

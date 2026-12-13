@@ -56,6 +56,7 @@ import {
 } from '../lib/firestoreService';
 import {
   buildBoundMarkersMap,
+  buildMarkerVehicleMap,
   encodeVehicleIdTag,
   extractVehicleIdTag,
   getVehicleAmtLabel,
@@ -84,6 +85,7 @@ import {
   getTacticalSymbol,
   mapVehicleTypeToTacticalSymbol,
 } from './TacticalSymbolSvg';
+import { VehicleVisual } from './VehicleVisual';
 import { LeafletTacticalMapCanvas } from './LeafletTacticalMapCanvas';
 
 interface TacticalMapViewProps {
@@ -1130,8 +1132,15 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
     }
   };
 
-  // Live binding lookup: vehicles currently placed on the Lagekarte
+  // Live binding lookups: vehicles <-> placed TacticalMarkers on the Lagekarte
   const boundMap = useMemo(() => buildBoundMarkersMap(vehicles, markers), [vehicles, markers]);
+  const markerVehicleMap = useMemo(
+    () => buildMarkerVehicleMap(markers, vehicles),
+    [markers, vehicles]
+  );
+  const selectedMarkerVehicle = selectedMarker
+    ? markerVehicleMap.get(selectedMarker.id)
+    : undefined;
 
   // Vehicles belonging to the active tenant (Amt) sorted by Feuerwehr + Typ
   const sortedTenantVehicles = useMemo(() => {
@@ -1615,10 +1624,13 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                     {selectedBrigadeVehicle.callSign}
                   </div>
                 )}
-                <TacticalSymbolSvg
+                <VehicleVisual
+                  vehicleType={selectedBrigadeVehicle?.vehicleType || catalogBadgeText}
                   symbolType={catalogSymbolType}
+                  imageUrl={selectedBrigadeVehicle?.imageUrl}
                   badgeText={catalogBadgeText}
                   size={34}
+                  variant="list"
                 />
               </div>
               <div className="min-w-0 flex-1">
@@ -1809,10 +1821,13 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                               {v.callSign}
                             </div>
                           )}
-                          <TacticalSymbolSvg
+                          <VehicleVisual
+                            vehicleType={v.vehicleType}
                             symbolType={symType}
+                            imageUrl={v.imageUrl}
                             badgeText={v.vehicleType}
                             size={34}
+                            variant="list"
                           />
                         </div>
                         <div className="min-w-0 flex-1">
@@ -2361,16 +2376,18 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                         );
                       })}
 
-                    {/* Placed DIN / DV 102 Tactical Markers (Draggable + Hover-Only Tooltip, NO sticky InfoWindow!) */}
+                    {/* Placed DIN / DV 102 Tactical Markers & Custom Vehicle Graphics (Draggable + Hover-Only Tooltip) */}
                     {filteredMarkers.map((m) => {
                       const isHovered = hoveredMarkerId === m.id;
                       const isSelected = selectedMarkerId === m.id;
+                      const matchedVehicle = markerVehicleMap.get(m.id);
                       const rawCallSign = (m.callSign || '').trim();
                       const matchesKnownVehicle =
-                        rawCallSign.length > 0 &&
-                        vehicles.some(
-                          (v) => v.callSign.trim().toLowerCase() === rawCallSign.toLowerCase()
-                        );
+                        Boolean(matchedVehicle) ||
+                        (rawCallSign.length > 0 &&
+                          vehicles.some(
+                            (v) => v.callSign.trim().toLowerCase() === rawCallSign.toLowerCase()
+                          ));
                       const displayCallSign =
                         rawCallSign &&
                         (matchesKnownVehicle ||
@@ -2429,7 +2446,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                               </div>
                             )}
 
-                            {/* Funkkenner directly ABOVE the Tactical Symbol */}
+                            {/* Funkkenner directly ABOVE the Vehicle Graphic / Tactical Symbol */}
                             {displayCallSign && (
                               <div
                                 className={`mb-0.5 px-1.5 py-0.5 rounded text-[10px] font-mono-tabular font-bold border shadow-sm whitespace-nowrap max-w-[180px] truncate ${
@@ -2447,11 +2464,14 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                                 isSelected ? 'scale-110' : 'group-hover:scale-105'
                               }`}
                             >
-                              <TacticalSymbolSvg
+                              <VehicleVisual
+                                vehicleType={matchedVehicle?.vehicleType || m.label}
                                 symbolType={m.symbolType}
+                                imageUrl={matchedVehicle?.imageUrl}
                                 badgeText={m.label}
                                 size={42}
                                 rotation={m.rotation}
+                                variant="map"
                               />
                             </div>
                             <div
@@ -2562,11 +2582,14 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                         {editCallSign.trim()}
                       </div>
                     )}
-                    <TacticalSymbolSvg
+                    <VehicleVisual
+                      vehicleType={selectedMarkerVehicle?.vehicleType || editLabel}
                       symbolType={selectedMarker.symbolType}
+                      imageUrl={selectedMarkerVehicle?.imageUrl}
                       badgeText={editLabel}
                       size={36}
                       rotation={editRotation}
+                      variant="list"
                     />
                   </div>
                   <div>
