@@ -51,6 +51,7 @@ export type AppSection =
   | 'vehicles'
   | 'hazmat'
   | 'hydrants'
+  | 'rescueSheets'
   | 'contacts'
   | 'users';
 
@@ -362,5 +363,22 @@ export interface BamSubstanceDetail {
   detailUrl: string;
   fromCache?: boolean;
 }
+
+export type RescueVehicleCategory = 'pkw' | 'ev_hybrid' | 'transporter' | 'wohnmobil';
+
+export interface RescueSheetBrand {
+  id: string;
+  brand: string;
+  country: string;
+  categories: RescueVehicleCategory[];
+  popularModels: string[];
+  officialPortalUrl: string;
+  portalLabel: string;
+  hasQrStickers?: string;
+  battery12vHint: string;
+  hvDisconnectHint: string;
+  extricationNotes: string[];
+}
+
 
 

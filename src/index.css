@@ -46,3 +46,26 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #334155;
 }
+
+.leaflet-tooltip.tactical-leaflet-tooltip {
+  background-color: rgba(8, 14, 29, 0.96);
+  border: 1px solid rgba(59, 130, 246, 0.8);
+  color: #f8fafc;
+  border-radius: 0.5rem;
+  padding: 0.55rem 0.7rem;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+  white-space: normal;
+}
+
+.leaflet-tooltip.tactical-leaflet-tooltip-red {
+  border-color: rgba(239, 68, 68, 0.85);
+}
+
+.leaflet-tooltip-top.tactical-leaflet-tooltip::before {
+  border-top-color: rgba(59, 130, 246, 0.85);
+}
+
+.leaflet-tooltip-top.tactical-leaflet-tooltip-red::before {
+  border-top-color: rgba(239, 68, 68, 0.85);
+}
+

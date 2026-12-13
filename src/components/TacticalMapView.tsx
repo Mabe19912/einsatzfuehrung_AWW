@@ -68,6 +68,7 @@ import {
   getTacticalSymbol,
   mapVehicleTypeToTacticalSymbol,
 } from './TacticalSymbolSvg';
+import { LeafletTacticalMapCanvas } from './LeafletTacticalMapCanvas';
 
 interface TacticalMapViewProps {
   currentUser: UserProfile;
@@ -316,8 +317,19 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
   const [mapTypeId, setMapTypeId] = useState<'roadmap' | 'hybrid' | 'satellite' | 'terrain'>(
     'hybrid'
   );
+  const [useFreeMapEngine, setUseFreeMapEngine] = useState<boolean>(!GOOGLE_MAPS_API_KEY);
   const [showStations, setShowStations] = useState(true);
   const [showSurroundingStations, setShowSurroundingStations] = useState(true);
+
+  useEffect(() => {
+    const onFallback = () => setUseFreeMapEngine(true);
+    window.addEventListener('gmp-map-fallback', onFallback);
+    window.addEventListener('gmp-quota-exceeded', onFallback);
+    return () => {
+      window.removeEventListener('gmp-map-fallback', onFallback);
+      window.removeEventListener('gmp-quota-exceeded', onFallback);
+    };
+  }, []);
   const [incidentFilter, setIncidentFilter] = useState<string>('all');
   const [paletteCategory, setPaletteCategory] = useState<'amtsfahrzeuge' | TacticalCategory>(
     'amtsfahrzeuge'
@@ -732,6 +744,35 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
     await placePayloadAtCoords(payload, coords.lat, coords.lng);
   };
 
+  const moveMarkerToCoords = useCallback(
+    async (marker: TacticalMarker, nextLat: number, nextLng: number) => {
+      setSavingMarker(true);
+      try {
+        await updateTacticalMarker(marker.id, { lat: nextLat, lng: nextLng });
+        if (marker.incidentId) {
+          const linked =
+            incidentsRef.current.find((i) => i.id === marker.incidentId) ||
+            localIncidentShadowRef.current[marker.incidentId];
+          if (linked) {
+            await logDetailIntoIncident(
+              linked,
+              `[Lagekarte · Verschoben] ${marker.label}${
+                marker.callSign ? ` (${marker.callSign})` : ''
+              } → neue Position ${nextLat.toFixed(5)}, ${nextLng.toFixed(5)}`
+            );
+            flashNotice(
+              `Neue Position von „${marker.label}“ in Einsatznotiz ${linked.incidentNumber} übernommen.`
+            );
+          }
+        }
+        await onRefresh();
+      } finally {
+        setSavingMarker(false);
+      }
+    },
+    [flashNotice, logDetailIntoIncident, onRefresh]
+  );
+
   const handleMarkerDragEnd = async (
     marker: TacticalMarker,
     ev: { latLng?: GoogleMapsLatLngLike | null }
@@ -739,27 +780,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
     if (!ev.latLng) return;
     const nextLat = Number(ev.latLng.lat().toFixed(6));
     const nextLng = Number(ev.latLng.lng().toFixed(6));
-    setSavingMarker(true);
-    try {
-      await updateTacticalMarker(marker.id, { lat: nextLat, lng: nextLng });
-      if (marker.incidentId) {
-        const linked =
-          incidentsRef.current.find((i) => i.id === marker.incidentId) ||
-          localIncidentShadowRef.current[marker.incidentId];
-        if (linked) {
-          await logDetailIntoIncident(
-            linked,
-            `[Lagekarte · Verschoben] ${marker.label}${
-              marker.callSign ? ` (${marker.callSign})` : ''
-            } → neue Position ${nextLat.toFixed(5)}, ${nextLng.toFixed(5)}`
-          );
-          flashNotice(`Neue Position von „${marker.label}“ in Einsatznotiz ${linked.incidentNumber} übernommen.`);
-        }
-      }
-      await onRefresh();
-    } finally {
-      setSavingMarker(false);
-    }
+    await moveMarkerToCoords(marker, nextLat, nextLng);
   };
 
   // Freehand Pen Drawing Pointer Handlers
@@ -1824,11 +1845,27 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                 isDragOverMap ? 'ring-2 ring-inset ring-blue-400' : ''
               }`}
             >
-              {!GOOGLE_MAPS_API_KEY ? (
-                <div className="h-full flex items-center justify-center p-8 text-center text-sm text-slate-400 bg-[#080e1d]">
-                  Google Maps API-Schlüssel ist nicht konfiguriert. Bitte prüfen Sie die
-                  Google-Maps-Einrichtung in den App-Einstellungen.
-                </div>
+              {!GOOGLE_MAPS_API_KEY || useFreeMapEngine ? (
+                <LeafletTacticalMapCanvas
+                  mapTypeId={mapTypeId}
+                  penMode={penMode}
+                  cameraTarget={cameraTarget}
+                  pixelToLatLngRef={pixelToLatLngRef}
+                  drawings={filteredDrawings}
+                  selectedDrawingId={selectedDrawingId}
+                  markers={filteredMarkers}
+                  vehicles={vehicles}
+                  selectedMarkerId={selectedMarkerId}
+                  showStations={showStations}
+                  showSurroundingStations={showSurroundingStations}
+                  onMapClickCoords={(lat, lng) => {
+                    if (penMode || !placingPayload) return;
+                    void placePayloadAtCoords(placingPayload, lat, lng);
+                  }}
+                  onSelectDrawing={handleSelectDrawing}
+                  onSelectMarker={openMarkerInspector}
+                  onMoveMarker={(m, lat, lng) => void moveMarkerToCoords(m, lat, lng)}
+                />
               ) : (
                 <APIProvider
                   apiKey={GOOGLE_MAPS_API_KEY}

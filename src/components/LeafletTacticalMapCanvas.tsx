@@ -1,0 +1,473 @@
+import React, { useEffect, useRef } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+import {
+  AMT_ADDITIONAL_STATIONS,
+  LOCAL_BRIGADES,
+  SURROUNDING_FIRE_STATIONS,
+  getBrigadeById,
+} from '../data/warnowWest';
+import { DrawingPoint, MapDrawing, TacticalMarker, Vehicle } from '../types';
+import { TacticalSymbolSvg, getTacticalSymbol } from './TacticalSymbolSvg';
+
+export type TacticalMapTypeId = 'hybrid' | 'roadmap' | 'satellite' | 'terrain';
+export type PixelToLatLngFn = (
+  x: number,
+  y: number,
+  width: number,
+  height: number
+) => DrawingPoint | null;
+
+interface LeafletTacticalMapCanvasProps {
+  mapTypeId: TacticalMapTypeId;
+  penMode: boolean;
+  cameraTarget: { lat: number; lng: number; zoom: number; nonce: number } | null;
+  pixelToLatLngRef: React.MutableRefObject<PixelToLatLngFn | null>;
+  drawings: MapDrawing[];
+  selectedDrawingId: string | null;
+  markers: TacticalMarker[];
+  vehicles: Vehicle[];
+  selectedMarkerId: string | null;
+  showStations: boolean;
+  showSurroundingStations: boolean;
+  onMapClickCoords: (lat: number, lng: number) => void;
+  onSelectDrawing: (id: string) => void;
+  onSelectMarker: (marker: TacticalMarker) => void;
+  onMoveMarker: (marker: TacticalMarker, lat: number, lng: number) => void;
+}
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function createBaseLayers(mapTypeId: TacticalMapTypeId): L.TileLayer[] {
+  if (mapTypeId === 'satellite') {
+    return [
+      L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        {
+          attribution: '&copy; Esri World Imagery',
+          maxZoom: 19,
+        }
+      ),
+    ];
+  }
+
+  if (mapTypeId === 'hybrid') {
+    return [
+      L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        {
+          attribution: '&copy; Esri World Imagery &amp; OpenStreetMap',
+          maxZoom: 19,
+        }
+      ),
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}{r}.png', {
+        subdomains: 'abcd',
+        maxZoom: 19,
+        pane: 'overlayPane',
+      }),
+    ];
+  }
+
+  if (mapTypeId === 'terrain') {
+    return [
+      L.tileLayer('https://tile.opentopomap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenTopoMap (CC-BY-SA)',
+        maxZoom: 17,
+      }),
+    ];
+  }
+
+  return [
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap-Mitwirkende',
+      maxZoom: 19,
+    }),
+  ];
+}
+
+function buildStationBadgeIcon(label: string, variant: 'amt' | 'external'): L.DivIcon {
+  const safeLabel = escapeHtml(label);
+  const bg = variant === 'amt' ? '#080e1d' : 'rgba(34,10,13,0.95)';
+  const text = variant === 'amt' ? '#7dd3fc' : '#fecaca';
+  const border = variant === 'amt' ? '#3b82f6' : '#ef4444';
+  const dot = variant === 'amt' ? '#3b82f6' : '#ef4444';
+
+  const html = `
+    <div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-100%);pointer-events:auto;">
+      <div style="padding:2px 7px;border-radius:4px;background:${bg};color:${text};font-size:10px;font-weight:700;border:1px solid ${border};white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.45);line-height:1.25;">
+        ${safeLabel}
+      </div>
+      <div style="width:10px;height:10px;border-radius:9999px;background:${dot};border:2px solid #ffffff;box-shadow:0 1px 4px rgba(0,0,0,0.5);margin-top:-2px;"></div>
+    </div>`;
+
+  return L.divIcon({
+    html,
+    className: 'bg-transparent border-0',
+    iconSize: [0, 0],
+    iconAnchor: [0, 0],
+  });
+}
+
+function buildTacticalMarkerIcon(
+  m: TacticalMarker,
+  displayCallSign: string,
+  bottomLabel: string,
+  isSelected: boolean
+): L.DivIcon {
+  const svgMarkup = renderToStaticMarkup(
+    <TacticalSymbolSvg
+      symbolType={m.symbolType}
+      badgeText={m.label}
+      size={42}
+      rotation={m.rotation}
+    />
+  );
+
+  const safeCallSign = displayCallSign ? escapeHtml(displayCallSign) : '';
+  const safeBottom = escapeHtml(bottomLabel);
+
+  const callSignBadge = safeCallSign
+    ? `<div style="margin-bottom:2px;padding:1px 6px;border-radius:4px;font-size:10px;font-family:ui-monospace,monospace;font-weight:700;white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis;box-shadow:0 2px 6px rgba(0,0,0,0.5);background:${
+        isSelected ? '#0ea5e9' : 'rgba(7,17,38,0.95)'
+      };color:${isSelected ? '#020617' : '#7dd3fc'};border:1px solid ${
+        isSelected ? '#ffffff' : 'rgba(56,189,248,0.8)'
+      };">${safeCallSign}</div>`
+    : '';
+
+  const html = `
+    <div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-55%);cursor:grab;">
+      ${callSignBadge}
+      <div style="transform:${isSelected ? 'scale(1.1)' : 'scale(1)'};filter:drop-shadow(0 2px 4px rgba(0,0,0,0.55));">
+        ${svgMarkup}
+      </div>
+      <div style="margin-top:2px;padding:1px 6px;border-radius:4px;font-size:10px;font-weight:600;color:#ffffff;white-space:nowrap;max-width:155px;overflow:hidden;text-overflow:ellipsis;box-shadow:0 2px 6px rgba(0,0,0,0.5);background:${
+        isSelected ? '#1d4ed8' : 'rgba(8,14,29,0.95)'
+      };border:1px solid ${isSelected ? '#7dd3fc' : 'rgba(59,130,246,0.6)'};">
+        ${safeBottom}
+      </div>
+    </div>`;
+
+  return L.divIcon({
+    html,
+    className: 'bg-transparent border-0',
+    iconSize: [0, 0],
+    iconAnchor: [0, 0],
+  });
+}
+
+export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> = ({
+  mapTypeId,
+  penMode,
+  cameraTarget,
+  pixelToLatLngRef,
+  drawings,
+  selectedDrawingId,
+  markers,
+  vehicles,
+  selectedMarkerId,
+  showStations,
+  showSurroundingStations,
+  onMapClickCoords,
+  onSelectDrawing,
+  onSelectMarker,
+  onMoveMarker,
+}) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const baseLayersRef = useRef<L.TileLayer[]>([]);
+  const drawingsLayerRef = useRef<L.LayerGroup | null>(null);
+  const stationsLayerRef = useRef<L.LayerGroup | null>(null);
+  const markersLayerRef = useRef<L.LayerGroup | null>(null);
+
+  const clickHandlerRef = useRef(onMapClickCoords);
+  clickHandlerRef.current = onMapClickCoords;
+  const selectDrawingRef = useRef(onSelectDrawing);
+  selectDrawingRef.current = onSelectDrawing;
+  const selectMarkerRef = useRef(onSelectMarker);
+  selectMarkerRef.current = onSelectMarker;
+  const moveMarkerRef = useRef(onMoveMarker);
+  moveMarkerRef.current = onMoveMarker;
+  const penModeRef = useRef(penMode);
+  penModeRef.current = penMode;
+
+  // Initialize Leaflet map once
+  useEffect(() => {
+    if (!containerRef.current || mapRef.current) return;
+
+    const map = L.map(containerRef.current, {
+      center: [54.065, 12.055],
+      zoom: 11,
+      zoomControl: true,
+    });
+
+    const initialLayers = createBaseLayers(mapTypeId);
+    initialLayers.forEach((layer) => layer.addTo(map));
+    baseLayersRef.current = initialLayers;
+
+    drawingsLayerRef.current = L.layerGroup().addTo(map);
+    stationsLayerRef.current = L.layerGroup().addTo(map);
+    markersLayerRef.current = L.layerGroup().addTo(map);
+
+    map.on('click', (ev: L.LeafletMouseEvent) => {
+      if (penModeRef.current) return;
+      clickHandlerRef.current(
+        Number(ev.latlng.lat.toFixed(6)),
+        Number(ev.latlng.lng.toFixed(6))
+      );
+    });
+
+    pixelToLatLngRef.current = (x: number, y: number) => {
+      const latLng = map.containerPointToLatLng(L.point(x, y));
+      if (!latLng) return null;
+      return {
+        lat: Number(latLng.lat.toFixed(6)),
+        lng: Number(latLng.lng.toFixed(6)),
+      };
+    };
+
+    mapRef.current = map;
+
+    return () => {
+      pixelToLatLngRef.current = null;
+      map.remove();
+      mapRef.current = null;
+      baseLayersRef.current = [];
+      drawingsLayerRef.current = null;
+      stationsLayerRef.current = null;
+      markersLayerRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Lock/unlock map dragging while penMode is active
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (penMode) {
+      map.dragging.disable();
+      map.doubleClickZoom.disable();
+    } else {
+      map.dragging.enable();
+      map.doubleClickZoom.enable();
+    }
+  }, [penMode]);
+
+  // Switch tile layers when mapTypeId changes
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    for (const oldLayer of baseLayersRef.current) {
+      map.removeLayer(oldLayer);
+    }
+    const nextLayers = createBaseLayers(mapTypeId);
+    nextLayers.forEach((layer) => {
+      layer.addTo(map);
+      if (layer.options.pane !== 'overlayPane') {
+        layer.bringToBack();
+      }
+    });
+    baseLayersRef.current = nextLayers;
+  }, [mapTypeId]);
+
+  // Camera pan/zoom updates
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !cameraTarget) return;
+    map.setView([cameraTarget.lat, cameraTarget.lng], cameraTarget.zoom, { animate: true });
+  }, [cameraTarget]);
+
+  // Render persisted drawings as geo-anchored polylines
+  useEffect(() => {
+    const layer = drawingsLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+
+    for (const drawing of drawings) {
+      if (!drawing.points || drawing.points.length < 2) continue;
+      const isSelected = drawing.id === selectedDrawingId;
+      const latLngs: [number, number][] = drawing.points.map((p) => [p.lat, p.lng]);
+
+      const line = L.polyline(latLngs, {
+        color: drawing.color,
+        opacity: isSelected ? 1 : 0.92,
+        weight: isSelected ? drawing.strokeWeight + 3 : drawing.strokeWeight,
+        interactive: !penMode,
+      });
+
+      if (!penMode) {
+        line.on('click', (e) => {
+          L.DomEvent.stopPropagation(e);
+          selectDrawingRef.current(drawing.id);
+        });
+      }
+
+      line.addTo(layer);
+    }
+  }, [drawings, selectedDrawingId, penMode]);
+
+  // Render Amt Warnow-West stations (blue) & 15-km surrounding stations (red) with hover-only tooltips
+  useEffect(() => {
+    const layer = stationsLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+
+    if (showSurroundingStations) {
+      for (const ext of SURROUNDING_FIRE_STATIONS) {
+        const label = ext.stationType === 'BF' ? ext.shortName : `FW ${ext.shortName}`;
+        const marker = L.marker([ext.lat, ext.lng], {
+          icon: buildStationBadgeIcon(label, 'external'),
+          zIndexOffset: 120,
+        });
+
+        const tooltipHtml = `
+          <div style="min-width:210px;max-width:250px;font-family:ui-sans-serif,system-ui,sans-serif;line-height:1.35;">
+            <div style="font-size:12px;font-weight:700;color:#fca5a5;">${escapeHtml(ext.name)}</div>
+            <div style="font-size:11px;color:#e2e8f0;margin-top:3px;">${escapeHtml(ext.address)}</div>
+            <div style="font-size:10px;color:#94a3b8;margin-top:3px;">${escapeHtml(ext.municipality)} · ca. ${ext.distanceKm.toFixed(1)} km zum Amt</div>
+            <div style="font-size:10px;color:#64748b;font-family:ui-monospace,monospace;margin-top:2px;">${ext.lat.toFixed(5)}, ${ext.lng.toFixed(5)}</div>
+          </div>`;
+
+        marker.bindTooltip(tooltipHtml, {
+          direction: 'top',
+          offset: [0, -24],
+          opacity: 1,
+          className: 'tactical-leaflet-tooltip tactical-leaflet-tooltip-red',
+        });
+        marker.addTo(layer);
+      }
+    }
+
+    if (showStations) {
+      for (const st of LOCAL_BRIGADES) {
+        const marker = L.marker([st.lat, st.lng], {
+          icon: buildStationBadgeIcon(`FW ${st.shortName}`, 'amt'),
+          zIndexOffset: 240,
+        });
+
+        const tooltipHtml = `
+          <div style="min-width:220px;max-width:260px;font-family:ui-sans-serif,system-ui,sans-serif;line-height:1.35;">
+            <div style="font-size:12px;font-weight:700;color:#7dd3fc;">${escapeHtml(st.name)}</div>
+            <div style="font-size:11px;color:#e2e8f0;margin-top:3px;">${escapeHtml(st.stationAddress)}</div>
+            <div style="font-size:11px;color:#cbd5e1;font-family:ui-monospace,monospace;margin-top:3px;">Funk: ${escapeHtml(st.radioPrefix)}</div>
+            <div style="font-size:10px;color:#94a3b8;margin-top:3px;">Schwerpunkte: ${escapeHtml(st.keyRisks.join(', '))}</div>
+          </div>`;
+
+        marker.bindTooltip(tooltipHtml, {
+          direction: 'top',
+          offset: [0, -24],
+          opacity: 1,
+          className: 'tactical-leaflet-tooltip',
+        });
+        marker.addTo(layer);
+      }
+
+      for (const sub of AMT_ADDITIONAL_STATIONS) {
+        const marker = L.marker([sub.lat, sub.lng], {
+          icon: buildStationBadgeIcon(`FW ${sub.shortName}`, 'amt'),
+          zIndexOffset: 230,
+        });
+
+        const tooltipHtml = `
+          <div style="min-width:210px;max-width:250px;font-family:ui-sans-serif,system-ui,sans-serif;line-height:1.35;">
+            <div style="font-size:12px;font-weight:700;color:#7dd3fc;">${escapeHtml(sub.name)}</div>
+            <div style="font-size:11px;color:#e2e8f0;margin-top:3px;">${escapeHtml(sub.stationAddress)}</div>
+            <div style="font-size:11px;color:#cbd5e1;font-family:ui-monospace,monospace;margin-top:3px;">Funk: ${escapeHtml(sub.radioPrefix)}</div>
+          </div>`;
+
+        marker.bindTooltip(tooltipHtml, {
+          direction: 'top',
+          offset: [0, -24],
+          opacity: 1,
+          className: 'tactical-leaflet-tooltip',
+        });
+        marker.addTo(layer);
+      }
+    }
+  }, [showStations, showSurroundingStations]);
+
+  // Render placed DV 102 tactical markers (draggable, Funkkenner above symbol, hover-only detail card)
+  useEffect(() => {
+    const layer = markersLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+
+    for (const m of markers) {
+      const isSelected = selectedMarkerId === m.id;
+      const rawCallSign = (m.callSign || '').trim();
+      const matchesKnownVehicle =
+        rawCallSign.length > 0 &&
+        vehicles.some((v) => v.callSign.trim().toLowerCase() === rawCallSign.toLowerCase());
+      const displayCallSign =
+        rawCallSign &&
+        (matchesKnownVehicle || rawCallSign.toLowerCase() !== m.label.trim().toLowerCase())
+          ? rawCallSign
+          : '';
+
+      let bottomLabel = m.label;
+      if (displayCallSign) {
+        const stripped = m.label
+          .replace(` · ${displayCallSign}`, '')
+          .replace(` (${displayCallSign})`, '')
+          .trim();
+        if (stripped) bottomLabel = stripped;
+      }
+
+      const marker = L.marker([m.lat, m.lng], {
+        icon: buildTacticalMarkerIcon(m, displayCallSign, bottomLabel, isSelected),
+        draggable: !penMode,
+        zIndexOffset: isSelected ? 700 : 400,
+      });
+
+      const scopeText =
+        m.scope === 'amt' ? 'Amtsverbund' : getBrigadeById(m.brigadeId).shortName;
+      const symbolMeta = getTacticalSymbol(m.symbolType);
+
+      const tooltipHtml = `
+        <div style="min-width:210px;max-width:255px;font-family:ui-sans-serif,system-ui,sans-serif;line-height:1.35;">
+          ${
+            displayCallSign
+              ? `<div style="font-size:11px;font-family:ui-monospace,monospace;font-weight:700;color:#7dd3fc;margin-bottom:2px;">Funkkenner: ${escapeHtml(displayCallSign)}</div>`
+              : ''
+          }
+          <div style="font-size:12px;font-weight:700;color:#ffffff;">${escapeHtml(bottomLabel)}</div>
+          <div style="font-size:11px;color:#cbd5e1;margin-top:2px;">${escapeHtml(symbolMeta.label)}</div>
+          ${
+            m.notes
+              ? `<div style="font-size:11px;color:#cbd5e1;margin-top:4px;">${escapeHtml(m.notes)}</div>`
+              : ''
+          }
+          <div style="font-size:10px;color:#94a3b8;font-family:ui-monospace,monospace;margin-top:4px;">${m.lat.toFixed(5)}, ${m.lng.toFixed(5)} · ${escapeHtml(scopeText)}</div>
+        </div>`;
+
+      marker.bindTooltip(tooltipHtml, {
+        direction: 'top',
+        offset: [0, -34],
+        opacity: 1,
+        className: 'tactical-leaflet-tooltip',
+      });
+
+      marker.on('click', (e) => {
+        L.DomEvent.stopPropagation(e);
+        selectMarkerRef.current(m);
+      });
+
+      marker.on('dragend', () => {
+        const pos = marker.getLatLng();
+        moveMarkerRef.current(m, Number(pos.lat.toFixed(6)), Number(pos.lng.toFixed(6)));
+      });
+
+      marker.addTo(layer);
+    }
+  }, [markers, vehicles, selectedMarkerId, penMode]);
+
+  return <div ref={containerRef} className="w-full h-full z-0 bg-[#080e1d]" />;
+};
