@@ -16,6 +16,7 @@ import {
   UserProfile,
   WorkScope,
 } from '../types';
+import { PageHeader } from './PageHeader';
 
 interface ContactsViewProps {
   currentUser: UserProfile;
@@ -186,28 +187,37 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">
-            Ansprechpartner · {activeTenant.name}
-          </h1>
-          <p className="text-sm text-slate-400 mt-1">
-            Bürgermeister, Bauhöfe, Ordnungsamt, Wasserversorgung, Infrastruktur und Leitstelle für {activeTenant.name}.
-          </p>
-        </div>
-
-        {canCreate && (
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg transition-colors whitespace-nowrap shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            Ansprechpartner anlegen
-          </button>
-        )}
-      </div>
+      <PageHeader
+        kicker={`Verzeichnis · ${activeTenant.name}`}
+        title={`Ansprechpartner · ${activeTenant.name}`}
+        subtitle="Wichtige Rufnummern und Bereitschaften für Bürgermeister, Bauhöfe, Ordnungsamt, Wasserversorgung und Leitstelle."
+        guideSteps={[
+          {
+            title: 'Schnell finden',
+            detail: 'Nutzen Sie Suche, Gemeinde- oder Bereichsfilter, um im Einsatz direkt den passenden Ansprechpartner anzuzeigen.',
+          },
+          {
+            title: 'Direkt anrufen',
+            detail: 'Bereitschafts- und Dienstnummern stehen klar getrennt bereit und lassen sich mobil mit einem Tipp wählen.',
+          },
+          {
+            title: 'Kontakte pflegen',
+            detail: 'Führungskräfte können jederzeit neue Ansprechpartner ergänzen oder bestehende Rufnummern aktualisieren.',
+          },
+        ]}
+        actions={
+          canCreate ? (
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              Ansprechpartner anlegen
+            </button>
+          ) : undefined
+        }
+      />
 
       {/* Filters */}
       <div className="bg-[#0b1224] border border-slate-800/90 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">

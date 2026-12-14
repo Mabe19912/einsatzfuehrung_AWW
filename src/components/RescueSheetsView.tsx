@@ -23,6 +23,7 @@ import {
   RESCUE_SHEET_BRANDS,
 } from '../data/rescueSheetsDatabase';
 import { RescueSheetBrand, RescueVehicleCategory } from '../types';
+import { PageHeader } from './PageHeader';
 
 const TOP_BRAND_IDS = [
   'vw',
@@ -50,7 +51,7 @@ export const RescueSheetsView: React.FC = () => {
   const [selectedCategory, setSelectedCategory] = useState<'ALL' | RescueVehicleCategory>('ALL');
   const [selectedLetter, setSelectedLetter] = useState<string>('ALL');
   const [selectedBrandId, setSelectedBrandId] = useState<string>('vw');
-  const [showIsoLegend, setShowIsoLegend] = useState(true);
+  const [showIsoLegend, setShowIsoLegend] = useState(false);
 
   const sortedBrands = useMemo(
     () => [...RESCUE_SHEET_BRANDS].sort((a, b) => a.brand.localeCompare(b.brand, 'de')),
@@ -123,56 +124,59 @@ export const RescueSheetsView: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Page Header */}
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-        <div className="space-y-1">
-          <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-sky-400">
-            <Car className="w-4 h-4" />
-            Technische Hilfeleistung (VU) · ISO 17840 · ADAC / Herstellerportale
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-            Rettungskarten
-          </h1>
-          <p className="text-sm text-slate-400 max-w-3xl">
-            Sofortsuche nach Fahrzeugmarke, Modell oder Antriebsart (PKW, E-Auto/Hybrid, Transporter,
-            Wohnmobil) zum direkten Öffnen der offiziellen Hersteller-Rettungskarten inklusive
-            12V-/Hochvolt-Trennstellen und THL-Hinweisen bei Verkehrsunfällen.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
-          <a
-            href={EURO_RESCUE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-500 text-white transition-colors whitespace-nowrap"
-          >
-            Euro NCAP Rescue
-            <ExternalLink className="w-3.5 h-3.5" />
-          </a>
-          <a
-            href={ADAC_RESCUE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-[#0b1224] border border-slate-700/80 text-sky-300 hover:border-sky-500 transition-colors whitespace-nowrap"
-          >
-            ADAC Übersicht
-            <ExternalLink className="w-3.5 h-3.5" />
-          </a>
-          <button
-            type="button"
-            onClick={() => setShowIsoLegend((prev) => !prev)}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
-              showIsoLegend
-                ? 'bg-blue-600/20 border-blue-500/50 text-sky-300'
-                : 'bg-[#0b1224] border-slate-700/80 text-slate-300 hover:text-white'
-            }`}
-          >
-            <Info className="w-3.5 h-3.5" />
-            ISO-Legende {showIsoLegend ? 'ausblenden' : 'anzeigen'}
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        kicker="Technische Hilfeleistung (VU) · ISO 17840"
+        title="Rettungskarten"
+        subtitle="Finden Sie offizielle Hersteller-Rettungskarten nach Marke, Modell oder Antriebsart inklusive 12V- und Hochvolt-Trennstellen."
+        guideSteps={[
+          {
+            title: 'Fahrzeug suchen',
+            detail: 'Geben Sie Marke oder Modell ein oder nutzen Sie die Schnellauswahl für PKW, Elektro/Hybrid, Transporter und Wohnmobile.',
+          },
+          {
+            title: 'Trennstellen prüfen',
+            detail: 'Lesen Sie rechts sofort die wichtigsten Hinweise zu 12V-Batterie, Hochvolt-Abschaltung und Karosserie-Besonderheiten ab.',
+          },
+          {
+            title: 'Rettungskarte öffnen',
+            detail: 'Öffnen Sie direkt das offizielle Herstellerportal, Euro NCAP Rescue oder die ADAC-Übersicht.',
+          },
+        ]}
+        actions={
+          <>
+            <a
+              href={EURO_RESCUE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-500 text-white transition-colors whitespace-nowrap"
+            >
+              Euro NCAP Rescue
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+            <a
+              href={ADAC_RESCUE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg bg-[#0b1224] border border-slate-800 text-sky-300 hover:border-slate-700 hover:bg-[#121d38] transition-colors whitespace-nowrap"
+            >
+              ADAC Übersicht
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+            <button
+              type="button"
+              onClick={() => setShowIsoLegend((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
+                showIsoLegend
+                  ? 'bg-[#111c36] border-blue-500/50 text-sky-300'
+                  : 'bg-[#0b1224] border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
+              }`}
+            >
+              <Info className="w-3.5 h-3.5 text-sky-400" />
+              ISO-Legende {showIsoLegend ? 'ausblenden' : 'anzeigen'}
+            </button>
+          </>
+        }
+      />
 
       {/* EV / VU 4-Step Quick Tactical Checklist */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">

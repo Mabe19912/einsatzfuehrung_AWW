@@ -28,6 +28,7 @@ import {
 } from '../data/hydrantService';
 import { getStationsForTenant } from '../data/fireStationsCatalog';
 import { HydrantCategory, HydrantFeature, TenantConfig } from '../types';
+import { PageHeader } from './PageHeader';
 
 type BaseLayerId = 'osm' | 'satellite' | 'topo';
 type SelectedArea = string | null;
@@ -751,44 +752,46 @@ export const HydrantMapView: React.FC<HydrantMapViewProps> = ({ activeTenant }) 
   if (!selectedArea) {
     return (
       <div className="space-y-6">
-        {/* Page Header */}
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-          <div className="space-y-1">
-            <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-sky-400">
-              <Droplets className="w-4 h-4" />
-              Löschwasserversorgung · OpenFireMap / OpenStreetMap
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-              Hydranten Karte · {activeTenant.name}
-            </h1>
-            <p className="text-sm text-slate-400 max-w-3xl">
-              Wählen Sie einen der {areaConfigs.length} Einsatzbereiche im Gebiet {activeTenant.name}{' '}
-              aus, um die interaktive Hydranten- und Löschwasserkarte mit Unterflur- (U) und
-              Überflurhydranten (O), Zisternen (Z), Saugstellen (S) sowie 100-Meter-Schlauchradius
-              zu öffnen.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => handleOpenArea('amt')}
-              className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-500 text-white transition-colors whitespace-nowrap"
-            >
-              <Compass className="w-4 h-4" />
-              {overviewTotalButtonLabel}
-            </button>
-            <button
-              type="button"
-              onClick={() => void loadHydrants(true)}
-              disabled={loading}
-              className="inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold rounded-lg bg-[#0b1224] border border-slate-700/80 text-slate-200 hover:bg-[#121d38] transition-colors whitespace-nowrap"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 text-sky-400 ${loading ? 'animate-spin' : ''}`} />
-              {loading ? 'Lade OpenFireMap...' : 'Daten aktualisieren'}
-            </button>
-          </div>
-        </div>
+        <PageHeader
+          kicker={`Löschwasserversorgung · OpenFireMap · ${activeTenant.name}`}
+          title={`Hydrantenkarte · ${activeTenant.name}`}
+          subtitle={`Wählen Sie einen der ${areaConfigs.length} Einsatzbereiche oder öffnen Sie direkt die Gesamtkarte für Hydranten (U/O), Zisternen (Z), Saugstellen (S) und Defibrillatoren (AED).`}
+          guideSteps={[
+            {
+              title: 'Gebiet oder Gesamtkarte wählen',
+              detail: 'Klicken Sie auf eine Gemeinde-/Wehr-Karte unten oder öffnen Sie oben die Gesamtübersicht Ihres Amtes.',
+            },
+            {
+              title: 'Nach Entnahmestellen filtern',
+              detail: 'In der Detailkarte filtern Sie mit einem Klick nach Unterflur-, Überflurhydranten, Zisternen, Saugstellen oder AED.',
+            },
+            {
+              title: '100-m-Schlauchradius nutzen',
+              detail: 'Klicken Sie einen Hydranten an, um Durchfluss, Leitungstyp und den 100-Meter-Einsatzradius direkt auf der Karte zu sehen.',
+            },
+          ]}
+          actions={
+            <>
+              <button
+                type="button"
+                onClick={() => handleOpenArea('amt')}
+                className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-500 text-white transition-colors whitespace-nowrap"
+              >
+                <Compass className="w-4 h-4" />
+                {overviewTotalButtonLabel}
+              </button>
+              <button
+                type="button"
+                onClick={() => void loadHydrants(true)}
+                disabled={loading}
+                className="inline-flex items-center gap-2 px-3 py-2 text-xs font-medium rounded-lg bg-[#0b1224] border border-slate-800 text-slate-200 hover:bg-[#121d38] hover:border-slate-700 transition-colors whitespace-nowrap"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 text-sky-400 ${loading ? 'animate-spin' : ''}`} />
+                {loading ? 'Lade OpenFireMap...' : 'Aktualisieren'}
+              </button>
+            </>
+          }
+        />
 
         {/* Summary Strip */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

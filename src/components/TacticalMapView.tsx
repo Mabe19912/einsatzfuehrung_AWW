@@ -106,6 +106,7 @@ import { VehicleVisual } from './VehicleVisual';
 import { LeafletTacticalMapCanvas } from './LeafletTacticalMapCanvas';
 import { ManvTriageBar } from './ManvTriageBar';
 import { getSymbolTypeForStructure } from './Fwdv100View';
+import { PageHeader } from './PageHeader';
 
 interface TacticalMapViewProps {
   mapVariant?: 'standard' | 'manv';
@@ -1548,110 +1549,134 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Header & Layer Filters */}
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-2.5">
-            {isManv && <HeartPulse className="w-6 h-6 text-rose-400 shrink-0" />}
-            <span>
-              {isManv
-                ? `MANV- & Rettungsdienst-Lagekarte ${activeTenant.name}`
-                : `Digitale Lagekarte ${activeTenant.name}`}
-            </span>
-          </h1>
-          <p className="text-sm text-slate-400 mt-0.5">
-            {isManv
-              ? 'Taktische Raumordnung für MANV & rettungsdienstliche Großlagen inkl. Sichtungstafel, Katastrophenschutz (KatS / SEG), Medical Task Force (MTF Bund) und Zielkrankenhäusern.'
-              : 'Jedes per Drag & Drop eingefügte Zeichen wird automatisch in der gekoppelten Einsatznotiz protokolliert. Details erscheinen beim Überfahren mit der Maus.'}
-          </p>
+      <PageHeader
+        kicker={
+          isManv
+            ? `Rettungsdienst & Katastrophenschutz · ${activeTenant.name}`
+            : `Taktische Lageführung (DV 102) · ${activeTenant.name}`
+        }
+        title={
+          isManv
+            ? `MANV- & Rettungsdienst-Lagekarte · ${activeTenant.name}`
+            : `Lagekarte · ${activeTenant.name}`
+        }
+        subtitle={
+          isManv
+            ? 'Raumordnung für MANV- und Großlagen mit Sichtungstafel, KatS/SEG-Einheiten, Medical Task Force (MTF) und Zielkrankenhäusern.'
+            : 'Ziehen Sie Zeichen, Fahrzeuge oder Skizzen auf Karte, Satellit oder Weißes Blatt — alle Einträge werden automatisch mit der Einsatznotiz gekoppelt.'
+        }
+        guideSteps={
+          isManv
+            ? [
+                {
+                  title: 'MANV-Lage & Sichtungszahlen führen',
+                  detail: 'Legen Sie oben eine MANV-Lage an und pflegen Sie SK I–IV direkt in der Sichtungstafel über der Karte.',
+                },
+                {
+                  title: 'RD-, KatS- & MTF-Kräfte setzen',
+                  detail: 'Ziehen Sie ELW, BHP 50, Behandlungsplätze, SEG- und MTF-Fahrzeuge per Drag & Drop oder Klick auf die Karte.',
+                },
+                {
+                  title: 'Kliniken & Analog-Export nutzen',
+                  detail: 'Blenden Sie Zielkrankenhäuser ein und sichern Sie die Lage jederzeit per PDF-Export oder Direktdruck.',
+                },
+              ]
+            : [
+                {
+                  title: 'Lage oder Ansicht wählen',
+                  detail: 'Wählen Sie unten eine bestehende Einsatznotiz oder legen Sie mit „Neue Lagekarte“ eine frische Lage an.',
+                },
+                {
+                  title: 'Zeichen & Fahrzeuge platzieren',
+                  detail: 'Ziehen Sie ein Symbol oder Fahrzeug aus der linken Palette auf die Karte — oder klicken Sie es an und tippen Sie auf die Zielstelle.',
+                },
+                {
+                  title: 'Weißes Blatt & PDF-Rückfall',
+                  detail: 'Über der Karte wechseln Sie mit einem Klick zwischen Karte und Weißem Blatt; oben speichern Sie jederzeit ein druckfertiges PDF.',
+                },
+              ]
+        }
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                setResetConfirmOpen(false);
+                setNewMapModalOpen((o) => !o);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-500 text-white transition-colors whitespace-nowrap"
+            >
+              <FilePlus2 className="w-3.5 h-3.5" />
+              {isManv ? 'Neue MANV-Lage' : 'Neue Lagekarte'}
+            </button>
+
+            {onExportFallbackPdf && (
+              <button
+                type="button"
+                onClick={() =>
+                  onExportFallbackPdf(
+                    incidentFilter !== 'all' && incidentFilter !== 'infra'
+                      ? incidentFilter
+                      : undefined
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg bg-[#0b1224] text-slate-100 border border-slate-800 hover:border-slate-700 hover:bg-[#121d38] transition-colors whitespace-nowrap"
+              >
+                <FileDown className="w-3.5 h-3.5 text-rose-400" />
+                PDF-Export
+              </button>
+            )}
+
+            {onPrintFallback && (
+              <button
+                type="button"
+                onClick={() =>
+                  onPrintFallback(
+                    incidentFilter !== 'all' && incidentFilter !== 'infra'
+                      ? incidentFilter
+                      : undefined
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg bg-[#0b1224] text-slate-100 border border-slate-800 hover:border-slate-700 hover:bg-[#121d38] transition-colors whitespace-nowrap"
+              >
+                <Printer className="w-3.5 h-3.5 text-slate-300" />
+                Drucken
+              </button>
+            )}
+          </>
+        }
+      />
+
+      {/* Clean Map Scope & Overlay Bar */}
+      <div className="bg-[#0b1224] border border-slate-800/90 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium text-slate-400">Einsatzebene:</span>
+          <select
+            value={incidentFilter}
+            onChange={(e) => setIncidentFilter(e.target.value)}
+            aria-label="Einsatzebene filtern"
+            className="px-3 py-1.5 text-xs font-medium border border-slate-700/90 rounded-lg bg-[#060b16] text-slate-100 focus:outline-none focus:border-blue-500 max-w-full"
+          >
+            <option value="all">
+              Alle Ebenen ({markers.length} Zeichen · {drawings.length} Skizzen)
+            </option>
+            <option value="infra">Nur Infrastruktur (Hydranten / BR)</option>
+            {incidents.map((inc) => (
+              <option key={inc.id} value={inc.id}>
+                {inc.incidentNumber}: {inc.title.slice(0, 38)}
+              </option>
+            ))}
+          </select>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => {
-              setResetConfirmOpen(false);
-              setNewMapModalOpen((o) => !o);
-            }}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-500 text-white transition-colors whitespace-nowrap"
-          >
-            <FilePlus2 className="w-3.5 h-3.5" />
-            {isManv ? 'Neue MANV-Lage' : 'Neue Lagekarte'}
-          </button>
-
-          {onExportFallbackPdf && (
-            <button
-              type="button"
-              onClick={() =>
-                onExportFallbackPdf(
-                  incidentFilter !== 'all' && incidentFilter !== 'infra'
-                    ? incidentFilter
-                    : undefined
-                )
-              }
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-[#0d162c] text-slate-100 border border-slate-700 hover:border-rose-400/70 hover:bg-[#13203d] transition-colors whitespace-nowrap"
-            >
-              <FileDown className="w-3.5 h-3.5 text-rose-400" />
-              PDF-Lagekarte
-            </button>
-          )}
-
-          {onPrintFallback && (
-            <button
-              type="button"
-              onClick={() =>
-                onPrintFallback(
-                  incidentFilter !== 'all' && incidentFilter !== 'infra'
-                    ? incidentFilter
-                    : undefined
-                )
-              }
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-[#0d162c] text-slate-100 border border-slate-700 hover:border-slate-500 hover:bg-[#13203d] transition-colors whitespace-nowrap"
-            >
-              <Printer className="w-3.5 h-3.5 text-slate-300" />
-              Drucken (Analog)
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => {
-              setNewMapModalOpen(false);
-              setResetConfirmOpen((o) => !o);
-            }}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
-              resetConfirmOpen
-                ? 'bg-red-600 text-white border-red-500'
-                : 'bg-red-950/40 text-red-200 border-red-500/40 hover:bg-red-900/50'
-            }`}
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            Lagekarte zurücksetzen
-          </button>
-
-          <select
-            value={incidentFilter}
-            onChange={(e) => setIncidentFilter(e.target.value)}
-            className="px-3 py-2 text-xs font-medium border border-slate-700 rounded-lg bg-[#0d162c] text-slate-100 focus:outline-none focus:border-blue-500"
-          >
-            <option value="all">
-              Alle Ebenen ({markers.length} Zeichen · {drawings.length} Linien)
-            </option>
-            <option value="infra">Nur allgemeine Infrastruktur (Hydranten / BR)</option>
-            {incidents.map((inc) => (
-              <option key={inc.id} value={inc.id}>
-                Einsatznotiz {inc.incidentNumber}: {inc.title.slice(0, 36)}
-              </option>
-            ))}
-          </select>
-
-          <button
-            type="button"
             onClick={() => setShowHospitals((s) => !s)}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
               showHospitals
                 ? 'bg-emerald-700 text-white border-emerald-500'
-                : 'bg-[#0d162c] text-slate-300 border-slate-700 hover:border-emerald-500/60'
+                : 'bg-[#060b16] text-slate-300 border-slate-800 hover:border-slate-700'
             }`}
           >
             <Hospital className="w-3.5 h-3.5" />
@@ -1661,10 +1686,10 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
           <button
             type="button"
             onClick={() => setShowStations((s) => !s)}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
               showStations
                 ? 'bg-blue-600 text-white border-blue-500'
-                : 'bg-[#0d162c] text-slate-300 border-slate-700 hover:border-blue-500/60'
+                : 'bg-[#060b16] text-slate-300 border-slate-800 hover:border-slate-700'
             }`}
           >
             <Building2 className="w-3.5 h-3.5" />
@@ -1674,14 +1699,30 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
           <button
             type="button"
             onClick={() => setShowSurroundingStations((s) => !s)}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
               showSurroundingStations
                 ? 'bg-red-600 text-white border-red-500'
-                : 'bg-[#0d162c] text-slate-300 border-slate-700 hover:border-red-500/60'
+                : 'bg-[#060b16] text-slate-300 border-slate-800 hover:border-slate-700'
             }`}
           >
             <Radar className="w-3.5 h-3.5" />
             Umkreis 15 km ({surroundingStations.length})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setNewMapModalOpen(false);
+              setResetConfirmOpen((o) => !o);
+            }}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
+              resetConfirmOpen
+                ? 'bg-red-600 text-white border-red-500'
+                : 'bg-[#060b16] text-red-300 border-slate-800 hover:border-red-500/50 hover:bg-red-950/30'
+            }`}
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            Zurücksetzen
           </button>
         </div>
       </div>

@@ -62,6 +62,7 @@ import {
   mapVehicleTypeToTacticalSymbol,
 } from './TacticalSymbolSvg';
 import { VehicleVisual } from './VehicleVisual';
+import { PageHeader } from './PageHeader';
 
 interface IncidentsViewProps {
   currentUser: UserProfile;
@@ -739,25 +740,35 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">Einsatzberichte-Notizen</h1>
-          <p className="text-sm text-slate-400 mt-1">
-            Direkt gekoppelt mit der Digitalen Lagekarte, eingesetzten Mitteln, Taktischen Zeichen
-            und Maßnahmen · {activeTenant.name}. Einsätze bleiben bis zur Amtshilfe-Freigabe
-            ausschließlich im eigenen Amt sichtbar.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={openCreateModal}
-          className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg transition-colors whitespace-nowrap shrink-0"
-        >
-          <FilePlus2 className="w-4 h-4" />
-          Neue Einsatznotiz
-        </button>
-      </div>
+      <PageHeader
+        kicker={`Einsatzdokumentation · ${activeTenant.name}`}
+        title="Einsatznotizen"
+        subtitle="Einsätze erfassen, Einheiten zuordnen und direkt mit der Lagekarte verknüpfen. Laufende Einsätze bleiben bis zur Amtshilfe-Freigabe intern."
+        guideSteps={[
+          {
+            title: 'Einsatz anlegen',
+            detail: 'Klicken Sie oben rechts auf „Neue Einsatznotiz“, wählen Sie Stichwort, Ort und Alarmzeit.',
+          },
+          {
+            title: 'Mit Lagekarte koppeln',
+            detail: 'Jede Notiz lässt sich direkt auf der Lagekarte öffnen. Platzierte Zeichen werden automatisch übernommen.',
+          },
+          {
+            title: 'Amtshilfe steuern',
+            detail: 'Kommen Kräfte aus einem anderen Amt hinzu, teilen Sie die Lage gezielt über die Amtshilfe-Auswahl.',
+          },
+        ]}
+        actions={
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          >
+            <FilePlus2 className="w-4 h-4" />
+            Neue Einsatznotiz
+          </button>
+        }
+      />
 
       {/* Focused Incident Banner (when navigated from Lagekarte) */}
       {focusedIncident && (

@@ -19,6 +19,7 @@ import {
 import { getScopedOperatorIdentity, isPlatformOwner } from '../lib/operatorIdentity';
 import { MergedMemberPresence, formatLastSeen } from '../lib/presenceUtils';
 import { BrigadeId, TenantConfig, UserProfile, UserRole } from '../types';
+import { PageHeader } from './PageHeader';
 
 interface UsersViewProps {
   currentUser: UserProfile;
@@ -299,23 +300,29 @@ export const UsersView: React.FC<UsersViewProps> = ({
 
   return (
     <div className="space-y-8">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">
-            Benutzerverwaltung & Rollen
-          </h1>
-          <p className="text-sm text-slate-400 mt-1">
-            Zugriffsrechte, Rollen und Online-Status für Wehrführungen und Einsatzkräfte in{' '}
-            {activeTenant.name}.
-          </p>
-        </div>
-        <div className="text-xs font-medium text-sky-400">
-          {isAdmin
-            ? `Amtsweiter Zugriff · ${activeTenant.name}`
-            : `Zuständigkeit · ${ownUnitLabel}`}
-        </div>
-      </div>
+      <PageHeader
+        kicker={
+          isAdmin
+            ? `Organisation · ${activeTenant.name}`
+            : `Zuständigkeit · ${ownUnitLabel}`
+        }
+        title="Benutzer & Rollen"
+        subtitle={`Eigenes Profil pflegen, Online-Status der Kameraden prüfen und Zugriffsrechte in ${activeTenant.name} verwalten.`}
+        guideSteps={[
+          {
+            title: 'Eigenes Profil aktuell halten',
+            detail: 'Passen Sie oben Ihren Anzeigenamen, Dienstgrad oder Ihre Rufnummer an und fordern Sie bei Bedarf einen Passwort-Link an.',
+          },
+          {
+            title: 'Online-Status einsehen',
+            detail: 'In der Liste unten sehen Sie sofort, welche Kameraden der eigenen Wehr oder des Amtes aktuell online sind.',
+          },
+          {
+            title: 'Rollen verwalten',
+            detail: 'Wehrführungen und Administration können Berechtigungen zuweisen oder Konten bei Bedarf sperren.',
+          },
+        ]}
+      />
 
       {feedback && (
         <div

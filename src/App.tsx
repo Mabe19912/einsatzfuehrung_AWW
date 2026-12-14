@@ -10,7 +10,6 @@ import {
   Car,
   Droplets,
   Eye,
-  FileDown,
   FileText,
   Flame,
   GitBranch,
@@ -20,7 +19,6 @@ import {
   Map as MapIcon,
   Menu,
   MessageSquare,
-  Printer,
   RefreshCw,
   Shield,
   Truck,
@@ -102,41 +100,61 @@ import { LiveChatPanel } from './components/LiveChatPanel';
 import { PresenceDrawer } from './components/PresenceDrawer';
 import { AnalogPrintSheet } from './components/AnalogPrintSheet';
 
-const NAV_ITEMS: {
+interface NavItemConfig {
   id: AppSection;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   adminOnly?: boolean;
-}[] = [
-  { id: 'dashboard', label: 'Startseite', icon: Home },
-  { id: 'fwdv100', label: 'Führung (FwDV 100)', icon: GitBranch },
-  { id: 'map', label: 'Lagekarte', icon: MapIcon },
-  { id: 'manvMap', label: 'MANV- / RD-Lagekarte', icon: HeartPulse },
-  { id: 'chat', label: 'Einsatz-Chat', icon: MessageSquare },
-  { id: 'incidents', label: 'Einsatzberichte-Notizen', icon: FileText },
-  { id: 'vehicles', label: 'Fahrzeuge', icon: Truck },
-  { id: 'hazmat', label: 'Gefahrgutdatenbank', icon: Flame },
-  { id: 'hydrants', label: 'Hydranten Karte', icon: Droplets },
-  { id: 'rescueSheets', label: 'Rettungskarten', icon: Car },
-  { id: 'contacts', label: 'Ansprechpartner', icon: BookUser },
-  { id: 'users', label: 'Benutzer', icon: Users },
-  { id: 'tenants', label: 'Ämter & Freigaben', icon: Building2, adminOnly: true },
+}
+
+const NAV_GROUPS: { title: string; items: NavItemConfig[] }[] = [
+  {
+    title: 'Überblick',
+    items: [{ id: 'dashboard', label: 'Startseite', icon: Home }],
+  },
+  {
+    title: 'Einsatz & Lage',
+    items: [
+      { id: 'map', label: 'Lagekarte', icon: MapIcon },
+      { id: 'manvMap', label: 'MANV-Lagekarte', icon: HeartPulse },
+      { id: 'incidents', label: 'Einsatznotizen', icon: FileText },
+      { id: 'fwdv100', label: 'Führung (FwDV 100)', icon: GitBranch },
+      { id: 'chat', label: 'Einsatz-Chat', icon: MessageSquare },
+    ],
+  },
+  {
+    title: 'Nachschlagen & Karten',
+    items: [
+      { id: 'hydrants', label: 'Hydrantenkarte', icon: Droplets },
+      { id: 'vehicles', label: 'Fahrzeuge', icon: Truck },
+      { id: 'hazmat', label: 'Gefahrgut (BAM)', icon: Flame },
+      { id: 'rescueSheets', label: 'Rettungskarten', icon: Car },
+    ],
+  },
+  {
+    title: 'Organisation',
+    items: [
+      { id: 'contacts', label: 'Ansprechpartner', icon: BookUser },
+      { id: 'users', label: 'Benutzer & Rollen', icon: Users },
+      { id: 'tenants', label: 'Ämter & Freigaben', icon: Building2, adminOnly: true },
+    ],
+  },
 ];
 
 const SECTION_BREADCRUMBS: Record<AppSection, string> = {
-  dashboard: 'Startseite & Aktuelles',
-  fwdv100: 'Führungsvorgang & Gliederung (FwDV 100)',
-  map: 'Lagekarte (DV 102)',
-  manvMap: 'MANV- & Rettungsdienst-Lagekarte (KatS / MTF)',
-  chat: 'Einsatz-Chat (Echtzeit)',
-  incidents: 'Einsatzberichte-Notizen',
-  vehicles: 'Fahrzeugverwaltung (LK Rostock)',
-  hazmat: 'Gefahrgutdatenbank (ADR / UN)',
-  hydrants: 'Hydranten Karte (OpenFireMap)',
-  rescueSheets: 'Rettungskarten (VU / ISO 17840)',
-  contacts: 'Gemeinde-Ansprechpartner',
-  users: 'Benutzerverwaltung',
-  tenants: 'Ämter & Freigaben (Inhaber)',
+  dashboard: 'Startseite',
+  fwdv100: 'Führung (FwDV 100)',
+  map: 'Lagekarte',
+  manvMap: 'MANV- & Rettungsdienst-Lagekarte',
+  chat: 'Einsatz-Chat',
+  incidents: 'Einsatznotizen',
+  vehicles: 'Fahrzeuge',
+  hazmat: 'Gefahrgutdatenbank',
+  hydrants: 'Hydrantenkarte',
+  rescueSheets: 'Rettungskarten',
+  contacts: 'Ansprechpartner',
+  users: 'Benutzer & Rollen',
+  tenants: 'Ämter & Freigaben',
 };
 
 function AppContent() {
@@ -654,8 +672,12 @@ function AppContent() {
     PREPARED_TENANTS.find((t) => t.id === effectiveTenantId) ||
     getDefaultTenant();
   const scopedProfileIdentity = getScopedOperatorIdentity(profile, activeTenant);
-  const visibleNavItems = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
+  const visibleNavGroups = NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => !item.adminOnly || isAdmin),
+  })).filter((group) => group.items.length > 0);
   const isPrivateAdminPreview = isAdmin && activeTenant.status !== 'active';
+  const unreadChatCount = Math.max(0, chatMessages.length - lastReadChatCount);
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-[#070d1d] text-slate-100 border-r border-slate-800/90">
@@ -769,30 +791,44 @@ function AppContent() {
         </div>
       )}
 
-      {/* Primary Navigation */}
-      <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-        {visibleNavItems.map((item) => {
-          const Icon = item.icon;
-          const active = activeSection === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                setActiveSection(item.id);
-                setMobileNavOpen(false);
-              }}
-              className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
-                active
-                  ? 'bg-blue-600 text-white font-semibold'
-                  : 'text-slate-300 hover:bg-[#111b33] hover:text-white'
-              }`}
-            >
-              <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-slate-400'}`} />
-              <span className="truncate">{item.label}</span>
-            </button>
-          );
-        })}
+      {/* Grouped Primary Navigation */}
+      <nav aria-label="Hauptnavigation" className="flex-1 px-3 py-4 space-y-5 overflow-y-auto">
+        {visibleNavGroups.map((group) => (
+          <div key={group.title} className="space-y-1">
+            <div className="px-3 pb-1 text-[11px] font-semibold text-slate-500">
+              {group.title}
+            </div>
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              const active = activeSection === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveSection(item.id);
+                    setMobileNavOpen(false);
+                  }}
+                  className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+                    active
+                      ? 'bg-blue-600 text-white font-semibold'
+                      : 'text-slate-300 hover:bg-[#111b33] hover:text-white'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-slate-400'}`} />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  {item.id === 'chat' && unreadChatCount > 0 && !active && (
+                    <span className="font-mono-tabular text-[11px] font-semibold text-emerald-400 shrink-0">
+                      +{unreadChatCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        ))}
       </nav>
 
       {/* Sidebar Quick Trigger: Kameraden Online / Offline */}
@@ -857,8 +893,6 @@ function AppContent() {
       </div>
     </div>
   );
-
-  const unreadChatCount = Math.max(0, chatMessages.length - lastReadChatCount);
 
   const buildFallbackExportPayload = (incidentId?: string): TacticalFallbackExportPayload => {
     const targetIncident = incidentId
@@ -962,32 +996,15 @@ function AppContent() {
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => handleExportFallbackPdf(undefined)}
-                title="PDF-Lagekarte & FwDV 100 Analog-Rückfall herunterladen"
-                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-200 bg-[#0b1224] border border-slate-700/80 hover:bg-[#121d38] rounded-lg transition-colors whitespace-nowrap shrink-0"
-              >
-                <FileDown className="w-3.5 h-3.5 text-rose-400" />
-                PDF-Rückfall
-              </button>
-              <button
-                type="button"
-                onClick={() => handlePrintFallback(undefined)}
-                title="Analog-Rückfallbogen drucken"
-                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-200 bg-[#0b1224] border border-slate-700/80 hover:bg-[#121d38] rounded-lg transition-colors whitespace-nowrap shrink-0"
-              >
-                <Printer className="w-3.5 h-3.5 text-slate-300" />
-              </button>
-              <button
-                type="button"
                 onClick={() => {
                   setChatDrawerOpen(false);
                   setPresenceDrawerOpen((o) => !o);
                 }}
-                title="Kameraden: Online- und Offline-Status der eigenen Wehr und aller Amtsangehörigen"
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                title="Online- und Offline-Status der Kameraden anzeigen"
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
                   presenceDrawerOpen
                     ? 'bg-blue-600 border-blue-500 text-white'
-                    : 'bg-[#0b1224] border-slate-700/80 text-slate-200 hover:bg-[#121d38]'
+                    : 'bg-[#0b1224] border-slate-800 text-slate-200 hover:bg-[#121d38] hover:border-slate-700'
                 }`}
               >
                 <span
@@ -995,7 +1012,7 @@ function AppContent() {
                   aria-hidden="true"
                 />
                 <span>Kameraden</span>
-                <span className="font-mono-tabular text-[11px] font-bold text-emerald-300">
+                <span className="font-mono-tabular text-[11px] font-semibold text-emerald-300">
                   {onlineMembersCount}/{mergedPresence.length}
                 </span>
               </button>
@@ -1005,16 +1022,16 @@ function AppContent() {
                   setPresenceDrawerOpen(false);
                   setChatDrawerOpen((o) => !o);
                 }}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
                   chatDrawerOpen
                     ? 'bg-blue-600 border-blue-500 text-white'
-                    : 'bg-[#0b1224] border-slate-700/80 text-slate-200 hover:bg-[#121d38]'
+                    : 'bg-[#0b1224] border-slate-800 text-slate-200 hover:bg-[#121d38] hover:border-slate-700'
                 }`}
               >
-                <MessageSquare className="w-3.5 h-3.5 text-emerald-400" />
+                <MessageSquare className="w-3.5 h-3.5 text-sky-400" />
                 <span>Chat</span>
                 {unreadChatCount > 0 && (
-                  <span className="font-mono-tabular text-[11px] font-bold text-emerald-300">
+                  <span className="font-mono-tabular text-[11px] font-semibold text-emerald-300">
                     +{unreadChatCount}
                   </span>
                 )}
@@ -1023,7 +1040,8 @@ function AppContent() {
                 type="button"
                 onClick={() => void refreshOperationalData()}
                 disabled={loadingData}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-200 bg-[#0b1224] border border-slate-700/80 hover:bg-[#121d38] rounded-lg transition-colors whitespace-nowrap shrink-0"
+                title="Daten neu laden"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-[#0b1224] border border-slate-800 hover:bg-[#121d38] hover:border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
               >
                 <RefreshCw
                   className={`w-3.5 h-3.5 text-sky-400 ${loadingData ? 'animate-spin' : ''}`}

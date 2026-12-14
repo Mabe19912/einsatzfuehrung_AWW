@@ -34,6 +34,7 @@ import {
   searchBamDgg,
 } from '../data/bamDggClient';
 import { BamSearchItem, BamSearchResponse, HazmatEntry } from '../types';
+import { PageHeader } from './PageHeader';
 
 const QUICK_UN_SHORTCUTS: { query: string; un: string; label: string }[] = [
   { query: '1202', un: '1202', label: 'UN 1202 Diesel' },
@@ -104,7 +105,7 @@ export const HazmatDatabaseView: React.FC = () => {
 
   // Inline UI states
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [showGams, setShowGams] = useState(true);
+  const [showGams, setShowGams] = useState(false);
 
   const detailAbortRef = useRef<AbortController | null>(null);
 
@@ -352,61 +353,61 @@ export const HazmatDatabaseView: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Page Header */}
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-        <div className="space-y-1">
-          <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-400">
-            <Database className="w-4 h-4" />
-            Live verbunden mit BAM Datenbank GEFAHRGUT (DGG-Info · ADR 2027)
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-            Gefahrgutdatenbank
-          </h1>
-          <p className="text-sm text-slate-400 max-w-3xl">
-            Vollzugriff auf sämtliche registrierten Gefahrstoffe der{' '}
-            <strong className="text-slate-200">
-              Bundesanstalt für Materialforschung und -prüfung (BAM DGG-Info)
-            </strong>{' '}
-            über UN-Nummer, Stoffname, Synonym, CAS-Nummer, Formel oder ADR-Gefahrnummer – kombiniert
-            mit sofortigen Feuerwehr-Schutzmaßnahmen.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
-          <a
-            href={getBamDirectSearchUrl(effectiveQuery)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-[#0b1224] border border-slate-700/80 text-sky-300 hover:border-sky-500 transition-colors whitespace-nowrap"
-          >
-            <Globe className="w-3.5 h-3.5" />
-            BAM DGG-Info öffnen
-            <ExternalLink className="w-3 h-3" />
-          </a>
-          <button
-            type="button"
-            onClick={() => setShowGams((prev) => !prev)}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
-              showGams
-                ? 'bg-blue-600/20 border-blue-500/50 text-sky-300'
-                : 'bg-[#0b1224] border-slate-700/80 text-slate-300 hover:text-white'
-            }`}
-          >
-            <ShieldCheck className="w-4 h-4" />
-            GAMS-Regel {showGams ? 'ausblenden' : 'anzeigen'}
-          </button>
-          {hasActiveFilter && (
+      <PageHeader
+        kicker="BAM Datenbank Gefahrgut (DGG-Info · ADR)"
+        title="Gefahrgutdatenbank"
+        subtitle="Suchen Sie Gefahrstoffe über UN-Nummer, Stoffname, CAS-Nummer oder die orangefarbene Warntafel und lesen Sie Schutzmaßnahmen sofort ab."
+        guideSteps={[
+          {
+            title: 'Warntafel oder Stoff eingeben',
+            detail: 'Tragen Sie die obere Gefahrnummer (Kemler) und untere UN-Nummer in die Warntafel ein oder suchen Sie direkt nach einem Stoffnamen.',
+          },
+          {
+            title: 'Treffer auswählen',
+            detail: 'Wählen Sie links den passenden Eintrag aus der Live-Suche der BAM oder aus den häufigsten Einsatzstoffen.',
+          },
+          {
+            title: 'Maßnahmen & GAMS prüfen',
+            detail: 'Rechts erscheinen Absperrradius, PSA, Löschmittel und Erste Hilfe. Die GAMS-Regel lässt sich jederzeit oben einblenden.',
+          },
+        ]}
+        actions={
+          <>
+            <a
+              href={getBamDirectSearchUrl(effectiveQuery)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg bg-[#0b1224] border border-slate-800 text-sky-300 hover:border-slate-700 hover:bg-[#121d38] transition-colors whitespace-nowrap"
+            >
+              <Globe className="w-3.5 h-3.5" />
+              BAM DGG-Info
+              <ExternalLink className="w-3 h-3" />
+            </a>
             <button
               type="button"
-              onClick={handleResetFilters}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-[#0b1224] border border-slate-700/80 text-slate-300 hover:text-white hover:border-slate-500 transition-colors whitespace-nowrap"
+              onClick={() => setShowGams((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
+                showGams
+                  ? 'bg-[#111c36] border-blue-500/50 text-sky-300'
+                  : 'bg-[#0b1224] border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
+              }`}
             >
-              <X className="w-3.5 h-3.5" />
-              Zurücksetzen
+              <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
+              GAMS-Regel {showGams ? 'ausblenden' : 'anzeigen'}
             </button>
-          )}
-        </div>
-      </div>
+            {hasActiveFilter && (
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg bg-[#0b1224] border border-slate-800 text-slate-300 hover:text-white hover:border-slate-700 transition-colors whitespace-nowrap"
+              >
+                <X className="w-3.5 h-3.5" />
+                Zurücksetzen
+              </button>
+            )}
+          </>
+        }
+      />
 
       {/* GAMS-Regel Tactical Bar */}
       {showGams && (

@@ -21,6 +21,7 @@ import {
 } from '../data/tenants';
 import { deleteCustomTenant, sanitizeTenantId, saveTenantConfig } from '../lib/firestoreService';
 import { TenantConfig, TenantStatus, TenantType, UserProfile } from '../types';
+import { PageHeader } from './PageHeader';
 
 interface TenantsAdminViewProps {
   currentUser: UserProfile;
@@ -330,30 +331,35 @@ export const TenantsAdminView: React.FC<TenantsAdminViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <section className="bg-[#0b1224] border border-slate-800/90 rounded-xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-        <div className="space-y-1.5 min-w-0">
-          <div className="text-xs font-medium text-sky-400">
-            Inhaber-Steuerung · Einsatzführung Online
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">
-            Ämter &amp; Freigaben verwalten
-          </h1>
-          <p className="text-sm text-slate-400 max-w-2xl leading-relaxed">
-            Alle regionalen Ämter, Städte und Gemeinden sind im Hintergrund vorbereitet. Nur von
-            Ihnen explizit freigegebene Bereiche erscheinen öffentlich auf der Start- und
-            Anmeldeseite — vorbereitete Ansichten sehen ausschließlich Sie als Inhaber.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={openCreateModal}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg transition-colors whitespace-nowrap shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          Neues Amt / Kommune anlegen
-        </button>
-      </section>
+      <PageHeader
+        kicker="Inhaber-Steuerung · Einsatzführung Online"
+        title="Ämter & Freigaben"
+        subtitle="Verwalten Sie alle Ämter, Städte und Gemeinden. Nur explizit freigegebene Bereiche erscheinen auf der Anmeldeseite."
+        guideSteps={[
+          {
+            title: 'Bereich prüfen (Vorschau)',
+            detail: 'Öffnen Sie jedes vorbereitete Amt in der Inhaber-Vorschau, um Karte, Hydranten und Daten vorab zu prüfen.',
+          },
+          {
+            title: 'Gezielt freigeben',
+            detail: 'Mit „Freigeben“ wird das Amt öffentlich auf der Anmeldeseite auswählbar; mit „Sperren“ bleibt es intern.',
+          },
+          {
+            title: 'Weitere Kommunen anlegen',
+            detail: 'Über „Neues Amt / Kommune“ ergänzen Sie jederzeit zusätzliche Mandanten mit eigenem Kartenmittelpunkt.',
+          },
+        ]}
+        actions={
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            Neues Amt / Kommune
+          </button>
+        }
+      />
 
       {feedback && (
         <div

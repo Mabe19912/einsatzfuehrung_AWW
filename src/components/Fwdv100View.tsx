@@ -58,6 +58,7 @@ import {
   WorkScope,
 } from '../types';
 import { TacticalSymbolSvg } from './TacticalSymbolSvg';
+import { PageHeader } from './PageHeader';
 
 interface Fwdv100ViewProps {
   currentUser: UserProfile;
@@ -1073,70 +1074,77 @@ export const Fwdv100View: React.FC<Fwdv100ViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Top Command Context Header */}
-      <section className="bg-[#0b1224] border border-slate-800/90 rounded-xl p-5 sm:p-6 space-y-5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="text-xs font-semibold text-sky-400">
-              FwDV 100 · Führung und Leitung im Einsatz · DV 102 konform
-            </div>
-            <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-              Führungsvorgang & Einsatzgliederung
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-400">
-              Führungskreislauf, 4A-1C-4E-Gefahrenmatrix, Einsatzabschnitte, Bereitstellungsräume,
-              Schadenskonten und 5-Punkte-Befehle
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <select
-              value={selectedIncidentId}
-              onChange={(e) => setSelectedIncidentId(e.target.value)}
-              aria-label="Einsatzlage auswählen"
-              className="px-3 py-2 text-xs sm:text-sm font-medium border border-slate-700 rounded-lg bg-[#050914] text-slate-100 focus:outline-none focus:border-blue-500 min-w-[240px]"
-            >
-              <option value="">Allgemeiner Führungsvorgang ({activeTenant.shortName})</option>
-              {sortedIncidents.map((inc) => (
-                <option key={inc.id} value={inc.id}>
-                  {inc.incidentNumber} · {inc.keyword} – {inc.title} ({inc.status})
-                </option>
-              ))}
-            </select>
-
+      <PageHeader
+        kicker={`Führung und Leitung · ${activeTenant.name}`}
+        title="Führungsvorgang (FwDV 100)"
+        subtitle="Führen Sie Einsätze Schritt für Schritt: Lage beurteilen, Abschnitte bilden, Bereitstellungsräume planen und Befehle dokumentieren."
+        guideSteps={[
+          {
+            title: 'Einsatzlage wählen',
+            detail: 'Wählen Sie oben links den laufenden Einsatz oder arbeiten Sie im allgemeinen Führungsvorgang.',
+          },
+          {
+            title: 'Schritte 1 bis 4 abarbeiten',
+            detail: 'Gehen Sie der Reihe nach durch Führungskreislauf, Abschnitte (EA/UA), Bereitstellungsräume und 5-Punkte-Befehle.',
+          },
+          {
+            title: 'Auf Karte & PDF übertragen',
+            detail: 'Jeder Abschnitt und Bereitstellungsraum lässt sich mit einem Klick auf die Lagekarte setzen oder als PDF ausgeben.',
+          },
+        ]}
+        actions={
+          <>
             {activeIncident && (
               <button
                 type="button"
                 onClick={() => onOpenIncidentOnMap(activeIncident)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-100 bg-[#080e1d] border border-slate-700 hover:bg-[#121d38] rounded-lg whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-100 bg-[#0b1224] border border-slate-800 hover:bg-[#121d38] hover:border-slate-700 rounded-lg whitespace-nowrap"
               >
                 <MapPin className="w-3.5 h-3.5 text-sky-400" />
-                Lagekarte öffnen
+                Lagekarte
               </button>
             )}
-
             {onExportFallbackPdf && (
               <button
                 type="button"
                 onClick={() => onExportFallbackPdf(selectedIncidentId || undefined)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-100 bg-[#080e1d] border border-slate-700 hover:border-rose-400/70 hover:bg-[#121d38] rounded-lg whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-100 bg-[#0b1224] border border-slate-800 hover:bg-[#121d38] hover:border-slate-700 rounded-lg whitespace-nowrap"
               >
                 <FileDown className="w-3.5 h-3.5 text-rose-400" />
-                PDF-Rückfall
+                PDF-Export
               </button>
             )}
-
             {onPrintFallback && (
               <button
                 type="button"
                 onClick={() => onPrintFallback(selectedIncidentId || undefined)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-100 bg-[#080e1d] border border-slate-700 hover:bg-[#121d38] rounded-lg whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-100 bg-[#0b1224] border border-slate-800 hover:bg-[#121d38] hover:border-slate-700 rounded-lg whitespace-nowrap"
               >
                 <Printer className="w-3.5 h-3.5 text-slate-300" />
                 Drucken
               </button>
             )}
-          </div>
+          </>
+        }
+      />
+
+      {/* Command Context & Steps Bar */}
+      <section className="bg-[#0b1224] border border-slate-800/90 rounded-xl p-5 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs font-medium text-slate-400">Aktive Einsatzlage</div>
+          <select
+            value={selectedIncidentId}
+            onChange={(e) => setSelectedIncidentId(e.target.value)}
+            aria-label="Einsatzlage auswählen"
+            className="px-3 py-2 text-xs sm:text-sm font-medium border border-slate-700/90 rounded-lg bg-[#060b16] text-slate-100 focus:outline-none focus:border-blue-500 min-w-[260px] max-w-full"
+          >
+            <option value="">Allgemeiner Führungsvorgang ({activeTenant.shortName})</option>
+            {sortedIncidents.map((inc) => (
+              <option key={inc.id} value={inc.id}>
+                {inc.incidentNumber} · {inc.keyword} – {inc.title} ({inc.status})
+              </option>
+            ))}
+          </select>
         </div>
 
         {/* Metrics Strip (Flat hairline dividers) */}

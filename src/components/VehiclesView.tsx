@@ -45,6 +45,7 @@ import {
   WorkScope,
 } from '../types';
 import { VehicleVisual } from './VehicleVisual';
+import { PageHeader } from './PageHeader';
 
 interface VehiclesViewProps {
   currentUser: UserProfile;
@@ -618,31 +619,37 @@ export const VehiclesView: React.FC<VehiclesViewProps> = ({
         className="hidden"
       />
 
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">
-            Fahrzeugverwaltung Landkreis Rostock
-          </h1>
-          <p className="text-sm text-slate-400 mt-1">
-            Vollständiger Fahrzeugbestand aller Feuerwehren im Landkreis Rostock. Hinterlegen Sie
-            eigene Fahrzeuggrafiken — diese ersetzen auf der Lagekarte automatisch das
-            Standard-Symbolbild. Platzierte Fahrzeuge wechseln farblich auf{' '}
-            <span className="text-amber-300 font-semibold">Im Einsatz gebunden</span>.
-          </p>
-        </div>
-
-        {canCreate && (
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg transition-colors whitespace-nowrap shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            Fahrzeug anlegen
-          </button>
-        )}
-      </div>
+      <PageHeader
+        kicker={`Fahrzeuge & Einsatzmittel · ${activeTenant.name}`}
+        title={`Fahrzeuge · ${activeTenant.name}`}
+        subtitle="Verwalten Sie die Fahrzeuge Ihres Amtes oder greifen Sie bei Amtshilfe auf weitere Wehren zu. Gebundene Fahrzeuge auf der Lagekarte werden automatisch hervorgehoben."
+        guideSteps={[
+          {
+            title: 'Bereich wählen & suchen',
+            detail: 'Standardmäßig sehen Sie die Fahrzeuge Ihres Amtes. Über den Umschalter öffnen Sie bei Bedarf weitere Wehren zur Amtshilfe.',
+          },
+          {
+            title: 'Fahrzeuggrafik hinterlegen',
+            detail: 'Laden Sie pro Fahrzeug ein eigenes Bild hoch — es erscheint automatisch auf der Lagekarte statt des Standardsymbols.',
+          },
+          {
+            title: 'Auf Lagekarte setzen',
+            detail: 'Mit „Auf Karte“ platzieren Sie ein Fahrzeug direkt im Einsatz. Es wechselt automatisch auf „Im Einsatz gebunden“.',
+          },
+        ]}
+        actions={
+          canCreate ? (
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              Fahrzeug anlegen
+            </button>
+          ) : undefined
+        }
+      />
 
       {rowUploadError && (
         <div className="px-4 py-3 rounded-xl bg-red-950/60 border border-red-500/50 text-xs text-red-200 flex items-center justify-between gap-3">
