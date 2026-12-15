@@ -116,6 +116,8 @@ import { LeafletTacticalMapCanvas } from './LeafletTacticalMapCanvas';
 import { ManvTriageBar } from './ManvTriageBar';
 import { getSymbolTypeForStructure } from './Fwdv100View';
 import { PageHeader } from './PageHeader';
+import { InlineRegisAsueBar } from './InlineRegisAsueBar';
+import { loadRegisBoard, subscribeRegisBoardSync } from '../lib/regisStore';
 
 export interface TacticalMapPracticeHandlers {
   createIncident: (
@@ -358,8 +360,9 @@ const MapDrawingsLayer: React.FC<{
   drawings: MapDrawing[];
   selectedDrawingId: string | null;
   penMode: boolean;
+  measurePoints?: DrawingPoint[];
   onSelectDrawing: (id: string) => void;
-}> = ({ drawings, selectedDrawingId, penMode, onSelectDrawing }) => {
+}> = ({ drawings, selectedDrawingId, penMode, measurePoints = [], onSelectDrawing }) => {
   const map = useMap();
 
   useEffect(() => {
@@ -404,13 +407,26 @@ const MapDrawingsLayer: React.FC<{
       createdPolylines.push(line);
     }
 
+    if (measurePoints.length >= 2) {
+      const measureLine = new mapsApi.Polyline({
+        path: measurePoints,
+        strokeColor: '#38bdf8',
+        strokeOpacity: 0.95,
+        strokeWeight: 4,
+        clickable: false,
+        zIndex: 20,
+        map,
+      });
+      createdPolylines.push(measureLine);
+    }
+
     return () => {
       for (const poly of createdPolylines) {
         mapsApi.event.clearInstanceListeners(poly);
         poly.setMap(null);
       }
     };
-  }, [map, drawings, selectedDrawingId, penMode, onSelectDrawing]);
+  }, [map, drawings, selectedDrawingId, penMode, measurePoints, onSelectDrawing]);
 
   return null;
 };
@@ -461,6 +477,30 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
   // Hose-Line Distance & Water Supply Calculator state
   const [measureMode, setMeasureMode] = useState(false);
   const [measurePoints, setMeasurePoints] = useState<DrawingPoint[]>([]);
+  const [elevationDiffMeters, setElevationDiffMeters] = useState<number>(0);
+
+  // Inline Dräger REGIS 300 ASÜ bar directly at the map
+  const [asueInlineOpen, setAsueInlineOpen] = useState(false);
+  const [regisSummaryBadge, setRegisSummaryBadge] = useState<{ running: number; hasAlarm: boolean }>(
+    () => {
+      const b = loadRegisBoard(activeTenant.id, practiceMode);
+      return {
+        running: b.channels.filter((c) => c.status === 'running').length,
+        hasAlarm: b.channels.some((c) => c.activeAlarm !== 'none'),
+      };
+    }
+  );
+
+  useEffect(() => {
+    const syncBadge = (b: ReturnType<typeof loadRegisBoard>) => {
+      setRegisSummaryBadge({
+        running: b.channels.filter((c) => c.status === 'running').length,
+        hasAlarm: b.channels.some((c) => c.activeAlarm !== 'none'),
+      });
+    };
+    syncBadge(loadRegisBoard(activeTenant.id, practiceMode));
+    return subscribeRegisBoardSync(activeTenant.id, practiceMode, syncBadge);
+  }, [activeTenant.id, practiceMode]);
 
   // Chronological Replay Timeline state
   const [replayOpen, setReplayOpen] = useState(false);
@@ -1766,10 +1806,16 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
     );
   }, [vehicles, visibleMarkers]);
 
-  // Hose-Line Distance & Pump Calculation (B-Schlauch 20 m + 10% Reserve, Verstärkerpumpe alle 500 m)
+  // Hose-Line Distance, Pressure Loss & Pump Calculation (FwDV / DIN: 800 L/min in B-Leitung = 1,1 bar/100m, +/- 0,1 bar/m Höhe)
   const measureMeters = useMemo(() => Math.round(calcPolylineMeters(measurePoints)), [measurePoints]);
   const requiredBHoses = measureMeters > 0 ? Math.ceil((measureMeters * 1.1) / 20) : 0;
-  const recommendedPumps = measureMeters > 0 ? Math.max(1, Math.ceil(measureMeters / 500)) : 0;
+  const frictionLossBar = measureMeters > 0 ? (measureMeters / 100) * 1.1 : 0;
+  const geodeticBar = elevationDiffMeters * 0.1;
+  const totalPressureLossBar =
+    measureMeters > 0 ? Math.max(0, Number((frictionLossBar + geodeticBar).toFixed(1))) : 0;
+  // 8 bar Pumpenausgangsdruck - 1,5 bar Mindesteingangsdruck = 6,5 bar nutzbar je Pumpe (+2 bar Reserve/Strahlrohr)
+  const recommendedPumps =
+    measureMeters > 0 ? Math.max(1, Math.ceil((totalPressureLossBar + 2.0) / 6.5)) : 0;
   const boosterPumps = Math.max(0, recommendedPumps - 1);
 
   const handleLogMeasureToIncident = async () => {
@@ -1784,10 +1830,26 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
       ));
     await logDetailIntoIncident(
       targetInc,
-      `[Förderstrecke] ${measureMeters} m gemessen · Bedarf: ca. ${requiredBHoses} B-Schläuche (inkl. 10% Reserve), ${recommendedPumps} Pumpe(n) (${boosterPumps} Verstärkerpumpe(n))`
+      `[Förderstrecke] ${measureMeters} m (Höhe ${elevationDiffMeters >= 0 ? '+' : ''}${elevationDiffMeters} m) · Bedarf: ca. ${requiredBHoses} B-Schläuche (inkl. 10% Res.) · Druckverlust grob: ~${totalPressureLossBar.toFixed(1)} bar (800 L/min) · Empfohlen: ${recommendedPumps} Pumpe(n) (${boosterPumps} Verstärker) · Gebundene Bilanz: ${liveResourceBalance.waterLiters.toLocaleString('de-DE')} L Tankwasser, ${liveResourceBalance.paCount} PA`
     );
     if (!practiceMode) await onRefresh();
-    flashNotice(`Förderstrecke (${measureMeters} m · ${requiredBHoses} B-Schläuche) in Einsatznotiz protokolliert.`);
+    flashNotice(
+      `Förderstrecke (${measureMeters} m · ~${totalPressureLossBar.toFixed(1)} bar · ${requiredBHoses} B-Schläuche) in Einsatznotiz protokolliert.`
+    );
+  };
+
+  const handleLogInlineAsueToIncident = async (protocolText: string) => {
+    const targetInc =
+      activeIncident ||
+      (await ensureLinkedIncident(
+        activeTenant.centerLat,
+        activeTenant.centerLng,
+        'Atemschutzüberwachung (REGIS 300)',
+        'ASUE'
+      ));
+    await logDetailIntoIncident(targetInc, protocolText);
+    if (!practiceMode) await onRefresh();
+    flashNotice(`ASÜ-Stand (Dräger REGIS 300) in Einsatznotiz ${targetInc.incidentNumber} eingetragen.`);
   };
 
   return (
@@ -2037,6 +2099,27 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
 
           <button
             type="button"
+            onClick={() => setAsueInlineOpen((o) => !o)}
+            title="Kompakte Dräger REGIS 300 Atemschutzüberwachung direkt an der Lagekarte einblenden"
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
+              regisSummaryBadge.hasAlarm
+                ? 'bg-red-600 text-white border-red-400 animate-pulse'
+                : asueInlineOpen
+                  ? 'bg-[#0060a9] text-white border-sky-400'
+                  : 'bg-[#060b16] text-slate-300 border-slate-800 hover:border-slate-700'
+            }`}
+          >
+            <Shield className="w-3.5 h-3.5" />
+            <span>ASÜ-Tafel</span>
+            {(regisSummaryBadge.running > 0 || regisSummaryBadge.hasAlarm) && (
+              <span className="font-mono-tabular text-[11px] font-bold">
+                ({regisSummaryBadge.hasAlarm ? 'ALARM' : `${regisSummaryBadge.running}/3`})
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setReplayOpen((r) => !r)}
             className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
               replayOpen
@@ -2106,10 +2189,10 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         </div>
       )}
 
-      {/* Interactive Hose-Line Distance & Pump Calculator Bar */}
+      {/* Interactive Hose-Line Distance, Pressure Loss & Pump Calculator Bar */}
       {(measureMode || measurePoints.length > 0) && (
-        <div className="bg-[#081529] border border-sky-500/50 rounded-xl px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
-          <div className="space-y-1">
+        <div className="bg-[#081529] border border-sky-500/50 rounded-xl px-4 py-3 flex flex-col xl:flex-row xl:items-center justify-between gap-3 text-xs">
+          <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span className="font-bold text-sky-300 inline-flex items-center gap-1.5">
                 <Ruler className="w-3.5 h-3.5" />
@@ -2120,18 +2203,37 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
               </span>
               <span className="text-slate-500" aria-hidden="true">·</span>
               <span className="font-mono-tabular text-sky-200">
-                Bedarf: <strong>{requiredBHoses} B-Schläuche</strong> (20 m + 10% Res.)
+                <strong>{requiredBHoses} B-Schläuche</strong> (20 m + 10%)
+              </span>
+              <span className="text-slate-500" aria-hidden="true">·</span>
+              <span className="font-mono-tabular text-rose-300">
+                Druckverlust: <strong>~{totalPressureLossBar.toFixed(1)} bar</strong>
               </span>
               <span className="text-slate-500" aria-hidden="true">·</span>
               <span className="font-mono-tabular text-amber-300">
                 Pumpen (800 L/min): <strong>{recommendedPumps} gesamt</strong> ({boosterPumps} Verstärker)
               </span>
             </div>
-            <p className="text-[11px] text-slate-400">
-              {measureMode
-                ? 'Klicken Sie nacheinander auf Entnahmestelle, Wegpunkte und Brandstelle auf der Karte.'
-                : 'Messung pausiert — aktivieren Sie „Förderstrecke“ zum Ergänzen weiterer Punkte.'}
-            </p>
+            <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400">
+              <span>
+                {measureMode
+                  ? 'Zwei oder mehr Punkte (z. B. Hydrant/Saugstelle → Brandstelle) direkt auf der Karte anklicken.'
+                  : 'Messung pausiert — „Förderstrecke“ erneut aktivieren zum Ergänzen.'}
+              </span>
+              <label className="inline-flex items-center gap-1.5 text-slate-300">
+                <span>Höhenunterschied:</span>
+                <input
+                  type="number"
+                  min={-100}
+                  max={300}
+                  step={5}
+                  value={elevationDiffMeters}
+                  onChange={(e) => setElevationDiffMeters(Number(e.target.value) || 0)}
+                  className="w-16 px-1.5 py-0.5 bg-[#0b1224] border border-slate-700 rounded text-white font-mono-tabular text-[11px] focus:outline-none focus:border-sky-400"
+                />
+                <span>m</span>
+              </label>
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             {measurePoints.length > 0 && (
@@ -2156,6 +2258,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
               type="button"
               onClick={() => {
                 setMeasurePoints([]);
+                setElevationDiffMeters(0);
                 setMeasureMode(false);
               }}
               className="px-2.5 py-1.5 text-xs font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 rounded-lg whitespace-nowrap"
@@ -2164,6 +2267,18 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
             </button>
           </div>
         </div>
+      )}
+
+      {/* Inline Dräger REGIS 300 ASÜ-Tafel directly at the Tactical Map */}
+      {asueInlineOpen && (
+        <InlineRegisAsueBar
+          tenantId={activeTenant.id}
+          supervisorName={getScopedOperatorIdentity(currentUser, activeTenant).displayName}
+          practiceMode={practiceMode}
+          onLogToIncident={handleLogInlineAsueToIncident}
+          onOpenFullRegis={onOpenRegis300}
+          onClose={() => setAsueInlineOpen(false)}
+        />
       )}
 
       {/* Chronological Replay Timeline Bar */}
@@ -2177,7 +2292,19 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                 Schritt {Math.min(replayStep, timelineEvents.length)} / {timelineEvents.length}
               </span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={timelineEvents.length === 0 || replayStep <= 0}
+                onClick={() => {
+                  setReplayPlaying(false);
+                  setReplayStep((s) => Math.max(0, s - 1));
+                }}
+                className="px-2 py-1 text-xs font-medium text-slate-200 bg-[#0b1224] border border-slate-700 hover:text-white disabled:opacity-40 rounded-md"
+                title="Einen Schritt zurück"
+              >
+                ← Zurück
+              </button>
               <button
                 type="button"
                 disabled={timelineEvents.length === 0}
@@ -2189,6 +2316,18 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
               >
                 {replayPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                 {replayPlaying ? 'Pause' : 'Abspielen'}
+              </button>
+              <button
+                type="button"
+                disabled={timelineEvents.length === 0 || replayStep >= timelineEvents.length}
+                onClick={() => {
+                  setReplayPlaying(false);
+                  setReplayStep((s) => Math.min(timelineEvents.length, s + 1));
+                }}
+                className="px-2 py-1 text-xs font-medium text-slate-200 bg-[#0b1224] border border-slate-700 hover:text-white disabled:opacity-40 rounded-md"
+                title="Einen Schritt vor"
+              >
+                Vor →
               </button>
               <button
                 type="button"
@@ -2229,12 +2368,22 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                 className="w-full accent-indigo-500 cursor-pointer"
                 aria-label="Einsatzverlauf Zeitleiste"
               />
-              <div className="flex items-center justify-between text-[11px] text-slate-400">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
                 <span>Alarmierung / Ausgangslage</span>
-                <span className="text-indigo-200 font-medium truncate max-w-md">
+                <span className="text-indigo-200 font-medium truncate max-w-xl">
                   {replayStep > 0 && timelineEvents[replayStep - 1]
-                    ? `Zuletzt gesetzt: ${timelineEvents[replayStep - 1].label}`
-                    : 'Ausgangslage (0 Elemente)'}
+                    ? (() => {
+                        const ev = timelineEvents[replayStep - 1];
+                        const timeLabel =
+                          ev.ts > 1_000_000_000_000
+                            ? `${new Intl.DateTimeFormat('de-DE', {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              }).format(new Date(ev.ts))} Uhr · `
+                            : '';
+                        return `${timeLabel}${ev.kind === 'drawing' ? 'Skizze' : 'Zeichen'}: ${ev.label}`;
+                      })()
+                    : 'Ausgangslage (0 Elemente sichtbar)'}
                 </span>
                 <span>Vollständige Lage ({timelineEvents.length})</span>
               </div>
@@ -3489,6 +3638,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                       drawings={visibleDrawings}
                       selectedDrawingId={selectedDrawingId}
                       penMode={penMode}
+                      measurePoints={measurePoints}
                       onSelectDrawing={handleSelectDrawing}
                     />
 

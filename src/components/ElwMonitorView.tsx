@@ -3,7 +3,9 @@ import {
   AlertTriangle,
   Droplets,
   ExternalLink,
+  Layers,
   Maximize2,
+  Minimize2,
   Shield,
   Truck,
   X,
@@ -53,6 +55,8 @@ export const ElwMonitorView: React.FC<ElwMonitorViewProps> = ({
   onClose,
 }) => {
   const [now, setNow] = useState(() => new Date());
+  const [mapTypeId, setMapTypeId] = useState<'hybrid' | 'roadmap'>('hybrid');
+  const [isFullscreen, setIsFullscreen] = useState(() => Boolean(document.fullscreenElement));
   const [regisBoard, setRegisBoard] = useState<RegisBoardState>(() =>
     loadRegisBoard(activeTenant.id, practiceMode)
   );
@@ -60,8 +64,21 @@ export const ElwMonitorView: React.FC<ElwMonitorViewProps> = ({
 
   useEffect(() => {
     const t = window.setInterval(() => setNow(new Date()), 1000);
-    return () => window.clearInterval(t);
+    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFs);
+    return () => {
+      window.clearInterval(t);
+      document.removeEventListener('fullscreenchange', onFs);
+    };
   }, []);
+
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      void document.documentElement.requestFullscreen?.().catch(() => {});
+    } else {
+      void document.exitFullscreen?.().catch(() => {});
+    }
+  };
 
   useEffect(() => {
     setRegisBoard(loadRegisBoard(activeTenant.id, practiceMode));
@@ -138,6 +155,16 @@ export const ElwMonitorView: React.FC<ElwMonitorViewProps> = ({
             </div>
           </div>
 
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            title="Vollbild für Beamer / TV im Gerätehaus umschalten"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-[#0f1930] border border-slate-700 hover:bg-[#162544] rounded-lg whitespace-nowrap"
+          >
+            {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+            {isFullscreen ? 'Vollbild aus' : 'Vollbild'}
+          </button>
+
           {!standalone && (
             <a
               href={secondMonitorUrl}
@@ -146,7 +173,7 @@ export const ElwMonitorView: React.FC<ElwMonitorViewProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-sky-200 bg-[#0f1930] border border-blue-500/40 hover:bg-[#162544] rounded-lg whitespace-nowrap"
             >
               <ExternalLink className="w-3.5 h-3.5" />
-              Auf 2. Monitor öffnen
+              2. Monitor
             </a>
           )}
 
@@ -157,7 +184,7 @@ export const ElwMonitorView: React.FC<ElwMonitorViewProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-800 hover:bg-slate-700 rounded-lg whitespace-nowrap"
             >
               <X className="w-4 h-4" />
-              Monitor schließen
+              Schließen
             </button>
           )}
         </div>
@@ -169,7 +196,7 @@ export const ElwMonitorView: React.FC<ElwMonitorViewProps> = ({
         <div className="lg:col-span-8 relative min-h-[420px] lg:min-h-0 border-b lg:border-b-0 lg:border-r border-slate-800">
           <LeafletTacticalMapCanvas
             surfaceMode="map"
-            mapTypeId="hybrid"
+            mapTypeId={mapTypeId}
             initialCenter={
               activeIncident
                 ? [activeIncident.lat, activeIncident.lng]
@@ -193,12 +220,22 @@ export const ElwMonitorView: React.FC<ElwMonitorViewProps> = ({
             onSelectMarker={() => {}}
             onMoveMarker={() => {}}
           />
-          <div className="absolute bottom-3 left-3 z-[400] bg-[#080e1d]/90 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-200 font-mono-tabular flex items-center gap-3 pointer-events-none">
-            <span>{markers.length} Zeichen</span>
-            <span>·</span>
-            <span>{drawings.length} Skizzen</span>
-            <span>·</span>
-            <span>{boundVehicles.length} Fzg. gebunden</span>
+          <div className="absolute bottom-3 left-3 z-[400] flex items-center gap-2">
+            <div className="bg-[#080e1d]/90 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-200 font-mono-tabular flex items-center gap-3 pointer-events-none">
+              <span>{markers.length} Zeichen</span>
+              <span>·</span>
+              <span>{drawings.length} Skizzen</span>
+              <span>·</span>
+              <span>{boundVehicles.length} Fzg. gebunden</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMapTypeId((t) => (t === 'hybrid' ? 'roadmap' : 'hybrid'))}
+              className="inline-flex items-center gap-1.5 bg-[#080e1d]/90 hover:bg-[#101c38] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-medium text-sky-300"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              {mapTypeId === 'hybrid' ? 'Straßenkarte' : 'Satellit'}
+            </button>
           </div>
         </div>
 

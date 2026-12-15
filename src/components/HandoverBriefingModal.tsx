@@ -24,9 +24,11 @@ import {
 } from '../types';
 import { buildBoundMarkersMap, getVehiclePrimaryTitle } from '../lib/vehicleBinding';
 import {
+  RegisBoardState,
   formatClockHm,
   getChannelRemainingSec,
   loadRegisBoard,
+  subscribeRegisBoardSync,
 } from '../lib/regisStore';
 
 interface HandoverBriefingModalProps {
@@ -42,6 +44,7 @@ interface HandoverBriefingModalProps {
   chatMessages: ChatMessage[];
   practiceMode?: boolean;
   initialIncidentId?: string;
+  onPrintBriefing?: (incidentId?: string) => void;
 }
 
 const GEFAHREN_LABELS: Record<GefahrenMatrixKey, string> = {
@@ -69,9 +72,25 @@ export const HandoverBriefingModal: React.FC<HandoverBriefingModalProps> = ({
   chatMessages,
   practiceMode = false,
   initialIncidentId,
+  onPrintBriefing,
 }) => {
   const [selectedIncidentId, setSelectedIncidentId] = useState<string>('');
   const [copied, setCopied] = useState(false);
+  const [regisBoard, setRegisBoard] = useState<RegisBoardState>(() =>
+    loadRegisBoard(activeTenant.id, practiceMode)
+  );
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!open) return;
+    setRegisBoard(loadRegisBoard(activeTenant.id, practiceMode));
+    const unsub = subscribeRegisBoardSync(activeTenant.id, practiceMode, setRegisBoard);
+    const t = window.setInterval(() => setNowMs(Date.now()), 5000);
+    return () => {
+      unsub();
+      window.clearInterval(t);
+    };
+  }, [open, activeTenant.id, practiceMode]);
 
   useEffect(() => {
     if (!open) return;
@@ -134,21 +153,14 @@ export const HandoverBriefingModal: React.FC<HandoverBriefingModalProps> = ({
     );
   }, [boundVehicles]);
 
-  const regisBoard = useMemo(() => {
-    if (!open) return null;
-    return loadRegisBoard(activeTenant.id, practiceMode);
-  }, [open, activeTenant.id, practiceMode]);
-
   const activeRegisSquads = useMemo(() => {
-    if (!regisBoard) return [];
-    const now = Date.now();
     return regisBoard.channels
       .filter((ch) => ch.status === 'running' || ch.status === 'paused')
       .map((ch) => ({
         ...ch,
-        remMin: Math.ceil(getChannelRemainingSec(ch, now) / 60),
+        remMin: Math.ceil(getChannelRemainingSec(ch, nowMs) / 60),
       }));
-  }, [regisBoard]);
+  }, [regisBoard, nowMs]);
 
   const urgentMessages = useMemo(() => {
     const filtered = incident
@@ -273,11 +285,17 @@ export const HandoverBriefingModal: React.FC<HandoverBriefingModalProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={() => {
+                if (onPrintBriefing) {
+                  onPrintBriefing(selectedIncidentId || undefined);
+                } else {
+                  window.print();
+                }
+              }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-[#0f1930] border border-slate-700 hover:bg-[#162544] rounded-lg whitespace-nowrap"
             >
               <Printer className="w-3.5 h-3.5" />
-              Drucken
+              Druckbogen drucken
             </button>
             <button
               type="button"
@@ -524,6 +542,244 @@ export const HandoverBriefingModal: React.FC<HandoverBriefingModalProps> = ({
               )}
             </div>
           </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export interface HandoverPrintSheetProps {
+  activeTenant: TenantConfig;
+  incident: IncidentReport | null;
+  vehicles: Vehicle[];
+  markers: TacticalMarker[];
+  commandPlan: CommandPlan | null;
+  commandStructures: CommandStructureItem[];
+  commandOrders: CommandOrder[];
+  chatMessages: ChatMessage[];
+  practiceMode?: boolean;
+}
+
+export const HandoverPrintSheet: React.FC<HandoverPrintSheetProps> = ({
+  activeTenant,
+  incident,
+  vehicles,
+  markers,
+  commandPlan,
+  commandStructures,
+  commandOrders,
+  chatMessages,
+  practiceMode = false,
+}) => {
+  const scopedMarkers = incident ? markers.filter((m) => m.incidentId === incident.id) : markers;
+  const boundMap = buildBoundMarkersMap(vehicles, scopedMarkers);
+  const boundVehicles = vehicles.filter((v) => boundMap.has(v.id));
+  const totalWater = boundVehicles.reduce((s, v) => s + (Number(v.waterLiters) || 0), 0);
+  const totalFoam = boundVehicles.reduce((s, v) => s + (Number(v.foamLiters) || 0), 0);
+  const totalPa = boundVehicles.reduce((s, v) => s + (Number(v.paCount) || 0), 0);
+
+  const scopedStructures = incident
+    ? commandStructures.filter((s) => s.incidentId === incident.id)
+    : commandStructures;
+  const openOrders = (
+    incident ? commandOrders.filter((o) => o.incidentId === incident.id) : commandOrders
+  ).filter((o) => o.status !== 'erledigt');
+
+  const regis = loadRegisBoard(activeTenant.id, practiceMode);
+  const nowMs = Date.now();
+  const activeSquads = regis.channels
+    .filter((ch) => ch.status === 'running' || ch.status === 'paused')
+    .map((ch) => ({
+      ...ch,
+      remMin: Math.ceil(getChannelRemainingSec(ch, nowMs) / 60),
+    }));
+
+  const urgentMsgs = (
+    incident
+      ? chatMessages.filter((m) => !m.incidentId || m.incidentId === incident.id)
+      : chatMessages
+  )
+    .slice(-5)
+    .reverse();
+
+  return (
+    <div className="hidden print-only-sheet bg-white text-slate-900 p-6 font-sans text-xs">
+      <div className="border-b-2 border-slate-900 pb-3 mb-4 flex items-start justify-between gap-4">
+        <div>
+          <div className="text-[10px] font-bold uppercase tracking-wider text-blue-700">
+            60-Sekunden-Übergabe-Briefing · Einsatzleitungswechsel (FwDV 100)
+            {practiceMode ? ' · ÜBUNGSMODUS' : ''}
+          </div>
+          <h1 className="text-xl font-extrabold text-slate-950 mt-0.5">
+            {incident
+              ? `${incident.incidentNumber} · ${incident.title}`
+              : `Allgemeine Lageübersicht · ${activeTenant.name}`}
+          </h1>
+          <div className="text-slate-600 mt-0.5">
+            {activeTenant.name}
+            {incident ? ` · Stichwort: ${incident.keyword} · Ort: ${incident.location}` : ''}
+          </div>
+        </div>
+        <div className="text-right shrink-0">
+          <div className="text-[10px] text-slate-500">Druckzeitpunkt</div>
+          <div className="text-base font-bold font-mono-tabular">
+            {new Intl.DateTimeFormat('de-DE', {
+              dateStyle: 'short',
+              timeStyle: 'short',
+            }).format(new Date())}{' '}
+            Uhr
+          </div>
+          <div className="text-[11px] text-slate-700 mt-0.5">
+            Bisheriger EL: <strong>{commandPlan?.einsatzleiter || incident?.commander || '—'}</strong>
+          </div>
+        </div>
+      </div>
+
+      {/* Top Metrics Row */}
+      <div className="grid grid-cols-4 gap-3 mb-4">
+        <div className="border border-slate-300 rounded p-2.5">
+          <div className="text-[10px] text-slate-500 uppercase">Gebundene Fahrzeuge</div>
+          <div className="text-lg font-extrabold font-mono-tabular">{boundVehicles.length}</div>
+        </div>
+        <div className="border border-slate-300 rounded p-2.5">
+          <div className="text-[10px] text-slate-500 uppercase">Tankwasser gesamt</div>
+          <div className="text-lg font-extrabold font-mono-tabular">
+            {totalWater.toLocaleString('de-DE')} L
+          </div>
+        </div>
+        <div className="border border-slate-300 rounded p-2.5">
+          <div className="text-[10px] text-slate-500 uppercase">Schaummittel</div>
+          <div className="text-lg font-extrabold font-mono-tabular">
+            {totalFoam.toLocaleString('de-DE')} L
+          </div>
+        </div>
+        <div className="border border-slate-300 rounded p-2.5">
+          <div className="text-[10px] text-slate-500 uppercase">Atemschutz (PA)</div>
+          <div className="text-lg font-extrabold font-mono-tabular">{totalPa} PA</div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-4 mb-4">
+        {/* Gefahren & Entschluss */}
+        <div className="border border-slate-300 rounded p-3 space-y-2">
+          <h2 className="font-bold text-slate-900 uppercase text-[11px] border-b border-slate-200 pb-1">
+            1. Gefahren (4A-1C-4E) &amp; Entschluss
+          </h2>
+          <div>
+            <strong>Gefahren: </strong>
+            {commandPlan?.lageGefahren && commandPlan.lageGefahren.length > 0
+              ? commandPlan.lageGefahren.map((g) => GEFAHREN_LABELS[g]).join(', ')
+              : 'Keine markiert'}
+          </div>
+          {commandPlan?.entschlussZiel && (
+            <div>
+              <strong>Entschluss / Ziel: </strong>
+              {commandPlan.entschlussZiel}
+            </div>
+          )}
+          {commandPlan?.beurteilungEntwicklung && (
+            <div>
+              <strong>Entwicklung: </strong>
+              {commandPlan.beurteilungEntwicklung}
+            </div>
+          )}
+          {boundVehicles.length > 0 && (
+            <div className="pt-1 border-t border-slate-200 text-[11px]">
+              <strong>Gebundene Mittel: </strong>
+              {boundVehicles.map((v) => v.callSign || getVehiclePrimaryTitle(v)).join(' · ')}
+            </div>
+          )}
+        </div>
+
+        {/* Atemschutz REGIS 300 */}
+        <div className="border border-slate-300 rounded p-3 space-y-2">
+          <h2 className="font-bold text-slate-900 uppercase text-[11px] border-b border-slate-200 pb-1">
+            2. Atemschutzüberwachung (Dräger REGIS 300)
+          </h2>
+          {activeSquads.length === 0 ? (
+            <div className="text-slate-500">Keine laufenden PA-Trupps auf der Tafel.</div>
+          ) : (
+            <div className="space-y-1.5">
+              {activeSquads.map((t) => (
+                <div key={t.channelIndex} className="flex items-center justify-between border-b border-slate-100 pb-1">
+                  <div>
+                    <strong>
+                      Trupp {t.channelIndex + 1} ({t.squadName})
+                    </strong>
+                    {t.missionArea ? ` · ${t.missionArea}` : ''}
+                    {t.check1PressureBar ? ` · 1/3: ${t.check1PressureBar} bar` : ''}
+                    {t.check2PressureBar ? ` · 2/3: ${t.check2PressureBar} bar` : ''}
+                  </div>
+                  <strong className="font-mono-tabular">Rest {t.remMin} Min.</strong>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-4">
+        {/* Abschnitte */}
+        <div className="border border-slate-300 rounded p-3 space-y-1.5">
+          <h2 className="font-bold text-slate-900 uppercase text-[11px] border-b border-slate-200 pb-1">
+            3. Gliederung / Einsatzabschnitte ({scopedStructures.length})
+          </h2>
+          {scopedStructures.length === 0 ? (
+            <div className="text-slate-500">Keine Abschnitte angelegt.</div>
+          ) : (
+            scopedStructures.map((st) => (
+              <div key={st.id} className="border-b border-slate-100 pb-1">
+                <strong>
+                  {st.code} · {st.name}
+                </strong>{' '}
+                — Führung: {st.leader || 'offen'}
+                {st.radioChannel ? ` · Funk: ${st.radioChannel}` : ''}
+                {st.strength ? ` · Stärke: ${st.strength}` : ''}
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Offene Befehle & Meldungen */}
+        <div className="border border-slate-300 rounded p-3 space-y-1.5">
+          <h2 className="font-bold text-slate-900 uppercase text-[11px] border-b border-slate-200 pb-1">
+            4. Offene Befehle ({openOrders.length}) &amp; letzte Meldungen
+          </h2>
+          {openOrders.length === 0 ? (
+            <div className="text-slate-500">Keine offenen Befehle.</div>
+          ) : (
+            openOrders.slice(0, 5).map((o) => (
+              <div key={o.id} className="border-b border-slate-100 pb-1">
+                <strong>{o.einheit}:</strong> {o.auftrag} {o.ziel ? `→ ${o.ziel}` : ''}
+              </div>
+            ))
+          )}
+          {urgentMsgs.length > 0 && (
+            <div className="pt-1 border-t border-slate-200 space-y-1">
+              <div className="font-bold text-[10px] uppercase text-slate-600">Letzte Meldungen</div>
+              {urgentMsgs.map((m) => (
+                <div key={m.id}>
+                  <strong>{m.senderName}:</strong> {m.text}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Handover signature line */}
+      <div className="mt-5 pt-3 border-t border-slate-400 grid grid-cols-3 gap-6 text-[11px] text-slate-600">
+        <div>
+          <div className="h-6 border-b border-slate-400" />
+          <div className="mt-1">Übergeben durch (bisheriger EL)</div>
+        </div>
+        <div>
+          <div className="h-6 border-b border-slate-400" />
+          <div className="mt-1">Übernommen durch (neuer EL)</div>
+        </div>
+        <div>
+          <div className="h-6 border-b border-slate-400" />
+          <div className="mt-1">Uhrzeit der Übergabe</div>
         </div>
       </div>
     </div>

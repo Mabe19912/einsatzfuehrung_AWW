@@ -92,8 +92,8 @@ import {
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginView } from './components/LoginView';
 import { DashboardView } from './components/DashboardView';
-import { Fwdv100View } from './components/Fwdv100View';
-import { IncidentsView } from './components/IncidentsView';
+import { Fwdv100PracticeHandlers, Fwdv100View } from './components/Fwdv100View';
+import { IncidentsPracticeHandlers, IncidentsView } from './components/IncidentsView';
 import { TacticalMapPracticeHandlers, TacticalMapView } from './components/TacticalMapView';
 import { VehiclesView } from './components/VehiclesView';
 import { HazmatDatabaseView } from './components/HazmatDatabaseView';
@@ -102,11 +102,11 @@ import { RescueSheetsView } from './components/RescueSheetsView';
 import { ContactsView } from './components/ContactsView';
 import { UsersView } from './components/UsersView';
 import { TenantsAdminView } from './components/TenantsAdminView';
-import { LiveChatPanel } from './components/LiveChatPanel';
+import { ChatPracticeHandlers, LiveChatPanel } from './components/LiveChatPanel';
 import { PresenceDrawer } from './components/PresenceDrawer';
 import { AnalogPrintSheet } from './components/AnalogPrintSheet';
 import { Regis300BoardView } from './components/Regis300BoardView';
-import { HandoverBriefingModal } from './components/HandoverBriefingModal';
+import { HandoverBriefingModal, HandoverPrintSheet } from './components/HandoverBriefingModal';
 import { ElwMonitorView } from './components/ElwMonitorView';
 import { FloatingMapWindow } from './components/FloatingMapWindow';
 import {
@@ -116,6 +116,7 @@ import {
   savePracticeSandbox,
   subscribePracticeSandbox,
 } from './lib/practiceSandbox';
+import { createDefaultRegisBoard, saveRegisBoard } from './lib/regisStore';
 
 interface NavItemConfig {
   id: AppSection;
@@ -219,6 +220,7 @@ function AppContent() {
   const [chatDrawerOpen, setChatDrawerOpen] = useState(false);
   const [lastReadChatCount, setLastReadChatCount] = useState(0);
   const [printIncidentId, setPrintIncidentId] = useState<string | undefined>(undefined);
+  const [printMode, setPrintMode] = useState<'analog' | 'handover'>('analog');
 
   // Real-time Member Online / Offline Presence
   const [presenceEntries, setPresenceEntries] = useState<UserPresence[]>([]);
@@ -547,6 +549,11 @@ function AppContent() {
     const fresh = createPracticeScenario(activeTenantForPractice, profile);
     savePracticeSandbox(activeTenantForPractice.id, fresh);
     setPracticeSandbox(fresh);
+    saveRegisBoard(
+      activeTenantForPractice.id,
+      true,
+      createDefaultRegisBoard(getScopedOperatorIdentity(profile, activeTenantForPractice).displayName)
+    );
   }, [activeTenantForPractice, profile]);
 
   const practiceMapHandlers = useMemo<TacticalMapPracticeHandlers | undefined>(() => {
@@ -623,6 +630,177 @@ function AppContent() {
           ...prev,
           drawings: prev.drawings.filter((d) => d.id !== id),
         }));
+      },
+    };
+  }, [practiceMode, profile, mutatePracticeSandbox]);
+
+  const practiceChatHandlers = useMemo<ChatPracticeHandlers | undefined>(() => {
+    if (!practiceMode || !profile) return undefined;
+    return {
+      sendMessage: (payload) => {
+        const id = `practice_chat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        mutatePracticeSandbox((prev) => ({
+          ...prev,
+          chatMessages: [
+            ...prev.chatMessages,
+            {
+              id,
+              ...payload,
+              createdBy: profile.uid,
+              createdAt: new Date(),
+            },
+          ],
+        }));
+      },
+      deleteMessage: (id) => {
+        mutatePracticeSandbox((prev) => ({
+          ...prev,
+          chatMessages: prev.chatMessages.filter((m) => m.id !== id),
+        }));
+      },
+    };
+  }, [practiceMode, profile, mutatePracticeSandbox]);
+
+  const practiceFwdvHandlers = useMemo<Fwdv100PracticeHandlers | undefined>(() => {
+    if (!practiceMode || !profile) return undefined;
+    return {
+      createPlan: (payload) => {
+        const id = `practice_plan_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        mutatePracticeSandbox((prev) => ({
+          ...prev,
+          commandPlans: [
+            {
+              id,
+              ...payload,
+              createdBy: profile.uid,
+              createdAt: { seconds: Math.floor(Date.now() / 1000) },
+            },
+            ...prev.commandPlans,
+          ],
+        }));
+        return id;
+      },
+      updatePlan: (id, patch) => {
+        mutatePracticeSandbox((prev) => ({
+          ...prev,
+          commandPlans: prev.commandPlans.map((p) => (p.id === id ? { ...p, ...patch } : p)),
+        }));
+      },
+      createStructure: (payload) => {
+        const id = `practice_st_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        mutatePracticeSandbox((prev) => ({
+          ...prev,
+          commandStructures: [
+            ...prev.commandStructures,
+            {
+              id,
+              ...payload,
+              createdBy: profile.uid,
+              createdAt: { seconds: Math.floor(Date.now() / 1000) },
+            },
+          ],
+        }));
+        return id;
+      },
+      updateStructure: (id, patch) => {
+        mutatePracticeSandbox((prev) => ({
+          ...prev,
+          commandStructures: prev.commandStructures.map((s) =>
+            s.id === id ? { ...s, ...patch } : s
+          ),
+        }));
+      },
+      deleteStructure: (id) => {
+        mutatePracticeSandbox((prev) => ({
+          ...prev,
+          commandStructures: prev.commandStructures.filter((s) => s.id !== id),
+        }));
+      },
+      createOrder: (payload) => {
+        const id = `practice_ord_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        mutatePracticeSandbox((prev) => ({
+          ...prev,
+          commandOrders: [
+            {
+              id,
+              ...payload,
+              createdBy: profile.uid,
+              createdAt: { seconds: Math.floor(Date.now() / 1000) },
+            },
+            ...prev.commandOrders,
+          ],
+        }));
+        return id;
+      },
+      updateOrder: (id, patch) => {
+        mutatePracticeSandbox((prev) => ({
+          ...prev,
+          commandOrders: prev.commandOrders.map((o) => (o.id === id ? { ...o, ...patch } : o)),
+        }));
+      },
+      deleteOrder: (id) => {
+        mutatePracticeSandbox((prev) => ({
+          ...prev,
+          commandOrders: prev.commandOrders.filter((o) => o.id !== id),
+        }));
+      },
+      updateIncident: (id, patch) => {
+        mutatePracticeSandbox((prev) => ({
+          ...prev,
+          incidents: prev.incidents.map((inc) => (inc.id === id ? { ...inc, ...patch } : inc)),
+        }));
+      },
+    };
+  }, [practiceMode, profile, mutatePracticeSandbox]);
+
+  const practiceIncidentsHandlers = useMemo<IncidentsPracticeHandlers | undefined>(() => {
+    if (!practiceMode || !profile) return undefined;
+    return {
+      createIncident: (payload) => {
+        const id = `practice_inc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        mutatePracticeSandbox((prev) => ({
+          ...prev,
+          incidents: [
+            {
+              id,
+              ...payload,
+              createdBy: profile.uid,
+              createdAt: { seconds: Math.floor(Date.now() / 1000) },
+            },
+            ...prev.incidents,
+          ],
+        }));
+        return id;
+      },
+      updateIncident: (id, patch) => {
+        mutatePracticeSandbox((prev) => ({
+          ...prev,
+          incidents: prev.incidents.map((inc) => (inc.id === id ? { ...inc, ...patch } : inc)),
+        }));
+      },
+      deleteIncident: (id) => {
+        mutatePracticeSandbox((prev) => ({
+          ...prev,
+          incidents: prev.incidents.filter((inc) => inc.id !== id),
+          markers: prev.markers.filter((m) => m.incidentId !== id),
+          drawings: prev.drawings.filter((d) => d.incidentId !== id),
+        }));
+      },
+      createMarker: (payload) => {
+        const id = `practice_m_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        mutatePracticeSandbox((prev) => ({
+          ...prev,
+          markers: [
+            ...prev.markers,
+            {
+              id,
+              ...payload,
+              createdBy: profile.uid,
+              createdAt: { seconds: Math.floor(Date.now() / 1000) },
+            },
+          ],
+        }));
+        return id;
       },
     };
   }, [practiceMode, profile, mutatePracticeSandbox]);
@@ -1247,6 +1425,15 @@ function AppContent() {
   };
 
   const handlePrintFallback = (incidentId?: string) => {
+    setPrintMode('analog');
+    setPrintIncidentId(incidentId);
+    window.setTimeout(() => {
+      window.print();
+    }, 80);
+  };
+
+  const handlePrintHandover = (incidentId?: string) => {
+    setPrintMode('handover');
     setPrintIncidentId(incidentId);
     window.setTimeout(() => {
       window.print();
@@ -1310,6 +1497,27 @@ function AppContent() {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setHandoverIncidentId(undefined);
+                  setHandoverOpen(true);
+                }}
+                title="60-Sekunden-Übergabe-Briefing für Einsatzleitungswechsel öffnen"
+                className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-amber-200 bg-[#0b1224] border border-amber-500/40 hover:bg-[#121d38] hover:border-amber-400 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <ClipboardList className="w-3.5 h-3.5 text-amber-400" />
+                <span>Übergabe</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setElwMonitorOpen(true)}
+                title="ELW- / Gerätehaus-Monitor-Modus (Großbild-Lagetafel) im Vollbild öffnen"
+                className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-emerald-200 bg-[#0b1224] border border-emerald-500/40 hover:bg-[#121d38] hover:border-emerald-400 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <Monitor className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Lagetafel</span>
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -1460,6 +1668,8 @@ function AppContent() {
                   setHandoverOpen(true);
                 }}
                 onOpenElwMonitor={() => setElwMonitorOpen(true)}
+                practiceMode={practiceMode}
+                chatPracticeHandlers={practiceChatHandlers}
               />
             )}
 
@@ -1476,6 +1686,8 @@ function AppContent() {
                 commandOrders={effectiveOrders}
                 commandStructures={effectiveStructures}
                 loading={loadingData}
+                practiceMode={practiceMode}
+                practiceHandlers={practiceFwdvHandlers}
                 onRefresh={refreshOperationalData}
                 onPlaceStructureOnMap={handlePlaceStructureOnMap}
                 onOpenIncidentOnMap={handleOpenIncidentOnMap}
@@ -1617,6 +1829,8 @@ function AppContent() {
                 chatError={chatError}
                 variant="full"
                 onlineCount={onlineMembersCount}
+                practiceMode={practiceMode}
+                practiceHandlers={practiceChatHandlers}
                 onOpenPresence={() => setPresenceDrawerOpen(true)}
               />
             )}
@@ -1633,6 +1847,8 @@ function AppContent() {
                 markers={effectiveMarkers}
                 drawings={effectiveDrawings}
                 loading={loadingData}
+                practiceMode={practiceMode}
+                practiceHandlers={practiceIncidentsHandlers}
                 initialOpenCreate={openNewIncidentFlag}
                 focusedIncidentId={focusedIncidentId}
                 onConsumeOpenCreate={() => setOpenNewIncidentFlag(false)}
@@ -1722,6 +1938,8 @@ function AppContent() {
               chatError={chatError}
               variant="drawer"
               onlineCount={onlineMembersCount}
+              practiceMode={practiceMode}
+              practiceHandlers={practiceChatHandlers}
               onOpenPresence={() => {
                 setChatDrawerOpen(false);
                 setPresenceDrawerOpen(true);
@@ -1810,6 +2028,7 @@ function AppContent() {
         chatMessages={effectiveChatMessages}
         practiceMode={practiceMode}
         initialIncidentId={handoverIncidentId}
+        onPrintBriefing={handlePrintHandover}
       />
 
       {/* Full-Screen ELW- / Gerätehaus-Monitor Overlay */}
@@ -1828,17 +2047,31 @@ function AppContent() {
       )}
     </div>
 
-    {/* Dedicated A4-Landscape Print Sheet for Analog Fallback (Magnetic Board / Foils) */}
-    <AnalogPrintSheet
-      tenant={printPayload.tenant}
-      incident={printPayload.incident}
-      markers={printPayload.markers}
-      drawings={printPayload.drawings}
-      vehicles={printPayload.vehicles}
-      commandPlan={printPayload.commandPlan}
-      commandStructures={printPayload.commandStructures}
-      commandOrders={printPayload.commandOrders}
-    />
+    {/* Dedicated Print Sheets (Analog Fallback OR 60-Sekunden-Übergabe-Briefing) */}
+    {printMode === 'handover' ? (
+      <HandoverPrintSheet
+        activeTenant={printPayload.tenant}
+        incident={printPayload.incident}
+        vehicles={printPayload.vehicles}
+        markers={printPayload.markers}
+        commandPlan={printPayload.commandPlan}
+        commandStructures={printPayload.commandStructures}
+        commandOrders={printPayload.commandOrders}
+        chatMessages={effectiveChatMessages}
+        practiceMode={practiceMode}
+      />
+    ) : (
+      <AnalogPrintSheet
+        tenant={printPayload.tenant}
+        incident={printPayload.incident}
+        markers={printPayload.markers}
+        drawings={printPayload.drawings}
+        vehicles={printPayload.vehicles}
+        commandPlan={printPayload.commandPlan}
+        commandStructures={printPayload.commandStructures}
+        commandOrders={printPayload.commandOrders}
+      />
+    )}
   </>
   );
 }

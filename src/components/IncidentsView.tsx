@@ -64,6 +64,17 @@ import {
 import { VehicleVisual } from './VehicleVisual';
 import { PageHeader } from './PageHeader';
 
+export interface IncidentsPracticeHandlers {
+  createIncident: (
+    payload: Omit<IncidentReport, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
+  ) => string;
+  updateIncident: (id: string, patch: Partial<IncidentReport>) => void;
+  deleteIncident: (id: string) => void;
+  createMarker: (
+    payload: Omit<TacticalMarker, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
+  ) => string;
+}
+
 interface IncidentsViewProps {
   currentUser: UserProfile;
   activeTenant: TenantConfig;
@@ -75,6 +86,8 @@ interface IncidentsViewProps {
   markers: TacticalMarker[];
   drawings: MapDrawing[];
   loading: boolean;
+  practiceMode?: boolean;
+  practiceHandlers?: IncidentsPracticeHandlers;
   initialOpenCreate: boolean;
   focusedIncidentId: string | null;
   onConsumeOpenCreate: () => void;
@@ -141,6 +154,8 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
   markers,
   drawings,
   loading,
+  practiceMode = false,
+  practiceHandlers,
   initialOpenCreate,
   focusedIncidentId,
   onConsumeOpenCreate,
@@ -430,40 +445,42 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
           (isBrigadeLeaderRole(currentUser.role) &&
             ownerTenantId === activeTenant.id &&
             (currentUser.brigadeId === editing.brigadeId || !isWarnowWest));
-        if (isLeader) {
-          await updateIncident(editing.id, {
-            keyword,
-            title,
-            location,
-            municipality,
-            corridorTag,
-            scope,
-            status,
-            alarmTime,
-            endTime,
-            commander,
-            personnelCount,
-            involvedVehicles,
-            involvedBrigades,
-            ...(canManageSharing ? { sharedTenantIds: mergedShared } : {}),
-            summary,
-            lat,
-            lng,
-          });
+        const leaderPatch = {
+          keyword,
+          title,
+          location,
+          municipality,
+          corridorTag,
+          scope,
+          status,
+          alarmTime,
+          endTime,
+          commander,
+          personnelCount,
+          involvedVehicles,
+          involvedBrigades,
+          ...(canManageSharing ? { sharedTenantIds: mergedShared } : {}),
+          summary,
+          lat,
+          lng,
+        };
+        const memberPatch = {
+          status,
+          endTime,
+          commander,
+          personnelCount,
+          involvedVehicles,
+          involvedBrigades,
+          ...(canManageSharing ? { sharedTenantIds: mergedShared } : {}),
+          summary,
+        };
+        if (practiceMode && practiceHandlers) {
+          practiceHandlers.updateIncident(editing.id, isLeader ? leaderPatch : memberPatch);
         } else {
-          await updateIncident(editing.id, {
-            status,
-            endTime,
-            commander,
-            personnelCount,
-            involvedVehicles,
-            involvedBrigades,
-            ...(canManageSharing ? { sharedTenantIds: mergedShared } : {}),
-            summary,
-          });
-        }
-        if (canManageSharing) {
-          await syncIncidentSharedTenants(editing.id, ownerTenantId, mergedShared);
+          await updateIncident(editing.id, isLeader ? leaderPatch : memberPatch);
+          if (canManageSharing) {
+            await syncIncidentSharedTenants(editing.id, ownerTenantId, mergedShared);
+          }
         }
       } else {
         const targetBrigade = isAdmin ? brigadeId : currentUser.brigadeId;
@@ -473,7 +490,7 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
           [...sharedTenantIds, ...detectedExternal],
           ownerTenantId
         );
-        const newIncidentId = await createIncident(currentUser.uid, {
+        const newPayload = {
           incidentNumber,
           keyword,
           title,
@@ -494,30 +511,32 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
           lng,
           tenantId: ownerTenantId,
           sharedTenantIds: mergedShared,
-        });
+        };
+        const newIncidentId =
+          practiceMode && practiceHandlers
+            ? practiceHandlers.createIncident(newPayload)
+            : await createIncident(currentUser.uid, newPayload);
 
         // Automatically couple initial tactical symbols on the Lagekarte
         if (autoSeedMapSymbols && newIncidentId) {
           const damage = mapKeywordToDamageSymbol(keyword);
-          const seedCalls: Promise<string>[] = [
-            createTacticalMarker(currentUser.uid, {
-              symbolType: damage.symbolType,
-              category: damage.category,
-              label: title.slice(0, 80) || keyword,
-              callSign: incidentNumber,
-              notes: `${keyword} · ${location}`,
-              lat,
-              lng,
-              rotation: 0,
-              brigadeId: targetBrigade,
-              scope,
-              incidentId: newIncidentId,
-              tenantId: ownerTenantId,
-              sharedTenantIds: mergedShared,
-            }),
-          ];
+          const damageMarkerPayload = {
+            symbolType: damage.symbolType,
+            category: damage.category,
+            label: title.slice(0, 80) || keyword,
+            callSign: incidentNumber,
+            notes: `${keyword} · ${location}`,
+            lat,
+            lng,
+            rotation: 0,
+            brigadeId: targetBrigade,
+            scope,
+            incidentId: newIncidentId,
+            tenantId: ownerTenantId,
+            sharedTenantIds: mergedShared,
+          };
 
-          involvedVehicles.slice(0, 6).forEach((token, idx) => {
+          const vehicleMarkerPayloads = involvedVehicles.slice(0, 6).map((token, idx) => {
             const matchedVeh = vehicles.find(
               (v) => getVehicleIncidentToken(v) === token || (v.callSign && v.callSign === token)
             );
@@ -527,41 +546,51 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
             const markerNote = matchedVeh
               ? `${baseNote} ${encodeVehicleIdTag(matchedVeh.id)}`
               : baseNote;
-            seedCalls.push(
-              createTacticalMarker(currentUser.uid, {
-                symbolType: symType,
-                category: 'einheiten',
-                label: matchedVeh ? getVehiclePrimaryTitle(matchedVeh) : token,
-                callSign: matchedVeh ? matchedVeh.callSign : token,
-                notes: markerNote,
-                lat: pt.lat,
-                lng: pt.lng,
-                rotation: 0,
-                brigadeId: targetBrigade,
-                scope,
-                incidentId: newIncidentId,
-                tenantId: ownerTenantId,
-                sharedTenantIds: mergedShared,
-              })
-            );
+            return {
+              symbolType: symType,
+              category: 'einheiten' as TacticalCategory,
+              label: matchedVeh ? getVehiclePrimaryTitle(matchedVeh) : token,
+              callSign: matchedVeh ? matchedVeh.callSign : token,
+              notes: markerNote,
+              lat: pt.lat,
+              lng: pt.lng,
+              rotation: 0,
+              brigadeId: targetBrigade,
+              scope,
+              incidentId: newIncidentId,
+              tenantId: ownerTenantId,
+              sharedTenantIds: mergedShared,
+            };
           });
 
-          await Promise.all(seedCalls);
+          if (practiceMode && practiceHandlers) {
+            practiceHandlers.createMarker(damageMarkerPayload);
+            vehicleMarkerPayloads.forEach((p) => practiceHandlers.createMarker(p));
+          } else {
+            await Promise.all([
+              createTacticalMarker(currentUser.uid, damageMarkerPayload),
+              ...vehicleMarkerPayloads.map((p) => createTacticalMarker(currentUser.uid, p)),
+            ]);
+          }
         }
       }
       setModalOpen(false);
-      await onRefresh();
+      if (!practiceMode) await onRefresh();
     } finally {
       setSaving(false);
     }
   };
 
   const handleDelete = async (inc: IncidentReport) => {
-    await deleteIncident(inc.id);
+    if (practiceMode && practiceHandlers) {
+      practiceHandlers.deleteIncident(inc.id);
+    } else {
+      await deleteIncident(inc.id);
+    }
     if (focusedIncidentId === inc.id) {
       onClearFocusedIncident();
     }
-    await onRefresh();
+    if (!practiceMode) await onRefresh();
   };
 
   const openQuickAdd = (incId: string) => {
@@ -624,7 +653,7 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
         const markerNotes = chosenVehicle
           ? `${baseNote} ${encodeVehicleIdTag(chosenVehicle.id)}`.slice(0, 500)
           : baseNote.slice(0, 500);
-        await createTacticalMarker(currentUser.uid, {
+        const quickMarkerPayload = {
           symbolType: symDef.type,
           category: symDef.category,
           label: finalLabel,
@@ -638,7 +667,12 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
           incidentId: inc.id,
           tenantId: activeTenant.id,
           sharedTenantIds: markerShared,
-        });
+        };
+        if (practiceMode && practiceHandlers) {
+          practiceHandlers.createMarker(quickMarkerPayload);
+        } else {
+          await createTacticalMarker(currentUser.uid, quickMarkerPayload);
+        }
       }
 
       const timestamp = formatNowClock();
@@ -654,23 +688,27 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
         nextVehicles.push(vehicleEntry);
       }
 
-      await updateIncident(inc.id, {
+      const incPatch = {
         summary: nextSummary,
         involvedVehicles: nextVehicles,
         ...(sharedGrew && (ownerTenantId === activeTenant.id || isAdmin)
           ? { sharedTenantIds: nextShared }
           : {}),
-      });
-
-      if (sharedGrew && (ownerTenantId === activeTenant.id || isAdmin)) {
-        await syncIncidentSharedTenants(inc.id, ownerTenantId, nextShared);
+      };
+      if (practiceMode && practiceHandlers) {
+        practiceHandlers.updateIncident(inc.id, incPatch);
+      } else {
+        await updateIncident(inc.id, incPatch);
+        if (sharedGrew && (ownerTenantId === activeTenant.id || isAdmin)) {
+          await syncIncidentSharedTenants(inc.id, ownerTenantId, nextShared);
+        }
       }
 
       setQuickAddIncidentId(null);
       setQuickVehicleId('');
       setQuickLabel('');
       setQuickNote('');
-      await onRefresh();
+      if (!practiceMode) await onRefresh();
     } finally {
       setQuickSavingId(null);
     }
@@ -704,8 +742,12 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
       }
       const line = `[${timestamp}] Lagekarten-Übernahme – ${parts.join(' | ')}`;
       const nextSummary = inc.summary ? `${inc.summary}\n${line}` : line;
-      await updateIncident(inc.id, { summary: nextSummary });
-      await onRefresh();
+      if (practiceMode && practiceHandlers) {
+        practiceHandlers.updateIncident(inc.id, { summary: nextSummary });
+      } else {
+        await updateIncident(inc.id, { summary: nextSummary });
+        await onRefresh();
+      }
     } finally {
       setSyncingNoteId(null);
     }

@@ -84,6 +84,13 @@ function formatMessageTime(createdAt: unknown): string {
   }
 }
 
+export interface ChatPracticeHandlers {
+  sendMessage: (
+    payload: Omit<ChatMessage, 'id' | 'createdBy' | 'createdAt'>
+  ) => void;
+  deleteMessage: (id: string) => void;
+}
+
 interface LiveChatPanelProps {
   currentUser: UserProfile;
   activeTenant: TenantConfig;
@@ -92,6 +99,8 @@ interface LiveChatPanelProps {
   chatError?: string | null;
   variant?: 'full' | 'drawer' | 'compact';
   onlineCount?: number;
+  practiceMode?: boolean;
+  practiceHandlers?: ChatPracticeHandlers;
   onOpenPresence?: () => void;
   onClose?: () => void;
   onExpandFull?: () => void;
@@ -105,6 +114,8 @@ export const LiveChatPanel: React.FC<LiveChatPanelProps> = ({
   chatError,
   variant = 'full',
   onlineCount,
+  practiceMode = false,
+  practiceHandlers,
   onOpenPresence,
   onClose,
   onExpandFull,
@@ -155,7 +166,7 @@ export const LiveChatPanel: React.FC<LiveChatPanelProps> = ({
           )
         : [];
       const senderIdentity = getScopedOperatorIdentity(currentUser, activeTenant);
-      await sendChatMessage(currentUser.uid, {
+      const payload = {
         channel: effectiveChannel,
         priority,
         text: trimmed,
@@ -164,7 +175,12 @@ export const LiveChatPanel: React.FC<LiveChatPanelProps> = ({
         incidentId: selectedIncidentId,
         tenantId: activeTenant.id,
         sharedTenantIds,
-      });
+      };
+      if (practiceMode && practiceHandlers) {
+        practiceHandlers.sendMessage(payload);
+      } else {
+        await sendChatMessage(currentUser.uid, payload);
+      }
       setText('');
       setPriority('normal');
     } catch (err) {
@@ -178,7 +194,11 @@ export const LiveChatPanel: React.FC<LiveChatPanelProps> = ({
 
   const handleDelete = async (id: string) => {
     try {
-      await deleteChatMessage(id);
+      if (practiceMode && practiceHandlers) {
+        practiceHandlers.deleteMessage(id);
+      } else {
+        await deleteChatMessage(id);
+      }
     } catch (err) {
       setSendError(err instanceof Error ? err.message : 'Nachricht konnte nicht gelöscht werden.');
     }
@@ -199,11 +219,13 @@ export const LiveChatPanel: React.FC<LiveChatPanelProps> = ({
           <div className="flex items-center gap-2">
             <MessageSquare className="w-4 h-4 text-sky-400 shrink-0" />
             <h2 className="text-sm sm:text-base font-semibold text-white truncate">
-              Einsatz-Chat (Echtzeit)
+              {practiceMode ? 'Übungs-Chat (Dienstabend · lokal)' : 'Einsatz-Chat (Echtzeit)'}
             </h2>
           </div>
           <p className="text-xs text-slate-400 truncate">
-            Schriftlicher Sofortaustausch aller angemeldeten Kräfte · {activeTenant.name}
+            {practiceMode
+              ? `Strikt getrennter Übungskanal · ${activeTenant.name}`
+              : `Schriftlicher Sofortaustausch aller angemeldeten Kräfte · ${activeTenant.name}`}
           </p>
         </div>
 

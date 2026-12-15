@@ -37,7 +37,7 @@ import {
 } from '../types';
 import { DEFAULT_TENANT_ID } from '../data/tenants';
 import { RegionalStatusPanel } from './RegionalStatusPanel';
-import { LiveChatPanel } from './LiveChatPanel';
+import { ChatPracticeHandlers, LiveChatPanel } from './LiveChatPanel';
 
 interface DashboardViewProps {
   currentUser: UserProfile;
@@ -65,6 +65,8 @@ interface DashboardViewProps {
   onPrintFallback: (incidentId?: string) => void;
   onOpenHandoverBriefing?: (incidentId?: string) => void;
   onOpenElwMonitor?: () => void;
+  practiceMode?: boolean;
+  chatPracticeHandlers?: ChatPracticeHandlers;
 }
 
 const CATEGORY_LABELS: Record<AnnouncementCategory, string> = {
@@ -107,6 +109,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onPrintFallback,
   onOpenHandoverBriefing,
   onOpenElwMonitor,
+  practiceMode = false,
+  chatPracticeHandlers,
 }) => {
   const [now, setNow] = useState(() => new Date());
   const [showNewNotice, setShowNewNotice] = useState(false);
@@ -809,6 +813,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             messages={chatMessages}
             chatError={chatError}
             variant="compact"
+            practiceMode={practiceMode}
+            practiceHandlers={chatPracticeHandlers}
             onExpandFull={() => onNavigate('chat')}
           />
         </div>

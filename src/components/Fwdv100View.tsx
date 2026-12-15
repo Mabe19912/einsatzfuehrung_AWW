@@ -60,6 +60,24 @@ import {
 import { TacticalSymbolSvg } from './TacticalSymbolSvg';
 import { PageHeader } from './PageHeader';
 
+export interface Fwdv100PracticeHandlers {
+  createPlan: (
+    payload: Omit<CommandPlan, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
+  ) => string;
+  updatePlan: (id: string, patch: Partial<CommandPlan>) => void;
+  createStructure: (
+    payload: Omit<CommandStructureItem, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
+  ) => string;
+  updateStructure: (id: string, patch: Partial<CommandStructureItem>) => void;
+  deleteStructure: (id: string) => void;
+  createOrder: (
+    payload: Omit<CommandOrder, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
+  ) => string;
+  updateOrder: (id: string, patch: Partial<CommandOrder>) => void;
+  deleteOrder: (id: string) => void;
+  updateIncident: (id: string, patch: Partial<IncidentReport>) => void;
+}
+
 interface Fwdv100ViewProps {
   currentUser: UserProfile;
   activeTenant: TenantConfig;
@@ -72,6 +90,8 @@ interface Fwdv100ViewProps {
   commandOrders: CommandOrder[];
   commandStructures: CommandStructureItem[];
   loading: boolean;
+  practiceMode?: boolean;
+  practiceHandlers?: Fwdv100PracticeHandlers;
   onRefresh: () => Promise<void>;
   onPlaceStructureOnMap: (item: CommandStructureItem) => void;
   onOpenIncidentOnMap: (incident: IncidentReport) => void;
@@ -217,6 +237,8 @@ export const Fwdv100View: React.FC<Fwdv100ViewProps> = ({
   commandOrders,
   commandStructures,
   loading,
+  practiceMode = false,
+  practiceHandlers,
   onRefresh,
   onPlaceStructureOnMap,
   onOpenIncidentOnMap,
@@ -241,6 +263,12 @@ export const Fwdv100View: React.FC<Fwdv100ViewProps> = ({
     const firstActive = sortedIncidents.find((i) => i.status === 'aktiv');
     return firstActive ? firstActive.id : sortedIncidents[0]?.id || '';
   });
+
+  useEffect(() => {
+    if (selectedIncidentId && incidents.some((i) => i.id === selectedIncidentId)) return;
+    const firstActive = sortedIncidents.find((i) => i.status === 'aktiv');
+    setSelectedIncidentId(firstActive ? firstActive.id : sortedIncidents[0]?.id || '');
+  }, [incidents, sortedIncidents, selectedIncidentId]);
   const [subTab, setSubTab] = useState<FwdvSubTab>('kreislauf');
   const [feedbackBanner, setFeedbackBanner] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
@@ -548,12 +576,20 @@ export const Fwdv100View: React.FC<Fwdv100ViewProps> = ({
         tenantId: currentDocTenantId,
         sharedTenantIds: currentDocSharedTenantIds,
       };
-      if (existingPlan) {
-        await updateCommandPlan(existingPlan.id, payload);
+      if (practiceMode && practiceHandlers) {
+        if (existingPlan) {
+          practiceHandlers.updatePlan(existingPlan.id, payload);
+        } else {
+          practiceHandlers.createPlan(payload);
+        }
       } else {
-        await createCommandPlan(currentUser.uid, payload);
+        if (existingPlan) {
+          await updateCommandPlan(existingPlan.id, payload);
+        } else {
+          await createCommandPlan(currentUser.uid, payload);
+        }
+        await onRefresh();
       }
-      await onRefresh();
       setFeedbackBanner('Führungsvorgang nach FwDV 100 wurde gespeichert.');
     } catch (err) {
       setErrorBanner(
@@ -584,8 +620,12 @@ export const Fwdv100View: React.FC<Fwdv100ViewProps> = ({
       const nextSummary = activeIncident.summary
         ? `${activeIncident.summary}\n${block}`.slice(-2950)
         : block;
-      await updateIncident(activeIncident.id, { summary: nextSummary });
-      await onRefresh();
+      if (practiceMode && practiceHandlers) {
+        practiceHandlers.updateIncident(activeIncident.id, { summary: nextSummary });
+      } else {
+        await updateIncident(activeIncident.id, { summary: nextSummary });
+        await onRefresh();
+      }
       setFeedbackBanner(`FwDV-100-Stand in Einsatznotiz ${activeIncident.incidentNumber} übernommen.`);
     } catch (err) {
       setErrorBanner(
@@ -622,15 +662,25 @@ export const Fwdv100View: React.FC<Fwdv100ViewProps> = ({
         tenantId: currentDocTenantId,
         sharedTenantIds: currentDocSharedTenantIds,
       };
-      if (editingStructure) {
-        await updateCommandStructure(editingStructure.id, payload);
-        setFeedbackBanner(`${stCode.trim()} – ${stName.trim()} aktualisiert.`);
+      if (practiceMode && practiceHandlers) {
+        if (editingStructure) {
+          practiceHandlers.updateStructure(editingStructure.id, payload);
+          setFeedbackBanner(`${stCode.trim()} – ${stName.trim()} aktualisiert (Übung).`);
+        } else {
+          practiceHandlers.createStructure(payload);
+          setFeedbackBanner(`${stCode.trim()} – ${stName.trim()} angelegt (Übung).`);
+        }
       } else {
-        await createCommandStructure(currentUser.uid, payload);
-        setFeedbackBanner(`${stCode.trim()} – ${stName.trim()} angelegt.`);
+        if (editingStructure) {
+          await updateCommandStructure(editingStructure.id, payload);
+          setFeedbackBanner(`${stCode.trim()} – ${stName.trim()} aktualisiert.`);
+        } else {
+          await createCommandStructure(currentUser.uid, payload);
+          setFeedbackBanner(`${stCode.trim()} – ${stName.trim()} angelegt.`);
+        }
+        await onRefresh();
       }
       closeStructureForm();
-      await onRefresh();
     } catch (err) {
       setErrorBanner(
         err instanceof Error ? err.message : 'Eintrag konnte nicht gespeichert werden.'
@@ -643,8 +693,12 @@ export const Fwdv100View: React.FC<Fwdv100ViewProps> = ({
   const handleDeleteStructure = async (item: CommandStructureItem) => {
     setErrorBanner(null);
     try {
-      await deleteCommandStructure(item.id);
-      await onRefresh();
+      if (practiceMode && practiceHandlers) {
+        practiceHandlers.deleteStructure(item.id);
+      } else {
+        await deleteCommandStructure(item.id);
+        await onRefresh();
+      }
       setFeedbackBanner(`${item.code} wurde entfernt.`);
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : 'Löschen fehlgeschlagen.');
@@ -659,8 +713,12 @@ export const Fwdv100View: React.FC<Fwdv100ViewProps> = ({
           ? 'abgeschlossen'
           : 'aktiv';
     try {
-      await updateCommandStructure(item.id, { status: nextStatus });
-      await onRefresh();
+      if (practiceMode && practiceHandlers) {
+        practiceHandlers.updateStructure(item.id, { status: nextStatus });
+      } else {
+        await updateCommandStructure(item.id, { status: nextStatus });
+        await onRefresh();
+      }
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : 'Status konnte nicht geändert werden.');
     }
@@ -681,11 +739,16 @@ export const Fwdv100View: React.FC<Fwdv100ViewProps> = ({
       const nextEaVehicles = targetEa.assignedVehicles.includes(vehicleLabel)
         ? targetEa.assignedVehicles
         : [...targetEa.assignedVehicles, vehicleLabel];
-      await Promise.all([
-        updateCommandStructure(br.id, { assignedVehicles: nextBrVehicles }),
-        updateCommandStructure(targetEa.id, { assignedVehicles: nextEaVehicles }),
-      ]);
-      await onRefresh();
+      if (practiceMode && practiceHandlers) {
+        practiceHandlers.updateStructure(br.id, { assignedVehicles: nextBrVehicles });
+        practiceHandlers.updateStructure(targetEa.id, { assignedVehicles: nextEaVehicles });
+      } else {
+        await Promise.all([
+          updateCommandStructure(br.id, { assignedVehicles: nextBrVehicles }),
+          updateCommandStructure(targetEa.id, { assignedVehicles: nextEaVehicles }),
+        ]);
+        await onRefresh();
+      }
       setFeedbackBanner(
         `${vehicleLabel} aus ${br.code} in ${targetEa.code} (${targetEa.name}) verlegt.`
       );
@@ -702,7 +765,7 @@ export const Fwdv100View: React.FC<Fwdv100ViewProps> = ({
     setSavingOrder(true);
     setErrorBanner(null);
     try {
-      await createCommandOrder(currentUser.uid, {
+      const orderPayload = {
         planId: existingPlan?.id || '',
         incidentId: selectedIncidentId,
         einheit: ordEinheit.trim(),
@@ -710,7 +773,7 @@ export const Fwdv100View: React.FC<Fwdv100ViewProps> = ({
         mittel: ordMittel.trim(),
         ziel: ordZiel.trim(),
         weg: ordWeg.trim(),
-        status: 'erteilt',
+        status: 'erteilt' as const,
         feedback: '',
         issuedAt: `${new Date().toISOString().slice(0, 10)} ${formatClockNow()}`,
         issuedBy:
@@ -720,13 +783,18 @@ export const Fwdv100View: React.FC<Fwdv100ViewProps> = ({
         scope: workMode,
         tenantId: currentDocTenantId,
         sharedTenantIds: currentDocSharedTenantIds,
-      });
+      };
+      if (practiceMode && practiceHandlers) {
+        practiceHandlers.createOrder(orderPayload);
+      } else {
+        await createCommandOrder(currentUser.uid, orderPayload);
+        await onRefresh();
+      }
       setOrdEinheit('');
       setOrdAuftrag('');
       setOrdMittel('');
       setOrdZiel('');
       setOrdWeg('');
-      await onRefresh();
       setFeedbackBanner('5-Punkte-Befehl nach FwDV 100 erteilt und im Befehlsbuch dokumentiert.');
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : 'Befehl konnte nicht erteilt werden.');
@@ -737,8 +805,12 @@ export const Fwdv100View: React.FC<Fwdv100ViewProps> = ({
 
   const handleUpdateOrderStatus = async (order: CommandOrder, nextStatus: CommandOrderStatus) => {
     try {
-      await updateCommandOrder(order.id, { status: nextStatus });
-      await onRefresh();
+      if (practiceMode && practiceHandlers) {
+        practiceHandlers.updateOrder(order.id, { status: nextStatus });
+      } else {
+        await updateCommandOrder(order.id, { status: nextStatus });
+        await onRefresh();
+      }
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : 'Befehlsstatus konnte nicht geändert werden.');
     }
@@ -746,10 +818,14 @@ export const Fwdv100View: React.FC<Fwdv100ViewProps> = ({
 
   const handleSaveOrderFeedback = async (orderId: string) => {
     try {
-      await updateCommandOrder(orderId, { feedback: feedbackDraft.trim() });
+      if (practiceMode && practiceHandlers) {
+        practiceHandlers.updateOrder(orderId, { feedback: feedbackDraft.trim() });
+      } else {
+        await updateCommandOrder(orderId, { feedback: feedbackDraft.trim() });
+        await onRefresh();
+      }
       setEditingFeedbackId(null);
       setFeedbackDraft('');
-      await onRefresh();
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : 'Rückmeldung konnte nicht gespeichert werden.');
     }
@@ -757,8 +833,12 @@ export const Fwdv100View: React.FC<Fwdv100ViewProps> = ({
 
   const handleDeleteOrder = async (orderId: string) => {
     try {
-      await deleteCommandOrder(orderId);
-      await onRefresh();
+      if (practiceMode && practiceHandlers) {
+        practiceHandlers.deleteOrder(orderId);
+      } else {
+        await deleteCommandOrder(orderId);
+        await onRefresh();
+      }
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : 'Befehl konnte nicht gelöscht werden.');
     }
