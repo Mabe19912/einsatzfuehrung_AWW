@@ -63,6 +63,8 @@ interface DashboardViewProps {
   onOpenIncidentOnMap: (incident: IncidentReport) => void;
   onExportFallbackPdf: (incidentId?: string) => void;
   onPrintFallback: (incidentId?: string) => void;
+  onOpenHandoverBriefing?: (incidentId?: string) => void;
+  onOpenElwMonitor?: () => void;
 }
 
 const CATEGORY_LABELS: Record<AnnouncementCategory, string> = {
@@ -103,6 +105,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenIncidentOnMap,
   onExportFallbackPdf,
   onPrintFallback,
+  onOpenHandoverBriefing,
+  onOpenElwMonitor,
 }) => {
   const [now, setNow] = useState(() => new Date());
   const [showNewNotice, setShowNewNotice] = useState(false);
@@ -439,6 +443,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               >
                 MANV / RD
               </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('asue')}
+                className="text-slate-400 hover:text-white whitespace-nowrap"
+              >
+                REGIS 300
+              </button>
             </div>
           </div>
 
@@ -478,19 +489,37 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="p-5 flex flex-col justify-between gap-3">
             <div className="space-y-1">
               <div className="text-[11px] font-mono-tabular font-semibold text-sky-400">04</div>
-              <div className="text-sm font-semibold text-white">Analog sichern</div>
+              <div className="text-sm font-semibold text-white">Übergabe &amp; ELW</div>
               <p className="text-xs text-slate-400 leading-relaxed">
-                Aktuelle Lagekarte und Übersicht als PDF speichern oder direkt drucken.
+                60-Sek.-Übergabe-Briefing, ELW-Monitor oder druckfertiges PDF abrufen.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3 text-xs">
+              {onOpenHandoverBriefing && (
+                <button
+                  type="button"
+                  onClick={() => onOpenHandoverBriefing(primaryIncidentId)}
+                  className="font-semibold text-sky-400 hover:text-sky-300 whitespace-nowrap"
+                >
+                  Übergabe
+                </button>
+              )}
+              {onOpenElwMonitor && (
+                <button
+                  type="button"
+                  onClick={onOpenElwMonitor}
+                  className="text-slate-300 hover:text-white whitespace-nowrap"
+                >
+                  ELW-Monitor
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => onExportFallbackPdf(primaryIncidentId)}
-                className="inline-flex items-center gap-1 font-semibold text-sky-400 hover:text-sky-300 whitespace-nowrap"
+                className="inline-flex items-center gap-1 text-slate-300 hover:text-white whitespace-nowrap"
               >
                 <FileDown className="w-3.5 h-3.5" />
-                PDF-Export
+                PDF
               </button>
               <button
                 type="button"

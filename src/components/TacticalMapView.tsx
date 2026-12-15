@@ -11,7 +11,9 @@ import {
   ClipboardList,
   Compass,
   Crosshair,
+  Droplets,
   Eraser,
+  ExternalLink,
   FileDown,
   FilePlus2,
   FileText,
@@ -19,18 +21,25 @@ import {
   GripVertical,
   Hand,
   HeartPulse,
+  History,
   Hospital,
   Layers,
   Link2,
   Map as MapIcon,
+  Monitor,
+  Pause,
   PenTool,
+  PictureInPicture2,
+  Play,
   Plus,
   Printer,
   Radar,
   Radio,
   RotateCcw,
+  Ruler,
   Save,
   Search,
+  Shield,
   Trash2,
   Truck,
   Undo2,
@@ -108,6 +117,22 @@ import { ManvTriageBar } from './ManvTriageBar';
 import { getSymbolTypeForStructure } from './Fwdv100View';
 import { PageHeader } from './PageHeader';
 
+export interface TacticalMapPracticeHandlers {
+  createIncident: (
+    payload: Omit<IncidentReport, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
+  ) => string;
+  updateIncident: (id: string, patch: Partial<IncidentReport>) => void;
+  createMarker: (
+    payload: Omit<TacticalMarker, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
+  ) => string;
+  updateMarker: (id: string, patch: Partial<TacticalMarker>) => void;
+  deleteMarker: (id: string) => void;
+  createDrawing: (
+    payload: Omit<MapDrawing, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
+  ) => string;
+  deleteDrawing: (id: string) => void;
+}
+
 interface TacticalMapViewProps {
   mapVariant?: 'standard' | 'manv';
   currentUser: UserProfile;
@@ -128,6 +153,14 @@ interface TacticalMapViewProps {
   onOpenIncidentNote?: (incidentId: string) => void;
   onExportFallbackPdf?: (incidentId?: string) => void;
   onPrintFallback?: (incidentId?: string) => void;
+  practiceMode?: boolean;
+  practiceHandlers?: TacticalMapPracticeHandlers;
+  floatingMode?: boolean;
+  standaloneMode?: boolean;
+  onDetachToWindow?: () => void;
+  onOpenElwMonitor?: () => void;
+  onOpenHandoverBriefing?: (incidentId?: string) => void;
+  onOpenRegis300?: () => void;
 }
 
 const RAW_GOOGLE_MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '').trim();
@@ -174,6 +207,42 @@ function inferKeywordFromSymbol(symbolType: string): string {
   if (symbolType === 'THL' || symbolType === 'SPERRUNG') return INCIDENT_KEYWORDS[6];
   if (symbolType === 'DLRG' || symbolType === 'OW') return INCIDENT_KEYWORDS[8];
   return INCIDENT_KEYWORDS[5];
+}
+
+function haversineMeters(a: DrawingPoint, b: DrawingPoint): number {
+  const R = 6371000;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const lat1 = toRad(a.lat);
+  const lat2 = toRad(b.lat);
+  const h =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}
+
+function calcPolylineMeters(points: DrawingPoint[]): number {
+  if (points.length < 2) return 0;
+  let total = 0;
+  for (let i = 1; i < points.length; i++) {
+    total += haversineMeters(points[i - 1], points[i]);
+  }
+  return total;
+}
+
+function extractCreatedAtMs(raw: unknown, fallbackIndex: number): number {
+  if (raw && typeof raw === 'object') {
+    const rec = raw as { seconds?: number; toMillis?: () => number };
+    if (typeof rec.toMillis === 'function') return rec.toMillis();
+    if (typeof rec.seconds === 'number') return rec.seconds * 1000;
+  }
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  if (typeof raw === 'string') {
+    const parsed = Date.parse(raw);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  return fallbackIndex * 1000;
 }
 
 const CameraController: React.FC<{
@@ -373,10 +442,30 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
   onOpenIncidentNote,
   onExportFallbackPdf,
   onPrintFallback,
+  practiceMode = false,
+  practiceHandlers,
+  floatingMode = false,
+  standaloneMode = false,
+  onDetachToWindow,
+  onOpenElwMonitor,
+  onOpenHandoverBriefing,
+  onOpenRegis300,
 }) => {
   const isManv = mapVariant === 'manv';
   const isAdmin = currentUser.role === 'amtswehrfuehrer';
   const isWarnowWest = activeTenant.id === DEFAULT_TENANT_ID;
+  const secondMonitorHref = `?popout=${isManv ? 'manvMap' : 'map'}&tenant=${encodeURIComponent(
+    activeTenant.id
+  )}${practiceMode ? '&practice=1' : ''}`;
+
+  // Hose-Line Distance & Water Supply Calculator state
+  const [measureMode, setMeasureMode] = useState(false);
+  const [measurePoints, setMeasurePoints] = useState<DrawingPoint[]>([]);
+
+  // Chronological Replay Timeline state
+  const [replayOpen, setReplayOpen] = useState(false);
+  const [replayPlaying, setReplayPlaying] = useState(false);
+  const [replayStep, setReplayStep] = useState(0);
 
   const [surfaceMode, setSurfaceMode] = useState<'map' | 'whiteboard'>('map');
   const [showWhiteboardGrid, setShowWhiteboardGrid] = useState(true);
@@ -616,7 +705,10 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         sharedTenantIds: [],
       };
 
-      const newId = await createIncident(currentUser.uid, payload);
+      const newId =
+        practiceMode && practiceHandlers
+          ? practiceHandlers.createIncident(payload)
+          : await createIncident(currentUser.uid, payload);
       const createdObj: IncidentReport = {
         id: newId,
         ...payload,
@@ -637,6 +729,8 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
       isManv,
       isWarnowWest,
       placementScope,
+      practiceHandlers,
+      practiceMode,
     ]
   );
 
@@ -669,12 +763,19 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
       };
       localIncidentShadowRef.current[inc.id] = updatedShadow;
 
-      await updateIncident(inc.id, {
-        summary: nextSummary,
-        involvedVehicles: nextVehicles,
-      });
+      if (practiceMode && practiceHandlers) {
+        practiceHandlers.updateIncident(inc.id, {
+          summary: nextSummary,
+          involvedVehicles: nextVehicles,
+        });
+      } else {
+        await updateIncident(inc.id, {
+          summary: nextSummary,
+          involvedVehicles: nextVehicles,
+        });
+      }
     },
-    []
+    [practiceHandlers, practiceMode]
   );
 
   const handleCreateLagekarteSubmit = async (e: React.FormEvent) => {
@@ -728,7 +829,10 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         sharedTenantIds: [],
       };
 
-      const newId = await createIncident(currentUser.uid, payload);
+      const newId =
+        practiceMode && practiceHandlers
+          ? practiceHandlers.createIncident(payload)
+          : await createIncident(currentUser.uid, payload);
       localIncidentShadowRef.current[newId] = {
         id: newId,
         ...payload,
@@ -739,7 +843,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
       setNewMapModalOpen(false);
       setNewMapTitle('');
       setNewMapLocation('');
-      await onRefresh();
+      if (!practiceMode) await onRefresh();
       flashNotice(`Neue Lagekarte & Einsatznotiz ${nextNum} erstellt und gekoppelt.`);
     } finally {
       setCreatingLagekarte(false);
@@ -786,7 +890,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
           activeTenant.id
         );
 
-        const newId = await createTacticalMarker(currentUser.uid, {
+        const markerPayload = {
           symbolType: sym.type,
           category: sym.category,
           label,
@@ -796,13 +900,18 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
           lng: Number(lng.toFixed(6)),
           rotation: 0,
           brigadeId: targetBrigade,
-          scope: isWarnowWest ? placementScope : 'amt',
+          scope: isWarnowWest ? placementScope : ('amt' as WorkScope),
           incidentId: linkedInc.id,
           tenantId: activeTenant.id,
           sharedTenantIds: markerShared,
-        });
+        };
 
-        if (sharedGrew && (ownerTenantId === activeTenant.id || isAdmin)) {
+        const newId =
+          practiceMode && practiceHandlers
+            ? practiceHandlers.createMarker(markerPayload)
+            : await createTacticalMarker(currentUser.uid, markerPayload);
+
+        if (!practiceMode && sharedGrew && (ownerTenantId === activeTenant.id || isAdmin)) {
           localIncidentShadowRef.current[linkedInc.id] = {
             ...linkedInc,
             sharedTenantIds: nextShared,
@@ -822,7 +931,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         await logDetailIntoIncident(linkedInc, detailText, vehicleToAdd);
 
         setPlacingPayload(null);
-        await onRefresh();
+        if (!practiceMode) await onRefresh();
         setSelectedDrawingId(null);
         setSelectedMarkerId(newId);
         setEditLabel(label);
@@ -854,6 +963,8 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
       logDetailIntoIncident,
       onRefresh,
       placementScope,
+      practiceHandlers,
+      practiceMode,
       vehicles,
     ]
   );
@@ -861,7 +972,15 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
   const handleMapClick = async (ev: MapMouseEvent) => {
     if (penMode) return;
     const latLng = ev.detail.latLng;
-    if (!placingPayload || !latLng) return;
+    if (!latLng) return;
+    if (measureMode) {
+      setMeasurePoints((pts) => [
+        ...pts,
+        { lat: Number(latLng.lat.toFixed(6)), lng: Number(latLng.lng.toFixed(6)) },
+      ]);
+      return;
+    }
+    if (!placingPayload) return;
     await placePayloadAtCoords(placingPayload, latLng.lat, latLng.lng);
   };
 
@@ -963,7 +1082,11 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
     async (marker: TacticalMarker, nextLat: number, nextLng: number) => {
       setSavingMarker(true);
       try {
-        await updateTacticalMarker(marker.id, { lat: nextLat, lng: nextLng });
+        if (practiceMode && practiceHandlers) {
+          practiceHandlers.updateMarker(marker.id, { lat: nextLat, lng: nextLng });
+        } else {
+          await updateTacticalMarker(marker.id, { lat: nextLat, lng: nextLng });
+        }
         if (marker.incidentId) {
           const linked =
             incidentsRef.current.find((i) => i.id === marker.incidentId) ||
@@ -980,12 +1103,12 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
             );
           }
         }
-        await onRefresh();
+        if (!practiceMode) await onRefresh();
       } finally {
         setSavingMarker(false);
       }
     },
-    [flashNotice, logDetailIntoIncident, onRefresh]
+    [flashNotice, logDetailIntoIncident, onRefresh, practiceHandlers, practiceMode]
   );
 
   const handleMarkerDragEnd = async (
@@ -1072,23 +1195,28 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         activeTenant.id
       );
 
-      await createMapDrawing(currentUser.uid, {
+      const drawingPayload = {
         points,
         color: penColor,
         strokeWeight: penWidth,
         label,
         brigadeId: targetBrigade,
-        scope: isWarnowWest ? placementScope : 'amt',
+        scope: isWarnowWest ? placementScope : ('amt' as WorkScope),
         incidentId: linkedInc.id,
         tenantId: activeTenant.id,
         sharedTenantIds: drawingShared,
-      });
+      };
+      if (practiceMode && practiceHandlers) {
+        practiceHandlers.createDrawing(drawingPayload);
+      } else {
+        await createMapDrawing(currentUser.uid, drawingPayload);
+      }
 
       await logDetailIntoIncident(
         linkedInc,
         `[Lagekarte · Skizze] ${label} eingezeichnet (${points.length} Punkte, Start ${points[0].lat.toFixed(5)}, ${points[0].lng.toFixed(5)})`
       );
-      await onRefresh();
+      if (!practiceMode) await onRefresh();
       flashNotice(`Skizze gespeichert und in Einsatznotiz ${linkedInc.incidentNumber} dokumentiert.`);
     } finally {
       setSavingDrawing(false);
@@ -1106,13 +1234,18 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         ? `${cleanEditNotes} ${encodeVehicleIdTag(existingTagId)}`.trim().slice(0, 500)
         : cleanEditNotes.slice(0, 500);
 
-      await updateTacticalMarker(selectedMarker.id, {
+      const markerPatch = {
         label: editLabel,
         callSign: editCallSign,
         notes: persistedNotes,
         rotation: editRotation,
         scope: editScope,
-      });
+      };
+      if (practiceMode && practiceHandlers) {
+        practiceHandlers.updateMarker(selectedMarker.id, markerPatch);
+      } else {
+        await updateTacticalMarker(selectedMarker.id, markerPatch);
+      }
       if (selectedMarker.incidentId) {
         const linked =
           incidentsRef.current.find((i) => i.id === selectedMarker.incidentId) ||
@@ -1130,7 +1263,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
           flashNotice(`Details in Einsatznotiz ${linked.incidentNumber} aktualisiert.`);
         }
       }
-      await onRefresh();
+      if (!practiceMode) await onRefresh();
     } finally {
       setSavingMarker(false);
     }
@@ -1140,7 +1273,11 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
     const target = markers.find((m) => m.id === id);
     setSavingMarker(true);
     try {
-      await deleteTacticalMarker(id);
+      if (practiceMode && practiceHandlers) {
+        practiceHandlers.deleteMarker(id);
+      } else {
+        await deleteTacticalMarker(id);
+      }
       if (target?.incidentId) {
         const linked =
           incidentsRef.current.find((i) => i.id === target.incidentId) ||
@@ -1155,7 +1292,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         }
       }
       setSelectedMarkerId(null);
-      await onRefresh();
+      if (!practiceMode) await onRefresh();
     } finally {
       setSavingMarker(false);
     }
@@ -1186,9 +1323,13 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
   const handleDeleteDrawing = async (id: string) => {
     setSavingDrawing(true);
     try {
-      await deleteMapDrawing(id);
+      if (practiceMode && practiceHandlers) {
+        practiceHandlers.deleteDrawing(id);
+      } else {
+        await deleteMapDrawing(id);
+      }
       if (selectedDrawingId === id) setSelectedDrawingId(null);
-      await onRefresh();
+      if (!practiceMode) await onRefresh();
     } finally {
       setSavingDrawing(false);
     }
@@ -1206,9 +1347,13 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
     if (deletable.length === 0) return;
     setSavingDrawing(true);
     try {
-      await Promise.all(deletable.map((d) => deleteMapDrawing(d.id)));
+      if (practiceMode && practiceHandlers) {
+        deletable.forEach((d) => practiceHandlers.deleteDrawing(d.id));
+      } else {
+        await Promise.all(deletable.map((d) => deleteMapDrawing(d.id)));
+      }
       setSelectedDrawingId(null);
-      await onRefresh();
+      if (!practiceMode) await onRefresh();
     } finally {
       setSavingDrawing(false);
     }
@@ -1353,10 +1498,15 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
       if (clearData) {
         const markersToDelete = filteredMarkers.filter(canDeleteMarker);
         const drawingsToDelete = filteredDrawings.filter(canDeleteDrawing);
-        await Promise.all([
-          ...markersToDelete.map((m) => deleteTacticalMarker(m.id)),
-          ...drawingsToDelete.map((d) => deleteMapDrawing(d.id)),
-        ]);
+        if (practiceMode && practiceHandlers) {
+          markersToDelete.forEach((m) => practiceHandlers.deleteMarker(m.id));
+          drawingsToDelete.forEach((d) => practiceHandlers.deleteDrawing(d.id));
+        } else {
+          await Promise.all([
+            ...markersToDelete.map((m) => deleteTacticalMarker(m.id)),
+            ...drawingsToDelete.map((d) => deleteMapDrawing(d.id)),
+          ]);
+        }
         if (activeIncident && (markersToDelete.length > 0 || drawingsToDelete.length > 0)) {
           await logDetailIntoIncident(
             activeIncident,
@@ -1374,7 +1524,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
           nonce: Date.now(),
         });
         setResetConfirmOpen(false);
-        await onRefresh();
+        if (!practiceMode) await onRefresh();
         flashNotice(
           `Lagekarte zurückgesetzt (${markersToDelete.length} Zeichen und ${drawingsToDelete.length} Skizzen entfernt).`
         );
@@ -1547,105 +1697,264 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         customNotes: `Fahrzeug/Einsatzmittel: ${effectiveCatalogType}`,
       };
 
+  // Chronological Replay Timeline (markers + drawings sorted by createdAt)
+  const timelineEvents = useMemo(() => {
+    const items: { id: string; kind: 'marker' | 'drawing'; label: string; ts: number }[] = [
+      ...filteredMarkers.map((m, idx) => ({
+        id: m.id,
+        kind: 'marker' as const,
+        label: m.callSign ? `${m.label} (${m.callSign})` : m.label,
+        ts: extractCreatedAtMs(m.createdAt, idx + 1),
+      })),
+      ...filteredDrawings.map((d, idx) => ({
+        id: d.id,
+        kind: 'drawing' as const,
+        label: d.label || 'Freihandskizze',
+        ts: extractCreatedAtMs(d.createdAt, filteredMarkers.length + idx + 1),
+      })),
+    ];
+    return items.sort((a, b) => a.ts - b.ts);
+  }, [filteredMarkers, filteredDrawings]);
+
+  useEffect(() => {
+    if (replayOpen) {
+      setReplayStep((cur) =>
+        cur === 0 || cur > timelineEvents.length ? timelineEvents.length : cur
+      );
+    } else {
+      setReplayPlaying(false);
+    }
+  }, [replayOpen, timelineEvents.length]);
+
+  useEffect(() => {
+    if (!replayOpen || !replayPlaying) return;
+    const t = window.setInterval(() => {
+      setReplayStep((cur) => {
+        if (cur >= timelineEvents.length) {
+          setReplayPlaying(false);
+          return timelineEvents.length;
+        }
+        return cur + 1;
+      });
+    }, 950);
+    return () => window.clearInterval(t);
+  }, [replayOpen, replayPlaying, timelineEvents.length]);
+
+  const { visibleMarkers, visibleDrawings } = useMemo(() => {
+    if (!replayOpen || timelineEvents.length === 0) {
+      return { visibleMarkers: filteredMarkers, visibleDrawings: filteredDrawings };
+    }
+    const allowedIds = new Set(timelineEvents.slice(0, replayStep).map((e) => e.id));
+    return {
+      visibleMarkers: filteredMarkers.filter((m) => allowedIds.has(m.id)),
+      visibleDrawings: filteredDrawings.filter((d) => allowedIds.has(d.id)),
+    };
+  }, [replayOpen, replayStep, timelineEvents, filteredMarkers, filteredDrawings]);
+
+  // Live Water Supply & Bound Force Balance on Visible Map
+  const liveResourceBalance = useMemo(() => {
+    const visibleBoundMap = buildBoundMarkersMap(vehicles, visibleMarkers);
+    const boundList = vehicles.filter((v) => visibleBoundMap.has(v.id));
+    return boundList.reduce(
+      (acc, v) => ({
+        vehicleCount: acc.vehicleCount + 1,
+        waterLiters: acc.waterLiters + (Number(v.waterLiters) || 0),
+        foamLiters: acc.foamLiters + (Number(v.foamLiters) || 0),
+        paCount: acc.paCount + (Number(v.paCount) || 0),
+      }),
+      { vehicleCount: 0, waterLiters: 0, foamLiters: 0, paCount: 0 }
+    );
+  }, [vehicles, visibleMarkers]);
+
+  // Hose-Line Distance & Pump Calculation (B-Schlauch 20 m + 10% Reserve, Verstärkerpumpe alle 500 m)
+  const measureMeters = useMemo(() => Math.round(calcPolylineMeters(measurePoints)), [measurePoints]);
+  const requiredBHoses = measureMeters > 0 ? Math.ceil((measureMeters * 1.1) / 20) : 0;
+  const recommendedPumps = measureMeters > 0 ? Math.max(1, Math.ceil(measureMeters / 500)) : 0;
+  const boosterPumps = Math.max(0, recommendedPumps - 1);
+
+  const handleLogMeasureToIncident = async () => {
+    if (measurePoints.length < 2) return;
+    const targetInc =
+      activeIncident ||
+      (await ensureLinkedIncident(
+        measurePoints[0].lat,
+        measurePoints[0].lng,
+        `Förderstrecke ${measureMeters} m`,
+        'B_LEITUNG'
+      ));
+    await logDetailIntoIncident(
+      targetInc,
+      `[Förderstrecke] ${measureMeters} m gemessen · Bedarf: ca. ${requiredBHoses} B-Schläuche (inkl. 10% Reserve), ${recommendedPumps} Pumpe(n) (${boosterPumps} Verstärkerpumpe(n))`
+    );
+    if (!practiceMode) await onRefresh();
+    flashNotice(`Förderstrecke (${measureMeters} m · ${requiredBHoses} B-Schläuche) in Einsatznotiz protokolliert.`);
+  };
+
   return (
     <div className="space-y-4">
-      <PageHeader
-        kicker={
-          isManv
-            ? `Rettungsdienst & Katastrophenschutz · ${activeTenant.name}`
-            : `Taktische Lageführung (DV 102) · ${activeTenant.name}`
-        }
-        title={
-          isManv
-            ? `MANV- & Rettungsdienst-Lagekarte · ${activeTenant.name}`
-            : `Lagekarte · ${activeTenant.name}`
-        }
-        subtitle={
-          isManv
-            ? 'Raumordnung für MANV- und Großlagen mit Sichtungstafel, KatS/SEG-Einheiten, Medical Task Force (MTF) und Zielkrankenhäusern.'
-            : 'Ziehen Sie Zeichen, Fahrzeuge oder Skizzen auf Karte, Satellit oder Weißes Blatt — alle Einträge werden automatisch mit der Einsatznotiz gekoppelt.'
-        }
-        guideSteps={
-          isManv
-            ? [
-                {
-                  title: 'MANV-Lage & Sichtungszahlen führen',
-                  detail: 'Legen Sie oben eine MANV-Lage an und pflegen Sie SK I–IV direkt in der Sichtungstafel über der Karte.',
-                },
-                {
-                  title: 'RD-, KatS- & MTF-Kräfte setzen',
-                  detail: 'Ziehen Sie ELW, BHP 50, Behandlungsplätze, SEG- und MTF-Fahrzeuge per Drag & Drop oder Klick auf die Karte.',
-                },
-                {
-                  title: 'Kliniken & Analog-Export nutzen',
-                  detail: 'Blenden Sie Zielkrankenhäuser ein und sichern Sie die Lage jederzeit per PDF-Export oder Direktdruck.',
-                },
-              ]
-            : [
-                {
-                  title: 'Lage oder Ansicht wählen',
-                  detail: 'Wählen Sie unten eine bestehende Einsatznotiz oder legen Sie mit „Neue Lagekarte“ eine frische Lage an.',
-                },
-                {
-                  title: 'Zeichen & Fahrzeuge platzieren',
-                  detail: 'Ziehen Sie ein Symbol oder Fahrzeug aus der linken Palette auf die Karte — oder klicken Sie es an und tippen Sie auf die Zielstelle.',
-                },
-                {
-                  title: 'Weißes Blatt & PDF-Rückfall',
-                  detail: 'Über der Karte wechseln Sie mit einem Klick zwischen Karte und Weißem Blatt; oben speichern Sie jederzeit ein druckfertiges PDF.',
-                },
-              ]
-        }
-        actions={
-          <>
-            <button
-              type="button"
-              onClick={() => {
-                setResetConfirmOpen(false);
-                setNewMapModalOpen((o) => !o);
-              }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-500 text-white transition-colors whitespace-nowrap"
-            >
-              <FilePlus2 className="w-3.5 h-3.5" />
-              {isManv ? 'Neue MANV-Lage' : 'Neue Lagekarte'}
-            </button>
-
-            {onExportFallbackPdf && (
+      {!floatingMode && (
+        <PageHeader
+          kicker={
+            isManv
+              ? `Rettungsdienst & Katastrophenschutz · ${activeTenant.name}`
+              : `Taktische Lageführung (DV 102) · ${activeTenant.name}`
+          }
+          title={
+            isManv
+              ? `MANV- & Rettungsdienst-Lagekarte · ${activeTenant.name}`
+              : `Lagekarte · ${activeTenant.name}`
+          }
+          subtitle={
+            isManv
+              ? 'Raumordnung für MANV- und Großlagen mit Sichtungstafel, KatS/SEG-Einheiten, Medical Task Force (MTF) und Zielkrankenhäusern.'
+              : 'Ziehen Sie Zeichen, Fahrzeuge oder Skizzen auf Karte, Satellit oder Weißes Blatt — alle Einträge werden automatisch mit der Einsatznotiz gekoppelt.'
+          }
+          guideSteps={
+            isManv
+              ? [
+                  {
+                    title: 'MANV-Lage & Sichtungszahlen führen',
+                    detail: 'Legen Sie oben eine MANV-Lage an und pflegen Sie SK I–IV direkt in der Sichtungstafel über der Karte.',
+                  },
+                  {
+                    title: 'RD-, KatS- & MTF-Kräfte setzen',
+                    detail: 'Ziehen Sie ELW, BHP 50, Behandlungsplätze, SEG- und MTF-Fahrzeuge per Drag & Drop oder Klick auf die Karte.',
+                  },
+                  {
+                    title: 'Extra-Fenster & 2. Monitor nutzen',
+                    detail: 'Lösen Sie die Lagekarte in ein frei verschiebbares Fenster oder öffnen Sie sie direkt auf einem 2. Monitor.',
+                  },
+                ]
+              : [
+                  {
+                    title: 'Lage oder Ansicht wählen',
+                    detail: 'Wählen Sie unten eine bestehende Einsatznotiz oder legen Sie mit „Neue Lagekarte“ eine frische Lage an.',
+                  },
+                  {
+                    title: 'Förderstrecke, Replay & Zeichen',
+                    detail: 'Ziehen Sie Symbole & Fahrzeuge auf die Karte, messen Sie B-Förderstrecken live oder spielen Sie den Einsatzverlauf chronologisch ab.',
+                  },
+                  {
+                    title: 'Extra-Fenster & 2. Monitor',
+                    detail: 'Verschieben Sie die Lagekarte als freies Fenster neben REGIS 300 / FwDV 100 oder öffnen Sie sie direkt auf einem 2. Bildschirm.',
+                  },
+                ]
+          }
+          actions={
+            <>
               <button
                 type="button"
-                onClick={() =>
-                  onExportFallbackPdf(
-                    incidentFilter !== 'all' && incidentFilter !== 'infra'
-                      ? incidentFilter
-                      : undefined
-                  )
-                }
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg bg-[#0b1224] text-slate-100 border border-slate-800 hover:border-slate-700 hover:bg-[#121d38] transition-colors whitespace-nowrap"
+                onClick={() => {
+                  setResetConfirmOpen(false);
+                  setNewMapModalOpen((o) => !o);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-500 text-white transition-colors whitespace-nowrap"
               >
-                <FileDown className="w-3.5 h-3.5 text-rose-400" />
-                PDF-Export
+                <FilePlus2 className="w-3.5 h-3.5" />
+                {isManv ? 'Neue MANV-Lage' : 'Neue Lagekarte'}
               </button>
-            )}
 
-            {onPrintFallback && (
-              <button
-                type="button"
-                onClick={() =>
-                  onPrintFallback(
-                    incidentFilter !== 'all' && incidentFilter !== 'infra'
-                      ? incidentFilter
-                      : undefined
-                  )
-                }
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg bg-[#0b1224] text-slate-100 border border-slate-800 hover:border-slate-700 hover:bg-[#121d38] transition-colors whitespace-nowrap"
-              >
-                <Printer className="w-3.5 h-3.5 text-slate-300" />
-                Drucken
-              </button>
-            )}
-          </>
-        }
-      />
+              {onDetachToWindow && !standaloneMode && (
+                <button
+                  type="button"
+                  onClick={onDetachToWindow}
+                  title="Lagekarte in ein frei verschiebbares Extra-Fenster lösen"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-[#0f1930] text-sky-200 border border-blue-500/40 hover:bg-[#162544] transition-colors whitespace-nowrap"
+                >
+                  <PictureInPicture2 className="w-3.5 h-3.5 text-sky-400" />
+                  In Extra-Fenster lösen
+                </button>
+              )}
+
+              {!standaloneMode && (
+                <a
+                  href={secondMonitorHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Lagekarte in eigenem Fenster für 2. Monitor / Beamer öffnen"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg bg-[#0b1224] text-slate-100 border border-slate-800 hover:border-slate-700 hover:bg-[#121d38] transition-colors whitespace-nowrap"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 text-sky-400" />
+                  2. Monitor
+                </a>
+              )}
+
+              {onOpenElwMonitor && !standaloneMode && (
+                <button
+                  type="button"
+                  onClick={onOpenElwMonitor}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg bg-[#0b1224] text-slate-100 border border-slate-800 hover:border-slate-700 hover:bg-[#121d38] transition-colors whitespace-nowrap"
+                >
+                  <Monitor className="w-3.5 h-3.5 text-emerald-400" />
+                  ELW-Monitor
+                </button>
+              )}
+
+              {onOpenHandoverBriefing && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenHandoverBriefing(
+                      incidentFilter !== 'all' && incidentFilter !== 'infra'
+                        ? incidentFilter
+                        : undefined
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg bg-[#0b1224] text-slate-100 border border-slate-800 hover:border-slate-700 hover:bg-[#121d38] transition-colors whitespace-nowrap"
+                >
+                  <ClipboardList className="w-3.5 h-3.5 text-amber-400" />
+                  Übergabe
+                </button>
+              )}
+
+              {onOpenRegis300 && !standaloneMode && (
+                <button
+                  type="button"
+                  onClick={onOpenRegis300}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg bg-[#0b1224] text-slate-100 border border-slate-800 hover:border-slate-700 hover:bg-[#121d38] transition-colors whitespace-nowrap"
+                >
+                  <Shield className="w-3.5 h-3.5 text-sky-400" />
+                  REGIS 300
+                </button>
+              )}
+
+              {onExportFallbackPdf && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onExportFallbackPdf(
+                      incidentFilter !== 'all' && incidentFilter !== 'infra'
+                        ? incidentFilter
+                        : undefined
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg bg-[#0b1224] text-slate-100 border border-slate-800 hover:border-slate-700 hover:bg-[#121d38] transition-colors whitespace-nowrap"
+                >
+                  <FileDown className="w-3.5 h-3.5 text-rose-400" />
+                  PDF
+                </button>
+              )}
+
+              {onPrintFallback && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onPrintFallback(
+                      incidentFilter !== 'all' && incidentFilter !== 'infra'
+                        ? incidentFilter
+                        : undefined
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg bg-[#0b1224] text-slate-100 border border-slate-800 hover:border-slate-700 hover:bg-[#121d38] transition-colors whitespace-nowrap"
+                >
+                  <Printer className="w-3.5 h-3.5 text-slate-300" />
+                  Drucken
+                </button>
+              )}
+            </>
+          }
+        />
+      )}
 
       {/* Clean Map Scope & Overlay Bar */}
       <div className="bg-[#0b1224] border border-slate-800/90 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
@@ -1712,6 +2021,36 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
           <button
             type="button"
             onClick={() => {
+              setPenMode(false);
+              setPlacingPayload(null);
+              setMeasureMode((m) => !m);
+            }}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
+              measureMode
+                ? 'bg-sky-600 text-white border-sky-400'
+                : 'bg-[#060b16] text-slate-300 border-slate-800 hover:border-slate-700'
+            }`}
+          >
+            <Ruler className="w-3.5 h-3.5" />
+            Förderstrecke
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setReplayOpen((r) => !r)}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
+              replayOpen
+                ? 'bg-indigo-600 text-white border-indigo-400'
+                : 'bg-[#060b16] text-slate-300 border-slate-800 hover:border-slate-700'
+            }`}
+          >
+            <History className="w-3.5 h-3.5" />
+            Zeitverlauf
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
               setNewMapModalOpen(false);
               setResetConfirmOpen((o) => !o);
             }}
@@ -1726,6 +2065,183 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Live Bound Force & Tank Water Balance Strip */}
+      {liveResourceBalance.vehicleCount > 0 && (
+        <div className="bg-[#0b1224] border border-slate-800/90 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span className="font-semibold text-sky-400 inline-flex items-center gap-1.5">
+              <Droplets className="w-3.5 h-3.5" />
+              Kräfte- &amp; Löschwasserbilanz (auf Karte):
+            </span>
+            <span className="font-mono-tabular text-white font-semibold">
+              {liveResourceBalance.vehicleCount} gebundene Fzg.
+            </span>
+            <span className="text-slate-600" aria-hidden="true">·</span>
+            <span className="font-mono-tabular text-sky-300 font-semibold">
+              {liveResourceBalance.waterLiters.toLocaleString('de-DE')} L Tankwasser
+            </span>
+            <span className="text-slate-600" aria-hidden="true">·</span>
+            <span className="font-mono-tabular text-slate-200">
+              {liveResourceBalance.foamLiters.toLocaleString('de-DE')} L Schaum
+            </span>
+            <span className="text-slate-600" aria-hidden="true">·</span>
+            <span className="font-mono-tabular text-emerald-300">
+              {liveResourceBalance.paCount} PA gesamt
+            </span>
+          </div>
+          {!measureMode && (
+            <button
+              type="button"
+              onClick={() => {
+                setPenMode(false);
+                setPlacingPayload(null);
+                setMeasureMode(true);
+              }}
+              className="text-sky-400 hover:text-sky-300 font-medium whitespace-nowrap"
+            >
+              Förderstrecke messen →
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Interactive Hose-Line Distance & Pump Calculator Bar */}
+      {(measureMode || measurePoints.length > 0) && (
+        <div className="bg-[#081529] border border-sky-500/50 rounded-xl px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="font-bold text-sky-300 inline-flex items-center gap-1.5">
+                <Ruler className="w-3.5 h-3.5" />
+                Förderstrecken- &amp; Löschwasser-Rechner
+              </span>
+              <span className="font-mono-tabular text-white font-bold">
+                {measureMeters.toLocaleString('de-DE')} m
+              </span>
+              <span className="text-slate-500" aria-hidden="true">·</span>
+              <span className="font-mono-tabular text-sky-200">
+                Bedarf: <strong>{requiredBHoses} B-Schläuche</strong> (20 m + 10% Res.)
+              </span>
+              <span className="text-slate-500" aria-hidden="true">·</span>
+              <span className="font-mono-tabular text-amber-300">
+                Pumpen (800 L/min): <strong>{recommendedPumps} gesamt</strong> ({boosterPumps} Verstärker)
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-400">
+              {measureMode
+                ? 'Klicken Sie nacheinander auf Entnahmestelle, Wegpunkte und Brandstelle auf der Karte.'
+                : 'Messung pausiert — aktivieren Sie „Förderstrecke“ zum Ergänzen weiterer Punkte.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {measurePoints.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setMeasurePoints((pts) => pts.slice(0, -1))}
+                className="px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-[#0b1224] border border-slate-700 hover:bg-[#121d38] rounded-lg whitespace-nowrap"
+              >
+                Punkt zurück
+              </button>
+            )}
+            {measurePoints.length >= 2 && (
+              <button
+                type="button"
+                onClick={() => void handleLogMeasureToIncident()}
+                className="px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg whitespace-nowrap"
+              >
+                In Notiz übernehmen
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setMeasurePoints([]);
+                setMeasureMode(false);
+              }}
+              className="px-2.5 py-1.5 text-xs font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 rounded-lg whitespace-nowrap"
+            >
+              Schließen
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Chronological Replay Timeline Bar */}
+      {replayOpen && (
+        <div className="bg-[#0e1229] border border-indigo-500/50 rounded-xl px-4 py-3 space-y-2.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <History className="w-4 h-4 text-indigo-400 shrink-0" />
+              <span className="font-bold text-white">Lage-Zeitleiste (Einsatzverlauf-Replay)</span>
+              <span className="font-mono-tabular text-indigo-300">
+                Schritt {Math.min(replayStep, timelineEvents.length)} / {timelineEvents.length}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={timelineEvents.length === 0}
+                onClick={() => {
+                  if (replayStep >= timelineEvents.length) setReplayStep(1);
+                  setReplayPlaying((p) => !p);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 rounded-md whitespace-nowrap"
+              >
+                {replayPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                {replayPlaying ? 'Pause' : 'Abspielen'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setReplayPlaying(false);
+                  setReplayStep(timelineEvents.length);
+                }}
+                className="px-2.5 py-1 text-xs font-medium text-slate-300 bg-[#0b1224] border border-slate-700 hover:text-white rounded-md whitespace-nowrap"
+              >
+                Aktueller Stand
+              </button>
+              <button
+                type="button"
+                onClick={() => setReplayOpen(false)}
+                className="p-1 text-slate-400 hover:text-white"
+                aria-label="Zeitleiste schließen"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {timelineEvents.length === 0 ? (
+            <div className="text-slate-400">
+              Noch keine Zeichen oder Skizzen auf dieser Einsatzebene für ein Replay vorhanden.
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              <input
+                type="range"
+                min={0}
+                max={timelineEvents.length}
+                value={Math.min(replayStep, timelineEvents.length)}
+                onChange={(e) => {
+                  setReplayPlaying(false);
+                  setReplayStep(Number(e.target.value));
+                }}
+                className="w-full accent-indigo-500 cursor-pointer"
+                aria-label="Einsatzverlauf Zeitleiste"
+              />
+              <div className="flex items-center justify-between text-[11px] text-slate-400">
+                <span>Alarmierung / Ausgangslage</span>
+                <span className="text-indigo-200 font-medium truncate max-w-md">
+                  {replayStep > 0 && timelineEvents[replayStep - 1]
+                    ? `Zuletzt gesetzt: ${timelineEvents[replayStep - 1].label}`
+                    : 'Ausgangslage (0 Elemente)'}
+                </span>
+                <span>Vollständige Lage ({timelineEvents.length})</span>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Inline New Lagekarte Creator (automatically creates coupled Einsatznotiz) */}
       {newMapModalOpen && (
@@ -2905,7 +3421,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
               onDragOver={handleMapDragOver}
               onDragLeave={handleMapDragLeave}
               onDrop={(e) => void handleMapDrop(e)}
-              className={`relative w-full h-[600px] transition-shadow ${
+              className={`relative w-full ${floatingMode ? 'h-[470px]' : 'h-[600px]'} transition-shadow ${
                 isDragOverMap ? 'ring-2 ring-inset ring-blue-400' : ''
               }`}
             >
@@ -2919,9 +3435,9 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                   penMode={penMode}
                   cameraTarget={cameraTarget}
                   pixelToLatLngRef={pixelToLatLngRef}
-                  drawings={filteredDrawings}
+                  drawings={visibleDrawings}
                   selectedDrawingId={selectedDrawingId}
-                  markers={filteredMarkers}
+                  markers={visibleMarkers}
                   vehicles={vehicles}
                   selectedMarkerId={selectedMarkerId}
                   ownStations={ownStations}
@@ -2932,8 +3448,15 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                   }
                   hospitals={regionalHospitals}
                   showHospitals={surfaceMode === 'whiteboard' ? false : showHospitals}
+                  measureMode={measureMode}
+                  measurePoints={measurePoints}
                   onMapClickCoords={(lat, lng) => {
-                    if (penMode || !placingPayload) return;
+                    if (penMode) return;
+                    if (measureMode) {
+                      setMeasurePoints((pts) => [...pts, { lat, lng }]);
+                      return;
+                    }
+                    if (!placingPayload) return;
                     void placePayloadAtCoords(placingPayload, lat, lng);
                   }}
                   onSelectDrawing={handleSelectDrawing}
@@ -2963,7 +3486,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                     <CameraController target={cameraTarget} />
                     <MapProjectionBridge converterRef={pixelToLatLngRef} />
                     <MapDrawingsLayer
-                      drawings={filteredDrawings}
+                      drawings={visibleDrawings}
                       selectedDrawingId={selectedDrawingId}
                       penMode={penMode}
                       onSelectDrawing={handleSelectDrawing}
@@ -3107,7 +3630,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                       })}
 
                     {/* Placed DIN / DV 102 Tactical Markers & Custom Vehicle Graphics (Draggable + Hover-Only Tooltip) */}
-                    {filteredMarkers.map((m) => {
+                    {visibleMarkers.map((m) => {
                       const isHovered = hoveredMarkerId === m.id;
                       const isSelected = selectedMarkerId === m.id;
                       const matchedVehicle = markerVehicleMap.get(m.id);

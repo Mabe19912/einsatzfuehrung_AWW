@@ -8,10 +8,13 @@ import {
   BookUser,
   Building2,
   Car,
+  ClipboardList,
   Droplets,
   Eye,
   FileText,
   Flame,
+  FlaskConical,
+  Gauge,
   GitBranch,
   HeartPulse,
   Home,
@@ -19,7 +22,10 @@ import {
   Map as MapIcon,
   Menu,
   MessageSquare,
+  Monitor,
+  PictureInPicture2,
   RefreshCw,
+  RotateCcw,
   Shield,
   Truck,
   Unlock,
@@ -88,7 +94,7 @@ import { LoginView } from './components/LoginView';
 import { DashboardView } from './components/DashboardView';
 import { Fwdv100View } from './components/Fwdv100View';
 import { IncidentsView } from './components/IncidentsView';
-import { TacticalMapView } from './components/TacticalMapView';
+import { TacticalMapPracticeHandlers, TacticalMapView } from './components/TacticalMapView';
 import { VehiclesView } from './components/VehiclesView';
 import { HazmatDatabaseView } from './components/HazmatDatabaseView';
 import { HydrantMapView } from './components/HydrantMapView';
@@ -99,6 +105,17 @@ import { TenantsAdminView } from './components/TenantsAdminView';
 import { LiveChatPanel } from './components/LiveChatPanel';
 import { PresenceDrawer } from './components/PresenceDrawer';
 import { AnalogPrintSheet } from './components/AnalogPrintSheet';
+import { Regis300BoardView } from './components/Regis300BoardView';
+import { HandoverBriefingModal } from './components/HandoverBriefingModal';
+import { ElwMonitorView } from './components/ElwMonitorView';
+import { FloatingMapWindow } from './components/FloatingMapWindow';
+import {
+  PracticeSandboxData,
+  createPracticeScenario,
+  loadPracticeSandbox,
+  savePracticeSandbox,
+  subscribePracticeSandbox,
+} from './lib/practiceSandbox';
 
 interface NavItemConfig {
   id: AppSection;
@@ -117,6 +134,7 @@ const NAV_GROUPS: { title: string; items: NavItemConfig[] }[] = [
     items: [
       { id: 'map', label: 'Lagekarte', icon: MapIcon },
       { id: 'manvMap', label: 'MANV-Lagekarte', icon: HeartPulse },
+      { id: 'asue', label: 'Atemschutz (REGIS 300)', icon: Gauge },
       { id: 'incidents', label: 'Einsatznotizen', icon: FileText },
       { id: 'fwdv100', label: 'Führung (FwDV 100)', icon: GitBranch },
       { id: 'chat', label: 'Einsatz-Chat', icon: MessageSquare },
@@ -146,6 +164,7 @@ const SECTION_BREADCRUMBS: Record<AppSection, string> = {
   fwdv100: 'Führung (FwDV 100)',
   map: 'Lagekarte',
   manvMap: 'MANV- & Rettungsdienst-Lagekarte',
+  asue: 'Atemschutzüberwachung (Dräger REGIS 300)',
   chat: 'Einsatz-Chat',
   incidents: 'Einsatznotizen',
   vehicles: 'Fahrzeuge',
@@ -207,6 +226,30 @@ function AppContent() {
   const [presenceDrawerOpen, setPresenceDrawerOpen] = useState(false);
   const [presenceNowMs, setPresenceNowMs] = useState<number>(() => Date.now());
 
+  // Dedicated 2nd-Monitor Pop-out URL parameters (?popout=map|manvMap|monitor&tenant=...&practice=1)
+  const initialPopout = useMemo(() => {
+    const params = new URLSearchParams(window.location.search);
+    const mode = params.get('popout');
+    const tenant = params.get('tenant') || '';
+    const practice = params.get('practice') === '1';
+    return {
+      mode:
+        mode === 'map' || mode === 'manvMap' || mode === 'monitor'
+          ? (mode as 'map' | 'manvMap' | 'monitor')
+          : null,
+      tenant,
+      practice,
+    };
+  }, []);
+
+  // Floating Movable Map Window, ELW Monitor, Handover Briefing & Übungsmodus (Dienstabend)
+  const [floatingMapVariant, setFloatingMapVariant] = useState<'standard' | 'manv' | null>(null);
+  const [elwMonitorOpen, setElwMonitorOpen] = useState(false);
+  const [handoverOpen, setHandoverOpen] = useState(false);
+  const [handoverIncidentId, setHandoverIncidentId] = useState<string | undefined>(undefined);
+  const [practiceMode, setPracticeMode] = useState<boolean>(initialPopout.practice);
+  const [practiceSandbox, setPracticeSandbox] = useState<PracticeSandboxData | null>(null);
+
   // Cross-view triggers
   const [openNewIncidentFlag, setOpenNewIncidentFlag] = useState(false);
   const [focusedIncidentId, setFocusedIncidentId] = useState<string | null>(null);
@@ -245,9 +288,11 @@ function AppContent() {
         if (userTenant !== DEFAULT_TENANT_ID) {
           setWorkMode('amt');
         }
+      } else if (initialPopout.tenant) {
+        setActiveTenantId(normalizeTenantId(initialPopout.tenant));
       }
     }
-  }, []);
+  }, [initialPopout.tenant]);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
@@ -465,6 +510,140 @@ function AppContent() {
     [mergedPresence]
   );
 
+  // Load & sync isolated Übungsmodus sandbox whenever Practice Mode or active tenant changes
+  const activeTenantForPractice = useMemo(
+    () =>
+      allTenants.find((t) => t.id === effectiveTenantId) ||
+      PREPARED_TENANTS.find((t) => t.id === effectiveTenantId) ||
+      getDefaultTenant(),
+    [allTenants, effectiveTenantId]
+  );
+
+  useEffect(() => {
+    if (!practiceMode || !profile) return;
+    setPracticeSandbox(loadPracticeSandbox(activeTenantForPractice, profile));
+    return subscribePracticeSandbox(activeTenantForPractice.id, (incoming) => {
+      setPracticeSandbox(incoming);
+    });
+  }, [practiceMode, activeTenantForPractice, profile]);
+
+  const mutatePracticeSandbox = useCallback(
+    (updater: (prev: PracticeSandboxData) => PracticeSandboxData) => {
+      setPracticeSandbox((prev) => {
+        if (!prev || !profile) return prev;
+        const next: PracticeSandboxData = {
+          ...updater(prev),
+          updatedAtMs: Date.now(),
+        };
+        savePracticeSandbox(activeTenantForPractice.id, next);
+        return next;
+      });
+    },
+    [activeTenantForPractice.id, profile]
+  );
+
+  const handleResetPracticeScenario = useCallback(() => {
+    if (!profile) return;
+    const fresh = createPracticeScenario(activeTenantForPractice, profile);
+    savePracticeSandbox(activeTenantForPractice.id, fresh);
+    setPracticeSandbox(fresh);
+  }, [activeTenantForPractice, profile]);
+
+  const practiceMapHandlers = useMemo<TacticalMapPracticeHandlers | undefined>(() => {
+    if (!practiceMode || !profile) return undefined;
+    return {
+      createIncident: (payload) => {
+        const id = `practice_inc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        mutatePracticeSandbox((prev) => ({
+          ...prev,
+          incidents: [
+            {
+              id,
+              ...payload,
+              createdBy: profile.uid,
+              createdAt: { seconds: Math.floor(Date.now() / 1000) },
+            },
+            ...prev.incidents,
+          ],
+        }));
+        return id;
+      },
+      updateIncident: (id, patch) => {
+        mutatePracticeSandbox((prev) => ({
+          ...prev,
+          incidents: prev.incidents.map((inc) => (inc.id === id ? { ...inc, ...patch } : inc)),
+        }));
+      },
+      createMarker: (payload) => {
+        const id = `practice_m_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        mutatePracticeSandbox((prev) => ({
+          ...prev,
+          markers: [
+            ...prev.markers,
+            {
+              id,
+              ...payload,
+              createdBy: profile.uid,
+              createdAt: { seconds: Math.floor(Date.now() / 1000) },
+            },
+          ],
+        }));
+        return id;
+      },
+      updateMarker: (id, patch) => {
+        mutatePracticeSandbox((prev) => ({
+          ...prev,
+          markers: prev.markers.map((m) => (m.id === id ? { ...m, ...patch } : m)),
+        }));
+      },
+      deleteMarker: (id) => {
+        mutatePracticeSandbox((prev) => ({
+          ...prev,
+          markers: prev.markers.filter((m) => m.id !== id),
+        }));
+      },
+      createDrawing: (payload) => {
+        const id = `practice_d_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        mutatePracticeSandbox((prev) => ({
+          ...prev,
+          drawings: [
+            ...prev.drawings,
+            {
+              id,
+              ...payload,
+              createdBy: profile.uid,
+              createdAt: { seconds: Math.floor(Date.now() / 1000) },
+            },
+          ],
+        }));
+        return id;
+      },
+      deleteDrawing: (id) => {
+        mutatePracticeSandbox((prev) => ({
+          ...prev,
+          drawings: prev.drawings.filter((d) => d.id !== id),
+        }));
+      },
+    };
+  }, [practiceMode, profile, mutatePracticeSandbox]);
+
+  const handlePracticeLogRegis = useCallback(
+    (incidentId: string, appendedText: string) => {
+      mutatePracticeSandbox((prev) => ({
+        ...prev,
+        incidents: prev.incidents.map((inc) =>
+          inc.id === incidentId
+            ? {
+                ...inc,
+                summary: inc.summary ? `${inc.summary}\n${appendedText}` : appendedText,
+              }
+            : inc
+        ),
+      }));
+    },
+    [mutatePracticeSandbox]
+  );
+
   const handleRegisteredProfile = (created: UserProfile) => {
     setProfile(created);
     setSelectedBrigadeId(created.brigadeId === 'amt' ? 'staebelow' : created.brigadeId);
@@ -677,7 +856,84 @@ function AppContent() {
     items: group.items.filter((item) => !item.adminOnly || isAdmin),
   })).filter((group) => group.items.length > 0);
   const isPrivateAdminPreview = isAdmin && activeTenant.status !== 'active';
-  const unreadChatCount = Math.max(0, chatMessages.length - lastReadChatCount);
+  const effectiveIncidents = practiceMode && practiceSandbox ? practiceSandbox.incidents : incidents;
+  const effectiveMarkers = practiceMode && practiceSandbox ? practiceSandbox.markers : markers;
+  const effectiveDrawings = practiceMode && practiceSandbox ? practiceSandbox.drawings : drawings;
+  const effectivePlans = practiceMode && practiceSandbox ? practiceSandbox.commandPlans : commandPlans;
+  const effectiveOrders = practiceMode && practiceSandbox ? practiceSandbox.commandOrders : commandOrders;
+  const effectiveStructures =
+    practiceMode && practiceSandbox ? practiceSandbox.commandStructures : commandStructures;
+  const effectiveChatMessages =
+    practiceMode && practiceSandbox ? practiceSandbox.chatMessages : chatMessages;
+  const unreadChatCount = Math.max(0, effectiveChatMessages.length - lastReadChatCount);
+
+  // Dedicated 2nd-Monitor Pop-Out Mode (?popout=map | manvMap | monitor)
+  if (initialPopout.mode === 'monitor') {
+    return (
+      <ElwMonitorView
+        activeTenant={activeTenant}
+        incidents={effectiveIncidents}
+        markers={effectiveMarkers}
+        drawings={effectiveDrawings}
+        vehicles={mergedVehicles}
+        commandStructures={effectiveStructures}
+        chatMessages={effectiveChatMessages}
+        practiceMode={practiceMode}
+        standalone={true}
+      />
+    );
+  }
+
+  if (initialPopout.mode === 'map' || initialPopout.mode === 'manvMap') {
+    const isManvPopout = initialPopout.mode === 'manvMap';
+    return (
+      <div className="min-h-screen bg-[#050914] text-slate-100 flex flex-col">
+        {practiceMode && (
+          <div className="bg-amber-500 text-slate-950 px-4 py-1.5 text-xs font-bold text-center">
+            ÜBUNGSMODUS AKTIV · Isolierter Dienstabend-Bereich (keine Änderungen an echten Einsatzdaten)
+          </div>
+        )}
+        <div className="flex-1 p-4 max-w-[1800px] w-full mx-auto">
+          <TacticalMapView
+            key={`standalone-${initialPopout.mode}`}
+            mapVariant={isManvPopout ? 'manv' : 'standard'}
+            currentUser={profile}
+            activeTenant={activeTenant}
+            workMode={workMode}
+            activeBrigadeId={effectiveBrigadeId}
+            markers={effectiveMarkers}
+            drawings={effectiveDrawings}
+            incidents={effectiveIncidents}
+            vehicles={mergedVehicles}
+            commandStructures={effectiveStructures}
+            focusTarget={mapFocusTarget}
+            onRefresh={refreshOperationalData}
+            practiceMode={practiceMode}
+            practiceHandlers={practiceMapHandlers}
+            standaloneMode={true}
+            onOpenHandoverBriefing={(incId) => {
+              setHandoverIncidentId(incId);
+              setHandoverOpen(true);
+            }}
+          />
+        </div>
+        <HandoverBriefingModal
+          open={handoverOpen}
+          onClose={() => setHandoverOpen(false)}
+          activeTenant={activeTenant}
+          incidents={effectiveIncidents}
+          vehicles={mergedVehicles}
+          markers={effectiveMarkers}
+          commandPlans={effectivePlans}
+          commandStructures={effectiveStructures}
+          commandOrders={effectiveOrders}
+          chatMessages={effectiveChatMessages}
+          practiceMode={practiceMode}
+          initialIncidentId={handoverIncidentId}
+        />
+      </div>
+    );
+  }
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-[#070d1d] text-slate-100 border-r border-slate-800/90">
@@ -831,8 +1087,68 @@ function AppContent() {
         ))}
       </nav>
 
-      {/* Sidebar Quick Trigger: Kameraden Online / Offline */}
-      <div className="px-3 py-2.5 border-t border-slate-800/90 bg-[#081024]">
+      {/* Sidebar Quick Triggers: Übungsmodus + ELW-Monitor + Kameraden */}
+      <div className="px-3 py-2.5 border-t border-slate-800/90 bg-[#081024] space-y-2">
+        <button
+          type="button"
+          onClick={() => {
+            setPracticeMode((p) => !p);
+            setMobileNavOpen(false);
+          }}
+          className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg border transition-colors text-left ${
+            practiceMode
+              ? 'bg-amber-500/20 border-amber-400/80 text-amber-200'
+              : 'bg-[#0b1224] border-slate-800 hover:border-slate-700 hover:bg-[#111b33] text-slate-200'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <FlaskConical
+              className={`w-4 h-4 shrink-0 ${practiceMode ? 'text-amber-300' : 'text-slate-400'}`}
+            />
+            <div className="min-w-0">
+              <div className="text-xs font-semibold truncate">
+                {practiceMode ? 'Übungsmodus aktiv' : 'Übungsmodus'}
+              </div>
+              <div className="text-[11px] text-slate-400 truncate">
+                {practiceMode ? 'Isoliert · Kein Echtbetrieb' : 'Dienstabend sicher testen'}
+              </div>
+            </div>
+          </div>
+          <span
+            className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+              practiceMode ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-400'
+            }`}
+          >
+            {practiceMode ? 'AN' : 'AUS'}
+          </span>
+        </button>
+
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileNavOpen(false);
+              setHandoverIncidentId(undefined);
+              setHandoverOpen(true);
+            }}
+            className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium text-slate-200 bg-[#0b1224] border border-slate-800 hover:border-slate-700 hover:bg-[#111b33] rounded-lg transition-colors whitespace-nowrap"
+          >
+            <ClipboardList className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            Übergabe
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMobileNavOpen(false);
+              setElwMonitorOpen(true);
+            }}
+            className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium text-slate-200 bg-[#0b1224] border border-slate-800 hover:border-slate-700 hover:bg-[#111b33] rounded-lg transition-colors whitespace-nowrap"
+          >
+            <Monitor className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            ELW-Monitor
+          </button>
+        </div>
+
         <button
           type="button"
           onClick={() => {
@@ -896,23 +1212,23 @@ function AppContent() {
 
   const buildFallbackExportPayload = (incidentId?: string): TacticalFallbackExportPayload => {
     const targetIncident = incidentId
-      ? incidents.find((i) => i.id === incidentId) || null
+      ? effectiveIncidents.find((i) => i.id === incidentId) || null
       : null;
     const scopedMarkers = targetIncident
-      ? markers.filter((m) => m.incidentId === targetIncident.id || !m.incidentId)
-      : markers;
+      ? effectiveMarkers.filter((m) => m.incidentId === targetIncident.id || !m.incidentId)
+      : effectiveMarkers;
     const scopedDrawings = targetIncident
-      ? drawings.filter((d) => d.incidentId === targetIncident.id || !d.incidentId)
-      : drawings;
+      ? effectiveDrawings.filter((d) => d.incidentId === targetIncident.id || !d.incidentId)
+      : effectiveDrawings;
     const scopedPlan = targetIncident
-      ? commandPlans.find((p) => p.incidentId === targetIncident.id) || null
-      : commandPlans[0] || null;
+      ? effectivePlans.find((p) => p.incidentId === targetIncident.id) || null
+      : effectivePlans[0] || null;
     const scopedStructures = targetIncident
-      ? commandStructures.filter((s) => s.incidentId === targetIncident.id)
-      : commandStructures;
+      ? effectiveStructures.filter((s) => s.incidentId === targetIncident.id)
+      : effectiveStructures;
     const scopedOrders = targetIncident
-      ? commandOrders.filter((o) => o.incidentId === targetIncident.id)
-      : commandOrders;
+      ? effectiveOrders.filter((o) => o.incidentId === targetIncident.id)
+      : effectiveOrders;
 
     return {
       tenant: activeTenant,
@@ -1051,6 +1367,36 @@ function AppContent() {
             </div>
           </header>
 
+          {/* Unmistakable Übungsmodus (Dienstabend) Banner */}
+          {practiceMode && (
+            <div className="bg-amber-500 text-slate-950 border-b border-amber-600 px-4 sm:px-8 py-2 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2 font-bold">
+                <FlaskConical className="w-4 h-4 shrink-0" />
+                <span>
+                  ÜBUNGSMODUS (DIENSTABEND) AKTIV · Alle Änderungen bleiben lokal isoliert — echte
+                  Einsatzdaten werden nicht verändert.
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleResetPracticeScenario}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-amber-100 bg-slate-950 hover:bg-slate-800 rounded-md whitespace-nowrap"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Übung zurücksetzen
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPracticeMode(false)}
+                  className="px-2.5 py-1 text-xs font-semibold text-slate-950 bg-amber-300 hover:bg-amber-200 rounded-md whitespace-nowrap"
+                >
+                  Übung beenden
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Private Admin Preview Banner when viewing an unreleased Amt */}
           {isPrivateAdminPreview && (
             <div className="bg-blue-950/50 border-b border-blue-500/30 px-4 sm:px-8 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -1090,15 +1436,15 @@ function AppContent() {
                 activeTenant={activeTenant}
                 workMode={workMode}
                 activeBrigadeId={effectiveBrigadeId}
-                incidents={incidents}
+                incidents={effectiveIncidents}
                 vehicles={mergedVehicles}
-                markers={markers}
-                drawings={drawings}
+                markers={effectiveMarkers}
+                drawings={effectiveDrawings}
                 announcements={announcements}
-                chatMessages={chatMessages}
+                chatMessages={effectiveChatMessages}
                 chatError={chatError}
-                commandStructures={commandStructures}
-                commandOrders={commandOrders}
+                commandStructures={effectiveStructures}
+                commandOrders={effectiveOrders}
                 baselineSeeded={baselineSeeded}
                 seeding={seeding}
                 onSeedBaseline={handleSeedBaseline}
@@ -1109,6 +1455,11 @@ function AppContent() {
                 onOpenIncidentOnMap={handleOpenIncidentOnMap}
                 onExportFallbackPdf={handleExportFallbackPdf}
                 onPrintFallback={handlePrintFallback}
+                onOpenHandoverBriefing={(incId) => {
+                  setHandoverIncidentId(incId);
+                  setHandoverOpen(true);
+                }}
+                onOpenElwMonitor={() => setElwMonitorOpen(true)}
               />
             )}
 
@@ -1118,12 +1469,12 @@ function AppContent() {
                 activeTenant={activeTenant}
                 workMode={workMode}
                 activeBrigadeId={effectiveBrigadeId}
-                incidents={incidents}
+                incidents={effectiveIncidents}
                 vehicles={mergedVehicles}
-                markers={markers}
-                commandPlans={commandPlans}
-                commandOrders={commandOrders}
-                commandStructures={commandStructures}
+                markers={effectiveMarkers}
+                commandPlans={effectivePlans}
+                commandOrders={effectiveOrders}
+                commandStructures={effectiveStructures}
                 loading={loadingData}
                 onRefresh={refreshOperationalData}
                 onPlaceStructureOnMap={handlePlaceStructureOnMap}
@@ -1133,62 +1484,136 @@ function AppContent() {
               />
             )}
 
-            {activeSection === 'map' && (
-              <TacticalMapView
-                key="standard-tactical-map"
-                mapVariant="standard"
+            {activeSection === 'asue' && (
+              <Regis300BoardView
                 currentUser={profile}
                 activeTenant={activeTenant}
-                workMode={workMode}
-                activeBrigadeId={effectiveBrigadeId}
-                markers={markers}
-                drawings={drawings}
-                incidents={incidents}
-                vehicles={mergedVehicles}
-                commandStructures={commandStructures}
-                focusTarget={mapFocusTarget}
-                pendingVehicleToPlace={pendingVehicleToPlace}
-                onConsumePendingVehicle={() => setPendingVehicleToPlace(null)}
-                pendingStructureToPlace={pendingStructureToPlace}
-                onConsumePendingStructure={() => setPendingStructureToPlace(null)}
+                incidents={effectiveIncidents}
+                practiceMode={practiceMode}
+                onPracticeLogIncident={handlePracticeLogRegis}
                 onRefresh={refreshOperationalData}
                 onOpenIncidentNote={handleOpenIncidentNote}
-                onExportFallbackPdf={handleExportFallbackPdf}
-                onPrintFallback={handlePrintFallback}
               />
             )}
 
-            {activeSection === 'manvMap' && (
-              <TacticalMapView
-                key="manv-tactical-map"
-                mapVariant="manv"
-                currentUser={profile}
-                activeTenant={activeTenant}
-                workMode={workMode}
-                activeBrigadeId={effectiveBrigadeId}
-                markers={markers}
-                drawings={drawings}
-                incidents={incidents}
-                vehicles={mergedVehicles}
-                commandStructures={commandStructures}
-                focusTarget={mapFocusTarget}
-                pendingVehicleToPlace={pendingVehicleToPlace}
-                onConsumePendingVehicle={() => setPendingVehicleToPlace(null)}
-                pendingStructureToPlace={pendingStructureToPlace}
-                onConsumePendingStructure={() => setPendingStructureToPlace(null)}
-                onRefresh={refreshOperationalData}
-                onOpenIncidentNote={handleOpenIncidentNote}
-                onExportFallbackPdf={handleExportFallbackPdf}
-                onPrintFallback={handlePrintFallback}
-              />
-            )}
+            {activeSection === 'map' &&
+              (floatingMapVariant === 'standard' ? (
+                <div className="bg-[#0b1224] border border-blue-500/40 rounded-xl p-8 text-center space-y-3">
+                  <PictureInPicture2 className="w-8 h-8 text-sky-400 mx-auto" />
+                  <h2 className="text-base font-bold text-white">
+                    Lagekarte ist im Extra-Fenster geöffnet
+                  </h2>
+                  <p className="text-xs text-slate-400 max-w-md mx-auto">
+                    Sie können das verschiebbare Lagekarten-Fenster frei positionieren und parallel
+                    in der Atemschutztafel (REGIS 300), FwDV 100 oder den Einsatznotizen arbeiten.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setFloatingMapVariant(null)}
+                    className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg"
+                  >
+                    Lagekarte wieder hier andocken
+                  </button>
+                </div>
+              ) : (
+                <TacticalMapView
+                  key="standard-tactical-map"
+                  mapVariant="standard"
+                  currentUser={profile}
+                  activeTenant={activeTenant}
+                  workMode={workMode}
+                  activeBrigadeId={effectiveBrigadeId}
+                  markers={effectiveMarkers}
+                  drawings={effectiveDrawings}
+                  incidents={effectiveIncidents}
+                  vehicles={mergedVehicles}
+                  commandStructures={effectiveStructures}
+                  focusTarget={mapFocusTarget}
+                  pendingVehicleToPlace={pendingVehicleToPlace}
+                  onConsumePendingVehicle={() => setPendingVehicleToPlace(null)}
+                  pendingStructureToPlace={pendingStructureToPlace}
+                  onConsumePendingStructure={() => setPendingStructureToPlace(null)}
+                  onRefresh={refreshOperationalData}
+                  onOpenIncidentNote={handleOpenIncidentNote}
+                  onExportFallbackPdf={handleExportFallbackPdf}
+                  onPrintFallback={handlePrintFallback}
+                  practiceMode={practiceMode}
+                  practiceHandlers={practiceMapHandlers}
+                  onDetachToWindow={() => {
+                    setFloatingMapVariant('standard');
+                    setActiveSection('asue');
+                  }}
+                  onOpenElwMonitor={() => setElwMonitorOpen(true)}
+                  onOpenHandoverBriefing={(incId) => {
+                    setHandoverIncidentId(incId);
+                    setHandoverOpen(true);
+                  }}
+                  onOpenRegis300={() => setActiveSection('asue')}
+                />
+              ))}
+
+            {activeSection === 'manvMap' &&
+              (floatingMapVariant === 'manv' ? (
+                <div className="bg-[#0b1224] border border-blue-500/40 rounded-xl p-8 text-center space-y-3">
+                  <PictureInPicture2 className="w-8 h-8 text-rose-400 mx-auto" />
+                  <h2 className="text-base font-bold text-white">
+                    MANV-Lagekarte ist im Extra-Fenster geöffnet
+                  </h2>
+                  <p className="text-xs text-slate-400 max-w-md mx-auto">
+                    Verschieben Sie das Fenster beliebig über andere Bereiche oder docken Sie die
+                    MANV-Lagekarte wieder hier an.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setFloatingMapVariant(null)}
+                    className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg"
+                  >
+                    MANV-Lagekarte wieder hier andocken
+                  </button>
+                </div>
+              ) : (
+                <TacticalMapView
+                  key="manv-tactical-map"
+                  mapVariant="manv"
+                  currentUser={profile}
+                  activeTenant={activeTenant}
+                  workMode={workMode}
+                  activeBrigadeId={effectiveBrigadeId}
+                  markers={effectiveMarkers}
+                  drawings={effectiveDrawings}
+                  incidents={effectiveIncidents}
+                  vehicles={mergedVehicles}
+                  commandStructures={effectiveStructures}
+                  focusTarget={mapFocusTarget}
+                  pendingVehicleToPlace={pendingVehicleToPlace}
+                  onConsumePendingVehicle={() => setPendingVehicleToPlace(null)}
+                  pendingStructureToPlace={pendingStructureToPlace}
+                  onConsumePendingStructure={() => setPendingStructureToPlace(null)}
+                  onRefresh={refreshOperationalData}
+                  onOpenIncidentNote={handleOpenIncidentNote}
+                  onExportFallbackPdf={handleExportFallbackPdf}
+                  onPrintFallback={handlePrintFallback}
+                  practiceMode={practiceMode}
+                  practiceHandlers={practiceMapHandlers}
+                  onDetachToWindow={() => {
+                    setFloatingMapVariant('manv');
+                    setActiveSection('fwdv100');
+                  }}
+                  onOpenElwMonitor={() => setElwMonitorOpen(true)}
+                  onOpenHandoverBriefing={(incId) => {
+                    setHandoverIncidentId(incId);
+                    setHandoverOpen(true);
+                  }}
+                  onOpenRegis300={() => setActiveSection('asue')}
+                />
+              ))}
 
             {activeSection === 'chat' && (
               <LiveChatPanel
                 currentUser={profile}
                 activeTenant={activeTenant}
-                incidents={incidents}
-                messages={chatMessages}
+                incidents={effectiveIncidents}
+                messages={effectiveChatMessages}
                 chatError={chatError}
                 variant="full"
                 onlineCount={onlineMembersCount}
@@ -1203,10 +1628,10 @@ function AppContent() {
                 allTenants={allTenants}
                 workMode={workMode}
                 activeBrigadeId={effectiveBrigadeId}
-                incidents={incidents}
+                incidents={effectiveIncidents}
                 vehicles={mergedVehicles}
-                markers={markers}
-                drawings={drawings}
+                markers={effectiveMarkers}
+                drawings={effectiveDrawings}
                 loading={loadingData}
                 initialOpenCreate={openNewIncidentFlag}
                 focusedIncidentId={focusedIncidentId}
@@ -1224,7 +1649,7 @@ function AppContent() {
                 workMode={workMode}
                 activeBrigadeId={effectiveBrigadeId}
                 vehicles={mergedVehicles}
-                markers={markers}
+                markers={effectiveMarkers}
                 loading={loadingData}
                 onRefresh={refreshOperationalData}
                 onFocusMarker={handleFocusMarkerOnMap}
@@ -1292,8 +1717,8 @@ function AppContent() {
             <LiveChatPanel
               currentUser={profile}
               activeTenant={activeTenant}
-              incidents={incidents}
-              messages={chatMessages}
+              incidents={effectiveIncidents}
+              messages={effectiveChatMessages}
               chatError={chatError}
               variant="drawer"
               onlineCount={onlineMembersCount}
@@ -1319,6 +1744,88 @@ function AppContent() {
         onOpenChat={() => setChatDrawerOpen(true)}
         onOpenUsers={() => setActiveSection('users')}
       />
+
+      {/* Freely Draggable & Resizable Floating Map Window */}
+      {floatingMapVariant && (
+        <FloatingMapWindow
+          title={
+            floatingMapVariant === 'manv'
+              ? `MANV-Lagekarte · ${activeTenant.shortName}`
+              : `Lagekarte · ${activeTenant.shortName}`
+          }
+          subtitle="Frei verschiebbares Extra-Fenster · Live gekoppelt"
+          secondMonitorHref={`?popout=${
+            floatingMapVariant === 'manv' ? 'manvMap' : 'map'
+          }&tenant=${encodeURIComponent(activeTenant.id)}${practiceMode ? '&practice=1' : ''}`}
+          onDockBack={() => {
+            const targetSection = floatingMapVariant === 'manv' ? 'manvMap' : 'map';
+            setFloatingMapVariant(null);
+            setActiveSection(targetSection);
+          }}
+          onClose={() => setFloatingMapVariant(null)}
+        >
+          <TacticalMapView
+            key={`floating-${floatingMapVariant}`}
+            mapVariant={floatingMapVariant}
+            currentUser={profile}
+            activeTenant={activeTenant}
+            workMode={workMode}
+            activeBrigadeId={effectiveBrigadeId}
+            markers={effectiveMarkers}
+            drawings={effectiveDrawings}
+            incidents={effectiveIncidents}
+            vehicles={mergedVehicles}
+            commandStructures={effectiveStructures}
+            focusTarget={mapFocusTarget}
+            pendingVehicleToPlace={pendingVehicleToPlace}
+            onConsumePendingVehicle={() => setPendingVehicleToPlace(null)}
+            pendingStructureToPlace={pendingStructureToPlace}
+            onConsumePendingStructure={() => setPendingStructureToPlace(null)}
+            onRefresh={refreshOperationalData}
+            onOpenIncidentNote={handleOpenIncidentNote}
+            onExportFallbackPdf={handleExportFallbackPdf}
+            onPrintFallback={handlePrintFallback}
+            practiceMode={practiceMode}
+            practiceHandlers={practiceMapHandlers}
+            floatingMode={true}
+            onOpenHandoverBriefing={(incId) => {
+              setHandoverIncidentId(incId);
+              setHandoverOpen(true);
+            }}
+          />
+        </FloatingMapWindow>
+      )}
+
+      {/* 60-Sekunden-Übergabe-Briefing Modal */}
+      <HandoverBriefingModal
+        open={handoverOpen}
+        onClose={() => setHandoverOpen(false)}
+        activeTenant={activeTenant}
+        incidents={effectiveIncidents}
+        vehicles={mergedVehicles}
+        markers={effectiveMarkers}
+        commandPlans={effectivePlans}
+        commandStructures={effectiveStructures}
+        commandOrders={effectiveOrders}
+        chatMessages={effectiveChatMessages}
+        practiceMode={practiceMode}
+        initialIncidentId={handoverIncidentId}
+      />
+
+      {/* Full-Screen ELW- / Gerätehaus-Monitor Overlay */}
+      {elwMonitorOpen && (
+        <ElwMonitorView
+          activeTenant={activeTenant}
+          incidents={effectiveIncidents}
+          markers={effectiveMarkers}
+          drawings={effectiveDrawings}
+          vehicles={mergedVehicles}
+          commandStructures={effectiveStructures}
+          chatMessages={effectiveChatMessages}
+          practiceMode={practiceMode}
+          onClose={() => setElwMonitorOpen(false)}
+        />
+      )}
     </div>
 
     {/* Dedicated A4-Landscape Print Sheet for Analog Fallback (Magnetic Board / Foils) */}

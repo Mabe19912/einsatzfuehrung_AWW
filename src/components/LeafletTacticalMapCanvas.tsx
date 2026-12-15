@@ -40,6 +40,8 @@ interface LeafletTacticalMapCanvasProps {
   showSurroundingStations: boolean;
   hospitals?: RegionalHospitalWithDistance[];
   showHospitals?: boolean;
+  measureMode?: boolean;
+  measurePoints?: DrawingPoint[];
   onMapClickCoords: (lat: number, lng: number) => void;
   onSelectDrawing: (id: string) => void;
   onSelectMarker: (marker: TacticalMarker) => void;
@@ -216,6 +218,8 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
   showSurroundingStations,
   hospitals = [],
   showHospitals = false,
+  measureMode = false,
+  measurePoints = [],
   onMapClickCoords,
   onSelectDrawing,
   onSelectMarker,
@@ -227,6 +231,7 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
   const drawingsLayerRef = useRef<L.LayerGroup | null>(null);
   const stationsLayerRef = useRef<L.LayerGroup | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
+  const measureLayerRef = useRef<L.LayerGroup | null>(null);
 
   const clickHandlerRef = useRef(onMapClickCoords);
   clickHandlerRef.current = onMapClickCoords;
@@ -257,6 +262,7 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
     drawingsLayerRef.current = L.layerGroup().addTo(map);
     stationsLayerRef.current = L.layerGroup().addTo(map);
     markersLayerRef.current = L.layerGroup().addTo(map);
+    measureLayerRef.current = L.layerGroup().addTo(map);
 
     map.on('click', (ev: L.LeafletMouseEvent) => {
       if (penModeRef.current) return;
@@ -277,7 +283,13 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
 
     mapRef.current = map;
 
+    const onWindowResize = () => {
+      map.invalidateSize({ animate: false });
+    };
+    window.addEventListener('resize', onWindowResize);
+
     return () => {
+      window.removeEventListener('resize', onWindowResize);
       pixelToLatLngRef.current = null;
       map.remove();
       mapRef.current = null;
@@ -285,6 +297,7 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
       drawingsLayerRef.current = null;
       stationsLayerRef.current = null;
       markersLayerRef.current = null;
+      measureLayerRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -572,6 +585,52 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
     }
   }, [markers, vehicles, selectedMarkerId, penMode]);
 
+  // Render interactive hose-line distance measurement polyline & waypoints
+  useEffect(() => {
+    const layer = measureLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+
+    if (measurePoints.length === 0) return;
+
+    if (measurePoints.length >= 2) {
+      const latLngs: [number, number][] = measurePoints.map((p) => [p.lat, p.lng]);
+      L.polyline(latLngs, {
+        color: '#0284c7',
+        weight: 6,
+        opacity: 0.35,
+        interactive: false,
+      }).addTo(layer);
+      L.polyline(latLngs, {
+        color: '#38bdf8',
+        weight: 3,
+        dashArray: '10 6',
+        opacity: 1,
+        interactive: false,
+      }).addTo(layer);
+    }
+
+    measurePoints.forEach((pt, idx) => {
+      const isStart = idx === 0;
+      const isEnd = idx === measurePoints.length - 1 && measurePoints.length > 1;
+      const labelText = isStart ? 'Start' : isEnd ? 'Ziel' : `P${idx + 1}`;
+      const icon = L.divIcon({
+        html: `<div style="display:flex;align-items:center;gap:4px;transform:translate(-8px,-50%);pointer-events:none;">
+          <div style="width:14px;height:14px;border-radius:9999px;background:${isStart ? '#22c55e' : isEnd ? '#ef4444' : '#38bdf8'};border:2px solid #ffffff;box-shadow:0 2px 5px rgba(0,0,0,0.5);"></div>
+          <div style="padding:1px 5px;border-radius:4px;background:rgba(7,17,38,0.94);color:#e0f2fe;font-size:10px;font-weight:700;font-family:ui-monospace,monospace;border:1px solid #38bdf8;white-space:nowrap;">${labelText}</div>
+        </div>`,
+        className: 'bg-transparent border-0',
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
+      });
+      L.marker([pt.lat, pt.lng], {
+        icon,
+        interactive: false,
+        zIndexOffset: 900,
+      }).addTo(layer);
+    });
+  }, [measurePoints]);
+
   const wrapperClasses =
     surfaceMode === 'whiteboard'
       ? showWhiteboardGrid
@@ -580,7 +639,7 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
       : 'relative w-full h-full tactical-map-dark';
 
   return (
-    <div className={wrapperClasses}>
+    <div className={`${wrapperClasses} ${measureMode ? 'cursor-crosshair' : ''}`}>
       {/* Keep className static on Leaflet's mount element so React never strips .leaflet-container */}
       <div ref={containerRef} className="w-full h-full z-0" />
     </div>
