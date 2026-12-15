@@ -1,29 +1,34 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { KeyRound, Save, Search, Shield, UserCheck, UserPlus, UserX, X } from 'lucide-react';
-import { DEFAULT_TENANT_ID } from '../data/tenants';
+import { KeyRound, RefreshCw, Save, Search, Shield, UserCheck, UserPlus, UserX, X } from 'lucide-react';
+import { DEFAULT_TENANT_ID, getTenantById } from '../data/tenants';
 import {
   BRIGADES,
+  DESIGNATED_BASTI_BRIGADE_ID,
+  DESIGNATED_BASTI_NAME,
   FIRE_RANKS,
   ROLE_LABELS,
   getBrigadeById,
   isBrigadeLeaderRole,
+  isDesignatedBastiKohse,
 } from '../data/warnowWest';
 import {
   adminCreateUserAccount,
   getPrivateContact,
   mapAuthErrorToGerman,
+  normalizeTenantId,
   requestPasswordReset,
   savePrivateContact,
   updateUserProfileRecord,
 } from '../lib/firestoreService';
 import { getScopedOperatorIdentity, isPlatformOwner } from '../lib/operatorIdentity';
-import { MergedMemberPresence, formatLastSeen } from '../lib/presenceUtils';
+import { MergedMemberPresence, formatLastSeen, toTimestampMillis } from '../lib/presenceUtils';
 import { BrigadeId, TenantConfig, UserProfile, UserRole } from '../types';
 import { PageHeader } from './PageHeader';
 
 interface UsersViewProps {
   currentUser: UserProfile;
   activeTenant: TenantConfig;
+  allTenants?: TenantConfig[];
   currentEmail: string;
   users: UserProfile[];
   presenceList?: MergedMemberPresence[];
@@ -39,8 +44,10 @@ interface DirectoryRow {
   username?: string;
   rank: string;
   brigadeId: BrigadeId;
+  tenantId: string;
   departmentName?: string;
   role: UserRole;
+  createdAtMs: number | null;
   managedProfile?: UserProfile;
   isOnline: boolean;
   activeSection: string;
@@ -51,6 +58,7 @@ interface DirectoryRow {
 export const UsersView: React.FC<UsersViewProps> = ({
   currentUser,
   activeTenant,
+  allTenants = [],
   currentEmail,
   users,
   presenceList = [],
@@ -69,10 +77,11 @@ export const UsersView: React.FC<UsersViewProps> = ({
   const canFilterOwnUnit = isWarnowWest || Boolean(currentUser.departmentName);
 
   const [searchTerm, setSearchTerm] = useState('');
-  const [scopeTab, setScopeTab] = useState<'amt' | 'own'>('amt');
+  const [scopeTab, setScopeTab] = useState<'all' | 'amt' | 'own'>(isAdmin ? 'all' : 'amt');
   const [presenceFilter, setPresenceFilter] = useState<'all' | 'online' | 'offline'>('all');
   const [brigadeFilter, setBrigadeFilter] = useState<string>('all');
   const [savingUid, setSavingUid] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'info' | 'error'; text: string } | null>(null);
   const [sendingReset, setSendingReset] = useState(false);
 
@@ -224,6 +233,39 @@ export const UsersView: React.FC<UsersViewProps> = ({
     }
   };
 
+  const resolveTenantMeta = (tenantId: string): TenantConfig => {
+    const normalized = normalizeTenantId(tenantId);
+    return (
+      allTenants.find((t) => t.id === normalized) ||
+      (activeTenant.id === normalized ? activeTenant : getTenantById(normalized))
+    );
+  };
+
+  const hasBastiAccount = useMemo(
+    () => users.some((u) => isDesignatedBastiKohse(u.displayName, u.username)),
+    [users]
+  );
+
+  const handlePrefillBasti = () => {
+    setNewUsername('Basti_Kohse');
+    setNewDisplayName(DESIGNATED_BASTI_NAME);
+    setNewRank('Oberbrandmeister');
+    setNewBrigadeId(DESIGNATED_BASTI_BRIGADE_ID);
+    setNewRole('amtswehrfuehrer');
+    setNewEmail('');
+    setNewPassword('');
+    setShowCreateUser(true);
+  };
+
+  const handleManualRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await onRefresh();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   const directoryRows = useMemo<DirectoryRow[]>(() => {
     const byUid = new Map<string, DirectoryRow>();
     const presenceByUid = new Map<string, MergedMemberPresence>();
@@ -231,7 +273,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
       presenceByUid.set(p.uid, p);
     }
 
-    // 1. All managed profiles (own brigade for members/leaders, all brigades for admin)
+    // 1. All registered user profiles (all Ämter for Admin, own Amt for members/leaders)
     for (const u of users) {
       const p = presenceByUid.get(u.uid);
       byUid.set(u.uid, {
@@ -240,8 +282,10 @@ export const UsersView: React.FC<UsersViewProps> = ({
         username: u.username,
         rank: u.rank,
         brigadeId: u.brigadeId,
+        tenantId: normalizeTenantId(u.tenantId),
         departmentName: u.departmentName,
         role: u.role,
+        createdAtMs: toTimestampMillis(u.createdAt),
         managedProfile: u,
         isOnline: p?.isOnline ?? false,
         activeSection: p?.activeSection ?? '',
@@ -250,7 +294,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
       });
     }
 
-    // 2. Include Amt-wide members from presenceList so every member can view Amt-wide online/offline status
+    // 2. Include Amt-wide members from presenceList if not already present in profiles
     for (const p of presenceList) {
       if (!byUid.has(p.uid)) {
         byUid.set(p.uid, {
@@ -259,8 +303,10 @@ export const UsersView: React.FC<UsersViewProps> = ({
           username: p.username,
           rank: p.rank,
           brigadeId: p.brigadeId,
+          tenantId: normalizeTenantId(activeTenant.id),
           departmentName: p.departmentName,
           role: p.role,
+          createdAtMs: null,
           managedProfile: undefined,
           isOnline: p.isOnline,
           activeSection: p.activeSection,
@@ -272,6 +318,12 @@ export const UsersView: React.FC<UsersViewProps> = ({
 
     return Array.from(byUid.values()).sort((a, b) => {
       if (a.isOnline !== b.isOnline) return a.isOnline ? -1 : 1;
+      // Show newly registered accounts cleanly at top among offline accounts
+      const aTime = a.createdAtMs ?? 0;
+      const bTime = b.createdAtMs ?? 0;
+      if (aTime !== bTime && !a.hasLoggedIn && !b.hasLoggedIn) {
+        return bTime - aTime;
+      }
       const aOwn = isWarnowWest
         ? a.brigadeId === currentUser.brigadeId
         : Boolean(currentUser.departmentName && a.departmentName === currentUser.departmentName);
@@ -281,11 +333,23 @@ export const UsersView: React.FC<UsersViewProps> = ({
       if (aOwn !== bOwn) return aOwn ? -1 : 1;
       return a.displayName.localeCompare(b.displayName, 'de');
     });
-  }, [users, presenceList, isWarnowWest, currentUser.brigadeId, currentUser.departmentName]);
+  }, [
+    users,
+    presenceList,
+    activeTenant.id,
+    isWarnowWest,
+    currentUser.brigadeId,
+    currentUser.departmentName,
+  ]);
 
   const scopedRows = useMemo(() => {
+    const activeTenantNormalized = normalizeTenantId(activeTenant.id);
     return directoryRows.filter((row) => {
+      if (scopeTab === 'amt') {
+        if (row.tenantId !== activeTenantNormalized) return false;
+      }
       if (scopeTab === 'own' && canFilterOwnUnit) {
+        if (row.tenantId !== activeTenantNormalized) return false;
         if (isWarnowWest && row.brigadeId !== currentUser.brigadeId) return false;
         if (
           !isWarnowWest &&
@@ -297,7 +361,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
       }
       if (
         isWarnowWest &&
-        scopeTab === 'amt' &&
+        (scopeTab === 'amt' || scopeTab === 'all') &&
         brigadeFilter !== 'all' &&
         row.brigadeId !== brigadeFilter
       ) {
@@ -308,6 +372,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
   }, [
     directoryRows,
     scopeTab,
+    activeTenant.id,
     canFilterOwnUnit,
     isWarnowWest,
     brigadeFilter,
@@ -331,16 +396,18 @@ export const UsersView: React.FC<UsersViewProps> = ({
       if (presenceFilter === 'online' && !u.isOnline) return false;
       if (presenceFilter === 'offline' && u.isOnline) return false;
       if (!q) return true;
-      const rowId = getScopedOperatorIdentity(u, activeTenant);
+      const rowTenant = resolveTenantMeta(u.tenantId);
+      const rowId = getScopedOperatorIdentity(u, rowTenant);
       return (
         rowId.displayName.toLowerCase().includes(q) ||
         (rowId.username || '').toLowerCase().includes(q) ||
         rowId.rank.toLowerCase().includes(q) ||
         rowId.unitLabel.toLowerCase().includes(q) ||
+        rowTenant.name.toLowerCase().includes(q) ||
         rowId.roleLabel.toLowerCase().includes(q)
       );
     });
-  }, [scopedRows, presenceFilter, searchTerm, activeTenant]);
+  }, [scopedRows, presenceFilter, searchTerm, allTenants, activeTenant]);
 
   const fieldClass =
     'w-full px-3 py-2 text-sm border border-slate-700/90 rounded-lg bg-[#080e1d] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500';
@@ -489,27 +556,54 @@ export const UsersView: React.FC<UsersViewProps> = ({
 
       {/* Admin: Direkt neuen Benutzer anlegen */}
       {isAdmin && (
-        <section className="bg-[#0b1224] border border-slate-800/90 rounded-xl p-5">
+        <section className="bg-[#0b1224] border border-slate-800/90 rounded-xl p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-semibold text-white">Benutzerkonto direkt anlegen</h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                Legen Sie neue Einsatzkräfte, Wehrführer oder weitere Administratoren für {activeTenant.name} direkt an.
+                Legen Sie neue Einsatzkräfte, Wehrführer oder weitere Administratoren für {activeTenant.name} direkt an. Alle neu registrierten Konten erscheinen live in der Liste unten.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowCreateUser((v) => !v)}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
-                showCreateUser
-                  ? 'bg-[#080e1d] border border-slate-700 text-slate-200 hover:bg-[#121d38]'
-                  : 'bg-blue-600 hover:bg-blue-500 text-white'
-              }`}
-            >
-              {showCreateUser ? <X className="w-3.5 h-3.5" /> : <UserPlus className="w-3.5 h-3.5" />}
-              {showCreateUser ? 'Formular schließen' : 'Neuen Benutzer anlegen'}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={refreshing}
+                onClick={() => void handleManualRefresh()}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-[#080e1d] border border-slate-700 text-slate-200 hover:bg-[#121d38] disabled:opacity-60 transition-colors whitespace-nowrap"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                Aktualisieren
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCreateUser((v) => !v)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                  showCreateUser
+                    ? 'bg-[#080e1d] border border-slate-700 text-slate-200 hover:bg-[#121d38]'
+                    : 'bg-blue-600 hover:bg-blue-500 text-white'
+                }`}
+              >
+                {showCreateUser ? <X className="w-3.5 h-3.5" /> : <UserPlus className="w-3.5 h-3.5" />}
+                {showCreateUser ? 'Formular schließen' : 'Neuen Benutzer anlegen'}
+              </button>
+            </div>
           </div>
+
+          {!hasBastiAccount && (
+            <div className="p-3.5 rounded-lg border border-sky-500/30 bg-sky-950/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="text-xs text-slate-300 leading-relaxed">
+                <span className="font-semibold text-sky-300">Hinweis zu @Basti_Kohse:</span> Der vorgemerkte Admin-Zugang (FF Ziesendorf) wird automatisch beim ersten Login angelegt und erscheint dann sofort in der Liste — oder Sie können ihn direkt hier anlegen.
+              </div>
+              <button
+                type="button"
+                onClick={handlePrefillBasti}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-sky-100 bg-sky-600/80 hover:bg-sky-500 rounded-md transition-colors whitespace-nowrap shrink-0"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                Für Basti_Kohse vorausfüllen
+              </button>
+            </div>
+          )}
 
           {showCreateUser && (
             <form
@@ -642,10 +736,23 @@ export const UsersView: React.FC<UsersViewProps> = ({
       <section className="bg-[#0b1224] border border-slate-800/90 rounded-xl overflow-hidden">
         <div className="p-5 border-b border-slate-800 space-y-3">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            {/* Scope Toggle: Gesamtes Amt vs. Meine Wehr */}
+            {/* Scope Toggle: Alle Registrierten (Admin) vs. Aktuelles Amt vs. Meine Wehr */}
             <div className="flex flex-wrap items-center gap-2">
-              {canFilterOwnUnit && (
+              {(isAdmin || canFilterOwnUnit) && (
                 <div className="inline-flex p-1 bg-[#080e1d] border border-slate-800 rounded-lg">
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => setScopeTab('all')}
+                      className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                        scopeTab === 'all'
+                          ? 'bg-blue-600 text-white'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      Alle Registrierten ({directoryRows.length})
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setScopeTab('amt')}
@@ -657,17 +764,19 @@ export const UsersView: React.FC<UsersViewProps> = ({
                   >
                     {activeTenant.shortName}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setScopeTab('own')}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-                      scopeTab === 'own'
-                        ? 'bg-blue-600 text-white'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    Meine Wehr ({ownUnitLabel})
-                  </button>
+                  {canFilterOwnUnit && (
+                    <button
+                      type="button"
+                      onClick={() => setScopeTab('own')}
+                      className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                        scopeTab === 'own'
+                          ? 'bg-blue-600 text-white'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      Meine Wehr ({ownUnitLabel})
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -704,18 +813,18 @@ export const UsersView: React.FC<UsersViewProps> = ({
                   type="text"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="Name, Dienstgrad oder Wehr..."
+                  placeholder="Name, @Benutzer, Amt oder Wehr..."
                   className="w-full pl-9 pr-3 py-2 text-sm border border-slate-700/90 rounded-lg bg-[#080e1d] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
                 />
               </div>
 
-              {isWarnowWest && scopeTab === 'amt' && (
+              {isWarnowWest && (scopeTab === 'amt' || scopeTab === 'all') && (
                 <select
                   value={brigadeFilter}
                   onChange={(e) => setBrigadeFilter(e.target.value)}
                   className="px-3 py-2 text-sm border border-slate-700/90 rounded-lg bg-[#080e1d] text-slate-100 focus:outline-none focus:border-blue-500"
                 >
-                  <option value="all">Alle Wehren ({activeTenant.name})</option>
+                  <option value="all">Alle Wehren ({scopeTab === 'all' ? 'gesamt' : activeTenant.name})</option>
                   {BRIGADES.map((b) => (
                     <option key={b.id} value={b.id}>
                       {b.name}
@@ -743,7 +852,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
               <thead>
                 <tr className="border-b border-slate-800 bg-[#080e1d] text-xs font-semibold text-slate-400">
                   <th className="py-3 px-5">Name, Benutzername & Dienstgrad</th>
-                  <th className="py-3 px-4">Ortsfeuerwehr</th>
+                  <th className="py-3 px-4">Amt / Ortsfeuerwehr</th>
                   <th className="py-3 px-4">Online-Status</th>
                   <th className="py-3 px-4">Funktion / Rolle</th>
                   <th className="py-3 px-4">Konto</th>
@@ -753,7 +862,9 @@ export const UsersView: React.FC<UsersViewProps> = ({
               <tbody className="divide-y divide-slate-800/80 text-sm">
                 {filteredUsers.map((u) => {
                   const managed = u.managedProfile;
-                  const rowId = getScopedOperatorIdentity(u, activeTenant);
+                  const rowTenant = resolveTenantMeta(u.tenantId);
+                  const isRowWarnowWest = rowTenant.id === DEFAULT_TENANT_ID;
+                  const rowId = getScopedOperatorIdentity(u, isAdmin ? rowTenant : activeTenant);
                   const isOwnerRow = isPlatformOwner(u);
                   const canEditRow =
                     Boolean(managed) &&
@@ -779,7 +890,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
                           )}
                         </div>
                         {!rowId.isMaskedForTenant && (
-                          <div className="text-xs text-slate-400 flex items-center gap-x-2">
+                          <div className="text-xs text-slate-400 flex flex-wrap items-center gap-x-2">
                             {rowId.username && (
                               <>
                                 <span className="font-mono-tabular text-sky-300">
@@ -789,30 +900,48 @@ export const UsersView: React.FC<UsersViewProps> = ({
                               </>
                             )}
                             <span>{rowId.rank}</span>
+                            {u.createdAtMs && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="text-slate-500 font-mono-tabular">
+                                  Reg. {new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' }).format(new Date(u.createdAtMs))}
+                                </span>
+                              </>
+                            )}
                           </div>
                         )}
                       </td>
 
                       <td className="py-3.5 px-4">
-                        {isAdmin && isWarnowWest && managed && u.uid !== currentUser.uid ? (
-                          <select
-                            disabled={savingUid === u.uid}
-                            value={u.brigadeId}
-                            onChange={(e) =>
-                              void handleBrigadeChange(managed, e.target.value as BrigadeId)
-                            }
-                            className="px-2.5 py-1.5 text-xs border border-slate-700/90 rounded-md bg-[#080e1d] text-slate-100 focus:outline-none focus:border-blue-500"
-                          >
-                            {BRIGADES.map((b) => (
-                              <option key={b.id} value={b.id}>
-                                {b.name}
-                              </option>
-                            ))}
-                          </select>
+                        {isAdmin && isRowWarnowWest && managed && u.uid !== currentUser.uid ? (
+                          <div className="space-y-1">
+                            <select
+                              disabled={savingUid === u.uid}
+                              value={u.brigadeId}
+                              onChange={(e) =>
+                                void handleBrigadeChange(managed, e.target.value as BrigadeId)
+                              }
+                              className="px-2.5 py-1.5 text-xs border border-slate-700/90 rounded-md bg-[#080e1d] text-slate-100 focus:outline-none focus:border-blue-500"
+                            >
+                              {BRIGADES.map((b) => (
+                                <option key={b.id} value={b.id}>
+                                  {b.name}
+                                </option>
+                              ))}
+                            </select>
+                            {scopeTab === 'all' && (
+                              <div className="text-[11px] text-slate-500">{rowTenant.shortName}</div>
+                            )}
+                          </div>
                         ) : (
-                          <span className="text-slate-200">
-                            {rowId.isMaskedForTenant ? '—' : rowId.unitLabel}
-                          </span>
+                          <div>
+                            <div className="text-slate-200">
+                              {rowId.isMaskedForTenant ? '—' : rowId.unitLabel}
+                            </div>
+                            {!rowId.isMaskedForTenant && !isRowWarnowWest && (
+                              <div className="text-[11px] text-slate-500">{rowTenant.name}</div>
+                            )}
+                          </div>
                         )}
                       </td>
 

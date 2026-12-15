@@ -1,13 +1,17 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Check,
+  Copy,
   ExternalLink,
   GripHorizontal,
+  GripVertical,
   Maximize2,
   Minimize2,
   Minus,
   PictureInPicture2,
   X,
 } from 'lucide-react';
+import { handlePopoutLinkDragStart } from '../lib/popoutWindow';
 
 interface FloatingMapWindowProps {
   title: string;
@@ -34,6 +38,26 @@ export const FloatingMapWindow: React.FC<FloatingMapWindowProps> = ({
 }) => {
   const [minimized, setMinimized] = useState(false);
   const [maximized, setMaximized] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  const absoluteSecondMonitorUrl = useMemo(() => {
+    if (typeof window === 'undefined') return secondMonitorHref;
+    try {
+      return new URL(secondMonitorHref, window.location.href).toString();
+    } catch {
+      return secondMonitorHref;
+    }
+  }, [secondMonitorHref]);
+
+  const handleCopyUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(absoluteSecondMonitorUrl);
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 2000);
+    } catch {
+      // Ignore clipboard restrictions
+    }
+  };
   const [bounds, setBounds] = useState(() => {
     const w = typeof window !== 'undefined' ? Math.min(980, Math.max(640, window.innerWidth - 140)) : 880;
     const h = typeof window !== 'undefined' ? Math.min(680, Math.max(460, window.innerHeight - 130)) : 600;
@@ -155,15 +179,27 @@ export const FloatingMapWindow: React.FC<FloatingMapWindowProps> = ({
 
         <div className="flex items-center gap-1.5 shrink-0">
           <a
-            href={secondMonitorHref}
+            href={absoluteSecondMonitorUrl}
             target="_blank"
             rel="noopener noreferrer"
-            title="In eigenem Browser-Tab / auf 2. Monitor öffnen"
-            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-sky-200 bg-[#0f1930] border border-blue-500/40 hover:bg-[#162544] rounded-md whitespace-nowrap"
+            draggable={true}
+            onDragStart={(e) => handlePopoutLinkDragStart(e, absoluteSecondMonitorUrl, title)}
+            title="Klicken zum Öffnen als eigenes Browser-Fenster/Tab oder direkt in ein anderes Browser-Fenster / auf den 2. Monitor ziehen"
+            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-md whitespace-nowrap cursor-grab active:cursor-grabbing"
           >
+            <GripVertical className="w-3 h-3 text-sky-200" />
             <ExternalLink className="w-3 h-3" />
-            2. Monitor
+            In Browser-Fenster
           </a>
+          <button
+            type="button"
+            onClick={() => void handleCopyUrl()}
+            title="Direktlink für ein separates Browser-Fenster kopieren"
+            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-300 bg-[#0f1930] border border-slate-700 hover:text-white rounded-md whitespace-nowrap"
+          >
+            {copiedLink ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+            {copiedLink ? 'Kopiert' : 'Link'}
+          </button>
           <button
             type="button"
             onClick={onDockBack}

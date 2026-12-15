@@ -5,6 +5,7 @@ import {
   Edit3,
   ExternalLink,
   Eye,
+  GripVertical,
   HeartPulse,
   Layers,
   Map as MapIcon,
@@ -16,6 +17,7 @@ import {
   Truck,
   X,
 } from 'lucide-react';
+import { buildPopoutUrl, handlePopoutLinkDragStart } from '../lib/popoutWindow';
 import {
   BrigadeId,
   ChatMessage,
@@ -214,9 +216,15 @@ export const ElwMonitorView: React.FC<ElwMonitorViewProps> = ({
   }).format(now);
 
   const nowMs = now.getTime();
-  const secondMonitorUrl = `?popout=monitor&tenant=${encodeURIComponent(activeTenant.id)}${
-    practiceMode ? '&practice=1' : ''
-  }`;
+  const secondMonitorUrl = useMemo(
+    () =>
+      buildPopoutUrl({
+        mode: 'monitor',
+        tenantId: activeTenant.id,
+        practiceMode,
+      }),
+    [activeTenant.id, practiceMode]
+  );
 
   return (
     <div
@@ -342,10 +350,16 @@ export const ElwMonitorView: React.FC<ElwMonitorViewProps> = ({
               href={secondMonitorUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-sky-200 bg-[#0f1930] border border-blue-500/40 hover:bg-[#162544] rounded-lg whitespace-nowrap"
+              draggable={true}
+              onDragStart={(e) =>
+                handlePopoutLinkDragStart(e, secondMonitorUrl, `ELW-Lagetafel · ${activeTenant.shortName}`)
+              }
+              title="Klicken zum Öffnen als eigenes Browser-Fenster/Tab oder direkt in ein anderes Browser-Fenster ziehen"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-sky-200 bg-[#0f1930] border border-blue-500/40 hover:bg-[#162544] rounded-lg whitespace-nowrap cursor-grab active:cursor-grabbing"
             >
+              <GripVertical className="w-3.5 h-3.5 text-sky-400" />
               <ExternalLink className="w-3.5 h-3.5" />
-              2. Monitor
+              Browser-Fenster
             </a>
           )}
 

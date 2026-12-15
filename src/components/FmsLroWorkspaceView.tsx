@@ -26,6 +26,7 @@ import {
 } from '../types';
 import { ROSTOCK_VEHICLES_CATALOG } from '../data/rostockVehiclesCatalog';
 import { PageHeader } from './PageHeader';
+import { FueSkiDiagram } from './FueSkiDiagram';
 
 interface FmsLroWorkspaceViewProps {
   currentUser: UserProfile;
@@ -54,22 +55,6 @@ const BOS_ORG_OPTIONS = [
   { code: 'T', label: 'T · THW', color: 'text-blue-400' },
   { code: 'D', label: 'D · DLRG / Wasserrettung', color: 'text-yellow-300' },
   { code: 'P', label: 'P · Polizei', color: 'text-emerald-400' },
-] as const;
-
-const FUESKI_SLOT_ROLES = [
-  'Einsatzleiter (ELtr)',
-  'Führungsgruppe (FüGr)',
-  'Fachberater (FB)',
-  'Abschnitt 1 (EA 1)',
-  'Abschnitt 2 (EA 2)',
-  'Abschnitt 3 (EA 3)',
-  'Abschnitt 4 (EA 4)',
-  'Abschnitt 5 (EA 5)',
-  'Bereitstellungsraum (BR)',
-  'Behandlungsplatz (BHP)',
-  'Patientenablage',
-  'Hubschrauberlandeplatz (HLP)',
-  'Sammelplatz Unverletzte',
 ] as const;
 
 const BOS_ABBREVIATIONS = [
@@ -131,6 +116,7 @@ export const FmsLroWorkspaceView: React.FC<FmsLroWorkspaceViewProps> = ({
   entries,
   incidents,
   vehicles,
+  practiceMode = false,
   onCreateEntry,
   onUpdateEntry,
   onDeleteEntry,
@@ -225,15 +211,6 @@ export const FmsLroWorkspaceView: React.FC<FmsLroWorkspaceViewProps> = ({
   }, [patientEntries]);
 
   // --- Form states per tab ---
-  // 1. FüSki
-  const [fSlotRole, setFSlotRole] = useState<string>('Abschnitt 1 (EA 1)');
-  const [fStrengthLevel, setFStrengthLevel] = useState('Zug');
-  const [fLeader, setFLeader] = useState('');
-  const [fTask, setFTask] = useState('');
-  const [fRadio, setFRadio] = useState('');
-  const [fPhone, setFPhone] = useState('');
-  const [fVehicles, setFVehicles] = useState('');
-
   // 2. Kräftenachweis
   const [kVehiclePick, setKVehiclePick] = useState('');
   const [kOrgType, setKOrgType] = useState('F');
@@ -327,30 +304,6 @@ export const FmsLroWorkspaceView: React.FC<FmsLroWorkspaceViewProps> = ({
     setKSoll(soll);
     setKIst(soll);
     setKPa(Number(v.paCount) || 0);
-  };
-
-  const handleAddFueski = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      await onCreateEntry({
-        ...buildBasePayload('fueski_slot'),
-        code: fSlotRole,
-        category: fStrengthLevel,
-        title: fLeader || 'Leiter offen',
-        subtitle: fTask,
-        radioChannel: fRadio,
-        phone: fPhone,
-        assignedTo: fVehicles,
-      });
-      setFLeader('');
-      setFTask('');
-      setFRadio('');
-      setFPhone('');
-      setFVehicles('');
-    } finally {
-      setSaving(false);
-    }
   };
 
   const handleAddKraft = async (e: React.FormEvent) => {
@@ -635,160 +588,22 @@ export const FmsLroWorkspaceView: React.FC<FmsLroWorkspaceViewProps> = ({
       </div>
 
       {/* ================================================================= */}
-      {/* TAB 1: FÜHRUNGSSKIZZE (FüSki · V5)                                */}
+      {/* TAB 1: FÜHRUNGSSKIZZE (FüSki · V5 · Interaktive Grafik)           */}
       {/* ================================================================= */}
       {activeTab === 'fueski' && (
-        <div className="space-y-5">
-          <form
-            onSubmit={handleAddFueski}
-            className="bg-[#0b1224] border border-slate-800/90 rounded-xl p-4 grid grid-cols-1 md:grid-cols-4 lg:grid-cols-7 gap-3 items-end"
-          >
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-400 mb-1">
-                Position / Abschnitt
-              </label>
-              <select value={fSlotRole} onChange={(e) => setFSlotRole(e.target.value)} className={fieldClass}>
-                {FUESKI_SLOT_ROLES.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-400 mb-1">
-                Taktische Stufe
-              </label>
-              <select
-                value={fStrengthLevel}
-                onChange={(e) => setFStrengthLevel(e.target.value)}
-                className={fieldClass}
-              >
-                <option value="Verband">Verband (•••)</option>
-                <option value="Zug">Zug (••)</option>
-                <option value="Gruppe">Gruppe (•)</option>
-                <option value="Staffel">Staffel</option>
-                <option value="Trupp">Trupp</option>
-                <option value="Einrichtung">Einrichtung / Platz</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-400 mb-1">
-                Leiter / Name
-              </label>
-              <input
-                type="text"
-                required
-                value={fLeader}
-                onChange={(e) => setFLeader(e.target.value)}
-                placeholder="z.B. OBM Kohse"
-                className={fieldClass}
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-400 mb-1">
-                Aufgabe / Bereich
-              </label>
-              <input
-                type="text"
-                value={fTask}
-                onChange={(e) => setFTask(e.target.value)}
-                placeholder="z.B. Brandbekämpfung Nord"
-                className={fieldClass}
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-400 mb-1">
-                Rufgruppe (DMO/TMO)
-              </label>
-              <input
-                type="text"
-                value={fRadio}
-                onChange={(e) => setFRadio(e.target.value)}
-                placeholder="z.B. 312 F"
-                className={`${fieldClass} font-mono-tabular`}
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-400 mb-1">
-                Telefon / Fahrzeuge
-              </label>
-              <div className="grid grid-cols-2 gap-1">
-                <input
-                  type="text"
-                  value={fPhone}
-                  onChange={(e) => setFPhone(e.target.value)}
-                  placeholder="Tel."
-                  className={fieldClass}
-                />
-                <input
-                  type="text"
-                  value={fVehicles}
-                  onChange={(e) => setFVehicles(e.target.value)}
-                  placeholder="Fzg."
-                  className={fieldClass}
-                />
-              </div>
-            </div>
-            <button
-              type="submit"
-              disabled={saving}
-              className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Eintragen
-            </button>
-          </form>
-
-          {fueskiEntries.length === 0 ? (
-            <div className="bg-[#0b1224] border border-slate-800 rounded-xl p-8 text-center text-xs text-slate-400">
-              Noch keine Führungsskizze angelegt. Tragen Sie oben Einsatzleitung, Führungsgruppe, Einsatzabschnitte (EA 1–5) oder Sammelplätze ein.
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {fueskiEntries.map((slot) => {
-                const isLead = slot.code.startsWith('Einsatzleiter') || slot.code.startsWith('Führungsgruppe');
-                return (
-                  <div
-                    key={slot.id}
-                    className={`rounded-xl border p-4 space-y-2 ${
-                      isLead
-                        ? 'bg-[#101c38] border-blue-500/50'
-                        : 'bg-[#0b1224] border-slate-800/90'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="text-[11px] font-bold text-sky-400 uppercase tracking-wide">
-                          {slot.code} · {slot.category}
-                        </div>
-                        <div className="text-sm font-bold text-white mt-0.5">{slot.title}</div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void onDeleteEntry(slot.id)}
-                        className="p-1 text-slate-500 hover:text-red-400"
-                        aria-label="Position löschen"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                    {slot.subtitle && <div className="text-xs text-slate-300">{slot.subtitle}</div>}
-                    <div className="pt-2 border-t border-slate-800/80 flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-mono-tabular text-slate-400">
-                      {slot.radioChannel && (
-                        <span className="inline-flex items-center gap-1 text-amber-300">
-                          <Radio className="w-3 h-3" /> {slot.radioChannel}
-                        </span>
-                      )}
-                      {slot.phone && <span>Tel: {slot.phone}</span>}
-                      {slot.assignedTo && <span className="text-slate-300">Kräfte: {slot.assignedTo}</span>}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        <FueSkiDiagram
+          activeTenant={activeTenant}
+          activeBrigadeId={activeBrigadeId}
+          workMode={workMode}
+          selectedIncidentId={selectedIncidentId}
+          incidents={incidents}
+          entries={entries}
+          vehicles={bosFleetOptions}
+          practiceMode={practiceMode}
+          onCreateEntry={onCreateEntry}
+          onUpdateEntry={onUpdateEntry}
+          onDeleteEntry={onDeleteEntry}
+        />
       )}
 
       {/* ================================================================= */}

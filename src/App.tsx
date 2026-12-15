@@ -65,10 +65,12 @@ import {
   saveTenantConfig,
   seedAmtWarnowWestBaseline,
   subscribeChatMessages,
+  subscribeFmsEntries,
   subscribeIncidents,
   subscribeMapDrawings,
   subscribeTacticalMarkers,
   subscribeUserPresence,
+  subscribeUsers,
   updateFmsEntry,
   upsertUserPresence,
 } from './lib/firestoreService';
@@ -125,6 +127,7 @@ import { AnalogPrintSheet } from './components/AnalogPrintSheet';
 import { Regis300BoardView } from './components/Regis300BoardView';
 import { ScbaArchiveView } from './components/ScbaArchiveView';
 import { FmsLroWorkspaceView } from './components/FmsLroWorkspaceView';
+import { FueSkiDiagram } from './components/FueSkiDiagram';
 import { HandoverBriefingModal, HandoverPrintSheet } from './components/HandoverBriefingModal';
 import { ElwMonitorView } from './components/ElwMonitorView';
 import { FloatingMapWindow } from './components/FloatingMapWindow';
@@ -258,21 +261,27 @@ function AppContent() {
   const [presenceDrawerOpen, setPresenceDrawerOpen] = useState(false);
   const [presenceNowMs, setPresenceNowMs] = useState<number>(() => Date.now());
 
-  // Dedicated 2nd-Monitor Pop-out URL parameters (?popout=map|manvMap|monitor&tenant=...&practice=1)
+  // Dedicated 2nd-Monitor / Separate Browser Window Pop-out URL parameters (?popout=map|manvMap|monitor|fueski&tenant=...&practice=1)
   const initialPopout = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
     const mode = params.get('popout');
     const tenant = params.get('tenant') || '';
+    const incident = params.get('incident') || '';
     const practice = params.get('practice') === '1';
     return {
       mode:
-        mode === 'map' || mode === 'manvMap' || mode === 'monitor'
-          ? (mode as 'map' | 'manvMap' | 'monitor')
+        mode === 'map' || mode === 'manvMap' || mode === 'monitor' || mode === 'fueski'
+          ? (mode as 'map' | 'manvMap' | 'monitor' | 'fueski')
           : null,
       tenant,
+      incident,
       practice,
     };
   }, []);
+
+  const [standaloneFueskiIncidentId, setStandaloneFueskiIncidentId] = useState<string>(
+    initialPopout.incident
+  );
 
   // Floating Movable Map Window, ELW Monitor, Handover Briefing & Übungsmodus (Dienstabend)
   const [floatingMapVariant, setFloatingMapVariant] = useState<'standard' | 'manv' | null>(null);
@@ -464,11 +473,18 @@ function AppContent() {
       (list) => setIncidents(filterScope(list)),
       () => undefined
     );
+    const unsubFms = subscribeFmsEntries(
+      effectiveTenantId,
+      isAdminFlag,
+      (list) => setFmsEntries(list),
+      () => undefined
+    );
 
     return () => {
       unsubMarkers();
       unsubDrawings();
       unsubIncidents();
+      unsubFms();
     };
   }, [authReady, profile, effectiveTenantId, workMode, effectiveBrigadeId, practiceMode]);
 
@@ -545,6 +561,19 @@ function AppContent() {
     }
   }, [activeSection, chatDrawerOpen, chatMessages.length]);
 
+  // Real-time subscription for registered users so newly registered accounts appear immediately
+  useEffect(() => {
+    if (!authReady || !profile || profile.status !== 'active') {
+      return;
+    }
+    const unsubscribe = subscribeUsers(
+      profile,
+      (list) => setUsersList(list),
+      () => undefined
+    );
+    return unsubscribe;
+  }, [authReady, profile]);
+
   // Real-time subscription for member online/offline presence scoped to active Amt
   useEffect(() => {
     if (!authReady || !profile || profile.status !== 'active') {
@@ -612,16 +641,22 @@ function AppContent() {
     };
   }, [authReady, profile, effectiveTenantId, activeSection]);
 
+  const tenantScopedUsers = useMemo(
+    () =>
+      usersList.filter((u) => normalizeTenantId(u.tenantId) === effectiveTenantId),
+    [usersList, effectiveTenantId]
+  );
+
   const mergedPresence = useMemo(
     () =>
       mergePresenceWithUsers(
         presenceEntries,
-        usersList,
+        tenantScopedUsers,
         profile,
         presenceNowMs,
         effectiveTenantId
       ),
-    [presenceEntries, usersList, profile, presenceNowMs, effectiveTenantId]
+    [presenceEntries, tenantScopedUsers, profile, presenceNowMs, effectiveTenantId]
   );
 
   const onlineMembersCount = useMemo(
@@ -1338,6 +1373,35 @@ function AppContent() {
         onBroadcastSync={handleBroadcastTacticalSync}
         standalone={true}
       />
+    );
+  }
+
+  if (initialPopout.mode === 'fueski') {
+    return (
+      <div className="min-h-screen bg-[#050914] text-slate-100 flex flex-col">
+        {practiceMode && (
+          <div className="bg-amber-500 text-slate-950 px-4 py-1.5 text-xs font-bold text-center">
+            ÜBUNGSMODUS AKTIV · Isolierter Dienstabend-Bereich (keine Änderungen an echten Einsatzdaten)
+          </div>
+        )}
+        <div className="flex-1 p-4 sm:p-5 max-w-[1800px] w-full mx-auto">
+          <FueSkiDiagram
+            activeTenant={activeTenant}
+            activeBrigadeId={effectiveBrigadeId}
+            workMode={workMode}
+            selectedIncidentId={standaloneFueskiIncidentId}
+            onSelectIncident={setStandaloneFueskiIncidentId}
+            incidents={effectiveIncidents}
+            entries={effectiveFmsEntries}
+            vehicles={mergedVehicles}
+            practiceMode={practiceMode}
+            standaloneMode={true}
+            onCreateEntry={handleCreateFmsEntry}
+            onUpdateEntry={handleUpdateFmsEntry}
+            onDeleteEntry={handleDeleteFmsEntry}
+          />
+        </div>
+      </div>
     );
   }
 
@@ -2494,6 +2558,7 @@ function AppContent() {
               <UsersView
                 currentUser={profile}
                 activeTenant={activeTenant}
+                allTenants={allTenants}
                 currentEmail={firebaseUser.email || ''}
                 users={usersList}
                 presenceList={mergedPresence}

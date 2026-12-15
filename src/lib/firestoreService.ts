@@ -421,6 +421,7 @@ export async function loginWithUsernameAndPassword(
         if (
           !isDirectEmail &&
           cleanTenant === DEFAULT_TENANT_ID &&
+          brigadeId !== 'amt' &&
           prof.brigadeId !== brigadeId
         ) {
           await auth.signOut();
@@ -816,19 +817,45 @@ export async function listUsers(
   try {
     const colRef = collection(db, 'users');
     if (isAdmin) {
-      const q = query(colRef, limit(200));
+      const q = query(colRef, limit(500));
       const snap = await getDocs(q);
-      return snap.docs
-        .map((d) => d.data() as UserProfile)
-        .filter((u) => normalizeTenantId(u.tenantId) === targetTenantId);
+      return snap.docs.map((d) => d.data() as UserProfile);
     }
 
-    const q = query(colRef, where('tenantId', '==', targetTenantId), limit(150));
+    const q = query(colRef, where('tenantId', '==', targetTenantId), limit(250));
     const snap = await getDocs(q);
     return snap.docs.map((d) => d.data() as UserProfile);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
+}
+
+export function subscribeUsers(
+  profile: UserProfile,
+  onData: (users: UserProfile[]) => void,
+  onError?: (error: Error) => void
+): () => void {
+  const path = 'users';
+  const isAdmin = profile.role === 'amtswehrfuehrer';
+  const colRef = collection(db, path);
+  const q = isAdmin
+    ? query(colRef, limit(500))
+    : query(colRef, where('tenantId', '==', normalizeTenantId(profile.tenantId)), limit(250));
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => d.data() as UserProfile);
+      onData(list);
+    },
+    (error) => {
+      if (onError) {
+        onError(error instanceof Error ? error : new Error(String(error)));
+      } else {
+        handleFirestoreError(error, OperationType.LIST, path);
+      }
+    }
+  );
 }
 
 export async function updateUserProfileRecord(
@@ -3018,6 +3045,38 @@ export async function listFmsEntries(
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
+}
+
+export function subscribeFmsEntries(
+  activeTenantId: string,
+  isAdmin: boolean,
+  onData: (entries: FmsEntry[]) => void,
+  onError?: (error: Error) => void
+): () => void {
+  const path = 'fmsEntries';
+  const targetTenantId = normalizeTenantId(activeTenantId);
+  const colRef = collection(db, path);
+  const q = isAdmin
+    ? query(colRef, limit(400))
+    : query(colRef, where('tenantId', '==', targetTenantId), limit(350));
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<FmsEntry, 'id'>) }))
+        .filter((e) => normalizeTenantId(e.tenantId) === targetTenantId)
+        .sort((a, b) => a.sortOrder - b.sortOrder || toTimestampMs(a.createdAt) - toTimestampMs(b.createdAt));
+      onData(list);
+    },
+    (error) => {
+      if (onError) {
+        onError(error instanceof Error ? error : new Error(String(error)));
+      } else {
+        handleFirestoreError(error, OperationType.LIST, path);
+      }
+    }
+  );
 }
 
 export async function createFmsEntry(

@@ -58,6 +58,7 @@ import {
   isBrigadeLeaderRole,
 } from '../data/warnowWest';
 import { getStationsForTenant } from '../data/fireStationsCatalog';
+import { buildPopoutUrl, handlePopoutLinkDragStart } from '../lib/popoutWindow';
 import {
   MANV_FLEET_CATEGORY_LABELS,
   MANV_INCIDENT_KEYWORDS,
@@ -483,9 +484,15 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
   const isManv = mapVariant === 'manv';
   const isAdmin = currentUser.role === 'amtswehrfuehrer';
   const isWarnowWest = activeTenant.id === DEFAULT_TENANT_ID;
-  const secondMonitorHref = `?popout=${isManv ? 'manvMap' : 'map'}&tenant=${encodeURIComponent(
-    activeTenant.id
-  )}${practiceMode ? '&practice=1' : ''}`;
+  const secondMonitorHref = useMemo(
+    () =>
+      buildPopoutUrl({
+        mode: isManv ? 'manvMap' : 'map',
+        tenantId: activeTenant.id,
+        practiceMode,
+      }),
+    [isManv, activeTenant.id, practiceMode]
+  );
 
   // Hose-Line Distance & Water Supply Calculator state
   const [measureMode, setMeasureMode] = useState(false);
@@ -2000,29 +2007,38 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                 {isManv ? 'Neue MANV-Lage' : 'Neue Lagekarte'}
               </button>
 
-              {onDetachToWindow && !standaloneMode && (
-                <button
-                  type="button"
-                  onClick={onDetachToWindow}
-                  title="Lagekarte in ein frei verschiebbares Extra-Fenster lösen"
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-[#0f1930] text-sky-200 border border-blue-500/40 hover:bg-[#162544] transition-colors whitespace-nowrap"
-                >
-                  <PictureInPicture2 className="w-3.5 h-3.5 text-sky-400" />
-                  In Extra-Fenster lösen
-                </button>
-              )}
-
               {!standaloneMode && (
                 <a
                   href={secondMonitorHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  title="Lagekarte in eigenem Fenster für 2. Monitor / Beamer öffnen"
+                  draggable={true}
+                  onDragStart={(e) =>
+                    handlePopoutLinkDragStart(
+                      e,
+                      secondMonitorHref,
+                      `${isManv ? 'MANV-Lagekarte' : 'Lagekarte'} · ${activeTenant.shortName}`
+                    )
+                  }
+                  title="Klicken zum Öffnen in eigenem Browser-Fenster/Tab oder direkt in ein anderes Browser-Fenster / auf den 2. Monitor ziehen"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-[#0f1930] text-sky-200 border border-blue-500/50 hover:bg-[#162544] transition-colors whitespace-nowrap cursor-grab active:cursor-grabbing"
+                >
+                  <GripVertical className="w-3.5 h-3.5 text-sky-400" />
+                  <ExternalLink className="w-3.5 h-3.5 text-sky-400" />
+                  Extra Browser-Fenster
+                </a>
+              )}
+
+              {onDetachToWindow && !standaloneMode && (
+                <button
+                  type="button"
+                  onClick={onDetachToWindow}
+                  title="Lagekarte zusätzlich als schwebendes Overlay-Fenster innerhalb dieses Tabs öffnen"
                   className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg bg-[#0b1224] text-slate-100 border border-slate-800 hover:border-slate-700 hover:bg-[#121d38] transition-colors whitespace-nowrap"
                 >
-                  <ExternalLink className="w-3.5 h-3.5 text-sky-400" />
-                  2. Monitor
-                </a>
+                  <PictureInPicture2 className="w-3.5 h-3.5 text-sky-400" />
+                  Overlay-Fenster
+                </button>
               )}
 
               {onOpenElwMonitor && !standaloneMode && (
