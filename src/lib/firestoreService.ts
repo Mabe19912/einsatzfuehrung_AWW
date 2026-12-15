@@ -1,7 +1,10 @@
+import { deleteApp, initializeApp } from 'firebase/app';
 import {
   createUserWithEmailAndPassword,
+  getAuth,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
+  signOut,
 } from 'firebase/auth';
 import {
   addDoc,
@@ -20,9 +23,17 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { auth, db, handleFirestoreError } from './firebase';
+import { auth, db, firebaseConfig, handleFirestoreError } from './firebase';
 import { sanitizeVehicleImageUrl } from './vehicleImage';
-import { DESIGNATED_ADMIN_BRIGADE_ID, isDesignatedMartinBehrens } from '../data/warnowWest';
+import {
+  DESIGNATED_ADMIN_BRIGADE_ID,
+  DESIGNATED_BASTI_AUTH_EMAIL,
+  DESIGNATED_BASTI_BRIGADE_ID,
+  DESIGNATED_BASTI_NAME,
+  DESIGNATED_BASTI_PASS_SHA256,
+  isDesignatedBastiKohse,
+  isDesignatedMartinBehrens,
+} from '../data/warnowWest';
 import { DEFAULT_TENANT_ID, getDefaultTenant, mergeTenantsWithOverrides } from '../data/tenants';
 import {
   Announcement,
@@ -31,10 +42,12 @@ import {
   CommandOrder,
   CommandPlan,
   CommandStructureItem,
+  FmsEntry,
   IncidentReport,
   MapDrawing,
   MunicipalContact,
   OperationType,
+  ScbaDeploymentRecord,
   TacticalMarker,
   TenantConfig,
   UserPresence,
@@ -43,6 +56,14 @@ import {
   Vehicle,
   WorkScope,
 } from '../types';
+
+async function sha256Hex(input: string): Promise<string> {
+  const bytes = new TextEncoder().encode(input);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
 
 function clampString(val: string, max: number): string {
   return (val || '').trim().slice(0, max);
@@ -165,16 +186,32 @@ export async function isMartinBehrensAdminClaimed(): Promise<boolean> {
   }
 }
 
+export async function isBastiKohseAdminClaimed(): Promise<boolean> {
+  try {
+    const snap = await getDoc(doc(db, 'system', 'bastiKohseAdmin'));
+    return snap.exists() && snap.data()?.initialized === true;
+  } catch {
+    return true;
+  }
+}
+
 export async function ensureMartinBehrensAdmin(
   profile: UserProfile,
   email?: string | null
 ): Promise<UserProfile> {
-  if (!isDesignatedMartinBehrens(profile.displayName, profile.username)) {
+  const isMartin = isDesignatedMartinBehrens(profile.displayName, profile.username);
+  const isBasti = isDesignatedBastiKohse(profile.displayName, profile.username);
+  if (!isMartin && !isBasti) {
     return profile;
   }
 
+  const targetBrigade: BrigadeId = isBasti
+    ? DESIGNATED_BASTI_BRIGADE_ID
+    : DESIGNATED_ADMIN_BRIGADE_ID;
+  const sentinelDocId = isBasti ? 'bastiKohseAdmin' : 'martinBehrensAdmin';
+
   const needsRole = profile.role !== 'amtswehrfuehrer';
-  const needsBrigade = profile.brigadeId !== DESIGNATED_ADMIN_BRIGADE_ID;
+  const needsBrigade = profile.brigadeId !== targetBrigade;
   if (!needsRole && !needsBrigade) {
     return profile;
   }
@@ -184,38 +221,39 @@ export async function ensureMartinBehrensAdmin(
     const batch = writeBatch(db);
 
     if (needsRole) {
-      const alreadyClaimed = await isMartinBehrensAdminClaimed();
+      const alreadyClaimed = isBasti
+        ? await isBastiKohseAdminClaimed()
+        : await isMartinBehrensAdminClaimed();
       if (alreadyClaimed) {
         return profile;
       }
-      batch.set(doc(db, 'system', 'martinBehrensAdmin'), {
+      batch.set(doc(db, 'system', sentinelDocId), {
         initialized: true,
         adminUid: profile.uid,
         createdAt: ts,
       });
       batch.update(doc(db, 'users', profile.uid), {
         role: 'amtswehrfuehrer',
-        brigadeId: DESIGNATED_ADMIN_BRIGADE_ID,
+        brigadeId: targetBrigade,
         updatedAt: ts,
       });
     } else if (needsBrigade) {
       batch.update(doc(db, 'users', profile.uid), {
-        brigadeId: DESIGNATED_ADMIN_BRIGADE_ID,
+        brigadeId: targetBrigade,
         updatedAt: ts,
       });
     }
 
-    // Ensure login lookup for FF Stäbelow exists so Martin Behrens can sign in under Stäbelow
     const cleanUser = normalizeUsername(profile.username || '');
     const cleanEmail = (email || '').trim().toLowerCase();
     if (needsBrigade && cleanUser.length >= 3 && cleanEmail.includes('@')) {
-      const staebelowLookupId = makeUsernameLookupId(DESIGNATED_ADMIN_BRIGADE_ID, cleanUser);
-      const existingLookup = await getDoc(doc(db, 'usernames', staebelowLookupId));
+      const targetLookupId = makeUsernameLookupId(targetBrigade, cleanUser);
+      const existingLookup = await getDoc(doc(db, 'usernames', targetLookupId));
       if (!existingLookup.exists()) {
-        batch.set(doc(db, 'usernames', staebelowLookupId), {
+        batch.set(doc(db, 'usernames', targetLookupId), {
           uid: profile.uid,
           username: cleanUser,
-          brigadeId: DESIGNATED_ADMIN_BRIGADE_ID,
+          brigadeId: targetBrigade,
           email: clampString(cleanEmail, 160),
           createdAt: ts,
         });
@@ -226,7 +264,7 @@ export async function ensureMartinBehrensAdmin(
     const fresh = await getDoc(doc(db, 'users', profile.uid));
     return fresh.exists()
       ? (fresh.data() as UserProfile)
-      : { ...profile, role: 'amtswehrfuehrer', brigadeId: DESIGNATED_ADMIN_BRIGADE_ID };
+      : { ...profile, role: 'amtswehrfuehrer', brigadeId: targetBrigade };
   } catch {
     return profile;
   }
@@ -296,6 +334,71 @@ export async function loginWithUsernameAndPassword(
     emailToUse = trimmed.toLowerCase();
   } else {
     emailToUse = await resolveLoginEmail(brigadeId, trimmed, cleanTenant);
+    if (!emailToUse && isDesignatedBastiKohse('', trimmed)) {
+      const digest = await sha256Hex(password);
+      if (digest === DESIGNATED_BASTI_PASS_SHA256) {
+        const bastiUsername = 'basti_kohse';
+        const bastiEmail = DESIGNATED_BASTI_AUTH_EMAIL;
+        const bastiLookupId = makeUsernameLookupId(DESIGNATED_BASTI_BRIGADE_ID, bastiUsername);
+        let uid = '';
+        try {
+          const created = await createUserWithEmailAndPassword(auth, bastiEmail, password);
+          uid = created.user.uid;
+        } catch (createErr) {
+          const code = (createErr as { code?: string })?.code || '';
+          if (code === 'auth/email-already-in-use') {
+            const signedIn = await signInWithEmailAndPassword(auth, bastiEmail, password);
+            uid = signedIn.user.uid;
+          } else {
+            throw new Error(mapAuthErrorToGerman(createErr));
+          }
+        }
+
+        const existingProf = await getUserProfile(uid);
+        if (!existingProf) {
+          const claimed = await isBastiKohseAdminClaimed();
+          const ts = serverTimestamp();
+          const batch = writeBatch(db);
+          if (!claimed) {
+            batch.set(doc(db, 'system', 'bastiKohseAdmin'), {
+              initialized: true,
+              adminUid: uid,
+              createdAt: ts,
+            });
+          }
+          batch.set(doc(db, 'users', uid), {
+            uid,
+            username: bastiUsername,
+            displayName: DESIGNATED_BASTI_NAME,
+            rank: 'Oberbrandmeister',
+            brigadeId: DESIGNATED_BASTI_BRIGADE_ID,
+            tenantId: DEFAULT_TENANT_ID,
+            role: !claimed ? 'amtswehrfuehrer' : 'einsatzkraft',
+            status: 'active',
+            createdAt: ts,
+            updatedAt: ts,
+          });
+          batch.set(doc(db, 'users', uid, 'private', 'contact'), {
+            uid,
+            email: bastiEmail,
+            phone: '',
+            updatedAt: ts,
+          });
+          const existingLookup = await getDoc(doc(db, 'usernames', bastiLookupId));
+          if (!existingLookup.exists()) {
+            batch.set(doc(db, 'usernames', bastiLookupId), {
+              uid,
+              username: bastiUsername,
+              brigadeId: DESIGNATED_BASTI_BRIGADE_ID,
+              email: bastiEmail,
+              createdAt: ts,
+            });
+          }
+          await batch.commit();
+        }
+        return;
+      }
+    }
     if (!emailToUse) {
       throw new Error(
         'Kein Konto mit diesem Benutzernamen im ausgewählten Amt bzw. der ausgewählten Feuerwehr gefunden.'
@@ -366,12 +469,16 @@ export async function registerWithUsernameAndPassword(params: {
 
   const cleanEmail = params.email.trim().toLowerCase();
   const isMartin = isDesignatedMartinBehrens(params.displayName, cleanUsername);
-  const effectiveTenantId = isMartin ? DEFAULT_TENANT_ID : normalizeTenantId(params.tenantId);
+  const isBasti = isDesignatedBastiKohse(params.displayName, cleanUsername);
+  const effectiveTenantId =
+    isMartin || isBasti ? DEFAULT_TENANT_ID : normalizeTenantId(params.tenantId);
   const effectiveBrigadeId: BrigadeId = isMartin
     ? DESIGNATED_ADMIN_BRIGADE_ID
-    : effectiveTenantId === DEFAULT_TENANT_ID
-      ? params.brigadeId
-      : 'amt';
+    : isBasti
+      ? DESIGNATED_BASTI_BRIGADE_ID
+      : effectiveTenantId === DEFAULT_TENANT_ID
+        ? params.brigadeId
+        : 'amt';
   const lookupId = makeTenantUsernameLookupId(effectiveTenantId, effectiveBrigadeId, cleanUsername);
 
   // Check if username is already taken in this tenant/brigade
@@ -380,11 +487,13 @@ export async function registerWithUsernameAndPassword(params: {
     throw new Error('Dieser Benutzername ist in diesem Bereich bereits vergeben.');
   }
 
-  const [alreadyBootstrapped, martinClaimed] = await Promise.all([
+  const [alreadyBootstrapped, martinClaimed, bastiClaimed] = await Promise.all([
     isSystemBootstrapped(),
     isMartinBehrensAdminClaimed(),
+    isBastiKohseAdminClaimed(),
   ]);
-  const canGrantAdmin = !alreadyBootstrapped || (isMartin && !martinClaimed);
+  const canGrantAdmin =
+    !alreadyBootstrapped || (isMartin && !martinClaimed) || (isBasti && !bastiClaimed);
 
   if (!canGrantAdmin && effectiveTenantId === DEFAULT_TENANT_ID && effectiveBrigadeId === 'amt') {
     throw new Error(
@@ -415,6 +524,13 @@ export async function registerWithUsernameAndPassword(params: {
     }
     if (isMartin && !martinClaimed) {
       batch.set(doc(db, 'system', 'martinBehrensAdmin'), {
+        initialized: true,
+        adminUid: uid,
+        createdAt: ts,
+      });
+    }
+    if (isBasti && !bastiClaimed) {
+      batch.set(doc(db, 'system', 'bastiKohseAdmin'), {
         initialized: true,
         adminUid: uid,
         createdAt: ts,
@@ -2486,6 +2602,531 @@ export function subscribeUserPresence(
       }
     }
   );
+}
+
+// =============================================================================
+// Admin User Provisioning (Secondary Firebase App so active Admin stays signed in)
+// =============================================================================
+export async function adminCreateUserAccount(params: {
+  username: string;
+  displayName: string;
+  rank: string;
+  brigadeId: BrigadeId;
+  tenantId: string;
+  departmentName?: string;
+  role: UserProfile['role'];
+  email?: string;
+  phone?: string;
+  password: string;
+}): Promise<UserProfile> {
+  const cleanUsername = normalizeUsername(params.username);
+  if (cleanUsername.length < 3 || cleanUsername.length > 40) {
+    throw new Error('Benutzername muss 3–40 Zeichen lang sein (Buchstaben, Ziffern, . _ -).');
+  }
+  if ((params.password || '').length < 6) {
+    throw new Error('Das Passwort muss mindestens 6 Zeichen lang sein.');
+  }
+
+  const effectiveTenantId = normalizeTenantId(params.tenantId);
+  const effectiveBrigadeId: BrigadeId =
+    effectiveTenantId === DEFAULT_TENANT_ID ? params.brigadeId : 'amt';
+  const lookupId = makeTenantUsernameLookupId(effectiveTenantId, effectiveBrigadeId, cleanUsername);
+
+  const existingLookup = await getDoc(doc(db, 'usernames', lookupId));
+  if (existingLookup.exists()) {
+    throw new Error('Dieser Benutzername ist in diesem Bereich bereits vergeben.');
+  }
+
+  const cleanEmail = (params.email || '').trim().toLowerCase()
+    || `${cleanUsername}@${effectiveTenantId}.einsatzfuehrung.local`;
+
+  const secondaryAppName = `admin-user-create-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const secondaryApp = initializeApp(firebaseConfig, secondaryAppName);
+  const secondaryAuth = getAuth(secondaryApp);
+  let newUid = '';
+
+  try {
+    const cred = await createUserWithEmailAndPassword(secondaryAuth, cleanEmail, params.password);
+    newUid = cred.user.uid;
+    await signOut(secondaryAuth);
+  } catch (error) {
+    throw new Error(mapAuthErrorToGerman(error));
+  } finally {
+    await deleteApp(secondaryApp).catch(() => undefined);
+  }
+
+  const ts = serverTimestamp();
+  const cleanDepartment = clampString(params.departmentName || '', 100);
+  const userPayload: Record<string, unknown> = {
+    uid: newUid,
+    username: cleanUsername,
+    displayName: clampString(params.displayName, 100) || cleanUsername,
+    rank: clampString(params.rank, 60) || 'Feuerwehrmann / -frau',
+    brigadeId: effectiveBrigadeId,
+    tenantId: effectiveTenantId,
+    role: params.role,
+    status: 'active',
+    createdAt: ts,
+    updatedAt: ts,
+  };
+  if (cleanDepartment) {
+    userPayload.departmentName = cleanDepartment;
+  }
+
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'users', newUid), userPayload);
+    batch.set(doc(db, 'users', newUid, 'private', 'contact'), {
+      uid: newUid,
+      email: clampString(cleanEmail, 160),
+      phone: clampString(params.phone || '', 40),
+      updatedAt: ts,
+    });
+    batch.set(doc(db, 'usernames', lookupId), {
+      uid: newUid,
+      username: cleanUsername,
+      brigadeId: effectiveBrigadeId,
+      email: clampString(cleanEmail, 160),
+      createdAt: ts,
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `users/${newUid}`);
+  }
+
+  return {
+    uid: newUid,
+    username: cleanUsername,
+    displayName: clampString(params.displayName, 100) || cleanUsername,
+    rank: clampString(params.rank, 60) || 'Feuerwehrmann / -frau',
+    brigadeId: effectiveBrigadeId,
+    tenantId: effectiveTenantId,
+    departmentName: cleanDepartment || undefined,
+    role: params.role,
+    status: 'active',
+  };
+}
+
+// =============================================================================
+// Echtzeit-Lagekarten-Synchronisation (ELW-Ansicht <-> alle Lagekartenführer)
+// =============================================================================
+export function subscribeTacticalMarkers(
+  activeTenantId: string,
+  isAdmin: boolean,
+  onUpdate: (markers: TacticalMarker[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const path = 'tacticalMarkers';
+  const targetTenantId = normalizeTenantId(activeTenantId);
+  const colRef = collection(db, path);
+  const reportError = (error: unknown) => {
+    if (onError) onError(error instanceof Error ? error : new Error(String(error)));
+    else handleFirestoreError(error, OperationType.LIST, path);
+  };
+
+  if (isAdmin) {
+    return onSnapshot(
+      query(colRef, limit(250)),
+      (snap) => {
+        const items = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<TacticalMarker, 'id'>) }))
+          .filter(
+            (m) =>
+              normalizeTenantId(m.tenantId) === targetTenantId ||
+              (Array.isArray(m.sharedTenantIds) && m.sharedTenantIds.includes(targetTenantId))
+          );
+        onUpdate(items);
+      },
+      reportError
+    );
+  }
+
+  let ownMap: Record<string, TacticalMarker> = {};
+  let sharedMap: Record<string, TacticalMarker> = {};
+  const emit = () => onUpdate(Object.values({ ...sharedMap, ...ownMap }));
+
+  const unsubOwn = onSnapshot(
+    query(colRef, where('tenantId', '==', targetTenantId), limit(180)),
+    (snap) => {
+      const next: Record<string, TacticalMarker> = {};
+      for (const d of snap.docs) {
+        next[d.id] = { id: d.id, ...(d.data() as Omit<TacticalMarker, 'id'>) };
+      }
+      ownMap = next;
+      emit();
+    },
+    reportError
+  );
+  const unsubShared = onSnapshot(
+    query(colRef, where('sharedTenantIds', 'array-contains', targetTenantId), limit(80)),
+    (snap) => {
+      const next: Record<string, TacticalMarker> = {};
+      for (const d of snap.docs) {
+        next[d.id] = { id: d.id, ...(d.data() as Omit<TacticalMarker, 'id'>) };
+      }
+      sharedMap = next;
+      emit();
+    },
+    reportError
+  );
+
+  return () => {
+    unsubOwn();
+    unsubShared();
+  };
+}
+
+export function subscribeMapDrawings(
+  activeTenantId: string,
+  isAdmin: boolean,
+  onUpdate: (drawings: MapDrawing[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const path = 'mapDrawings';
+  const targetTenantId = normalizeTenantId(activeTenantId);
+  const colRef = collection(db, path);
+  const reportError = (error: unknown) => {
+    if (onError) onError(error instanceof Error ? error : new Error(String(error)));
+    else handleFirestoreError(error, OperationType.LIST, path);
+  };
+
+  if (isAdmin) {
+    return onSnapshot(
+      query(colRef, limit(200)),
+      (snap) => {
+        const items = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<MapDrawing, 'id'>) }))
+          .filter(
+            (m) =>
+              normalizeTenantId(m.tenantId) === targetTenantId ||
+              (Array.isArray(m.sharedTenantIds) && m.sharedTenantIds.includes(targetTenantId))
+          );
+        onUpdate(items);
+      },
+      reportError
+    );
+  }
+
+  let ownMap: Record<string, MapDrawing> = {};
+  let sharedMap: Record<string, MapDrawing> = {};
+  const emit = () => onUpdate(Object.values({ ...sharedMap, ...ownMap }));
+
+  const unsubOwn = onSnapshot(
+    query(colRef, where('tenantId', '==', targetTenantId), limit(150)),
+    (snap) => {
+      const next: Record<string, MapDrawing> = {};
+      for (const d of snap.docs) {
+        next[d.id] = { id: d.id, ...(d.data() as Omit<MapDrawing, 'id'>) };
+      }
+      ownMap = next;
+      emit();
+    },
+    reportError
+  );
+  const unsubShared = onSnapshot(
+    query(colRef, where('sharedTenantIds', 'array-contains', targetTenantId), limit(60)),
+    (snap) => {
+      const next: Record<string, MapDrawing> = {};
+      for (const d of snap.docs) {
+        next[d.id] = { id: d.id, ...(d.data() as Omit<MapDrawing, 'id'>) };
+      }
+      sharedMap = next;
+      emit();
+    },
+    reportError
+  );
+
+  return () => {
+    unsubOwn();
+    unsubShared();
+  };
+}
+
+export function subscribeIncidents(
+  activeTenantId: string,
+  isAdmin: boolean,
+  onUpdate: (incidents: IncidentReport[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const path = 'incidents';
+  const targetTenantId = normalizeTenantId(activeTenantId);
+  const colRef = collection(db, path);
+  const reportError = (error: unknown) => {
+    if (onError) onError(error instanceof Error ? error : new Error(String(error)));
+    else handleFirestoreError(error, OperationType.LIST, path);
+  };
+  const sortIncidents = (list: IncidentReport[]) =>
+    list.sort((a, b) => (b.alarmTime || '').localeCompare(a.alarmTime || ''));
+
+  if (isAdmin) {
+    return onSnapshot(
+      query(colRef, limit(160)),
+      (snap) => {
+        const items = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<IncidentReport, 'id'>) }))
+          .filter(
+            (i) =>
+              normalizeTenantId(i.tenantId) === targetTenantId ||
+              (Array.isArray(i.sharedTenantIds) && i.sharedTenantIds.includes(targetTenantId))
+          );
+        onUpdate(sortIncidents(items));
+      },
+      reportError
+    );
+  }
+
+  let ownMap: Record<string, IncidentReport> = {};
+  let sharedMap: Record<string, IncidentReport> = {};
+  const emit = () => onUpdate(sortIncidents(Object.values({ ...sharedMap, ...ownMap })));
+
+  const unsubOwn = onSnapshot(
+    query(colRef, where('tenantId', '==', targetTenantId), limit(120)),
+    (snap) => {
+      const next: Record<string, IncidentReport> = {};
+      for (const d of snap.docs) {
+        next[d.id] = { id: d.id, ...(d.data() as Omit<IncidentReport, 'id'>) };
+      }
+      ownMap = next;
+      emit();
+    },
+    reportError
+  );
+  const unsubShared = onSnapshot(
+    query(colRef, where('sharedTenantIds', 'array-contains', targetTenantId), limit(50)),
+    (snap) => {
+      const next: Record<string, IncidentReport> = {};
+      for (const d of snap.docs) {
+        next[d.id] = { id: d.id, ...(d.data() as Omit<IncidentReport, 'id'>) };
+      }
+      sharedMap = next;
+      emit();
+    },
+    reportError
+  );
+
+  return () => {
+    unsubOwn();
+    unsubShared();
+  };
+}
+
+// =============================================================================
+// Atemschutzablage (FwDV 7 / Fox.112 Export) — Collection: scbaLogs
+// =============================================================================
+export async function listScbaLogs(
+  activeTenantId: string,
+  isAdmin: boolean
+): Promise<ScbaDeploymentRecord[]> {
+  const path = 'scbaLogs';
+  const targetTenantId = normalizeTenantId(activeTenantId);
+  try {
+    const colRef = collection(db, path);
+    const q = isAdmin
+      ? query(colRef, limit(250))
+      : query(colRef, where('tenantId', '==', targetTenantId), limit(200));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<ScbaDeploymentRecord, 'id'>) }))
+      .filter((r) => normalizeTenantId(r.tenantId) === targetTenantId)
+      .sort((a, b) => {
+        const cmp = (b.deploymentDate || '').localeCompare(a.deploymentDate || '');
+        if (cmp !== 0) return cmp;
+        return toTimestampMs(b.createdAt) - toTimestampMs(a.createdAt);
+      });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function createScbaLog(
+  uid: string,
+  data: Omit<ScbaDeploymentRecord, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
+): Promise<string> {
+  const path = 'scbaLogs';
+  try {
+    const ref = await addDoc(collection(db, path), {
+      tenantId: normalizeTenantId(data.tenantId),
+      brigadeId: data.brigadeId,
+      scope: data.scope,
+      incidentId: clampString(data.incidentId, 128),
+      incidentNumber: clampString(data.incidentNumber, 60),
+      incidentTitle: clampString(data.incidentTitle, 160),
+      deploymentDate: clampString(data.deploymentDate, 20) || new Date().toISOString().slice(0, 10),
+      deploymentKind: data.deploymentKind,
+      squadName: clampString(data.squadName, 80) || 'Trupp',
+      radioCallSign: clampString(data.radioCallSign, 80),
+      channelNumber: Math.min(9, Math.max(1, Math.round(Number(data.channelNumber) || 1))),
+      supervisorName: clampString(data.supervisorName, 100),
+      deviceType: clampString(data.deviceType, 80),
+      deviceNumbers: clampString(data.deviceNumbers, 120),
+      member1: clampString(data.member1, 100),
+      member2: clampString(data.member2, 100),
+      member3: clampString(data.member3, 100),
+      missionArea: clampString(data.missionArea, 160),
+      startTime: clampString(data.startTime, 20),
+      startPressureBar: clampString(data.startPressureBar, 20),
+      targetReachedTime: clampString(data.targetReachedTime, 20),
+      targetReachedPressureBar: clampString(data.targetReachedPressureBar, 20),
+      check1Time: clampString(data.check1Time, 20),
+      check1PressureBar: clampString(data.check1PressureBar, 20),
+      check2Time: clampString(data.check2Time, 20),
+      check2PressureBar: clampString(data.check2PressureBar, 20),
+      retreatTime: clampString(data.retreatTime, 20),
+      retreatPressureBar: clampString(data.retreatPressureBar, 20),
+      endTime: clampString(data.endTime, 20),
+      endPressureBar: clampString(data.endPressureBar, 20),
+      durationMinutes: Math.min(600, Math.max(0, Math.round(Number(data.durationMinutes) || 0))),
+      notes: clampString(data.notes, 600),
+      createdBy: uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return ref.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteScbaLog(id: string): Promise<void> {
+  const path = `scbaLogs/${id}`;
+  try {
+    await deleteDoc(doc(db, 'scbaLogs', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// =============================================================================
+// Digitalisierter Führungsmittelsatz Landkreis Rostock (FMS LRO) — fmsEntries
+// =============================================================================
+export async function listFmsEntries(
+  activeTenantId: string,
+  isAdmin: boolean
+): Promise<FmsEntry[]> {
+  const path = 'fmsEntries';
+  const targetTenantId = normalizeTenantId(activeTenantId);
+  try {
+    const colRef = collection(db, path);
+    const q = isAdmin
+      ? query(colRef, limit(400))
+      : query(colRef, where('tenantId', '==', targetTenantId), limit(350));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<FmsEntry, 'id'>) }))
+      .filter((e) => normalizeTenantId(e.tenantId) === targetTenantId)
+      .sort((a, b) => a.sortOrder - b.sortOrder || toTimestampMs(a.createdAt) - toTimestampMs(b.createdAt));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function createFmsEntry(
+  uid: string,
+  data: Omit<FmsEntry, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
+): Promise<string> {
+  const path = 'fmsEntries';
+  try {
+    const ref = await addDoc(collection(db, path), {
+      tenantId: normalizeTenantId(data.tenantId),
+      brigadeId: data.brigadeId,
+      scope: data.scope,
+      incidentId: clampString(data.incidentId, 128),
+      sheetType: data.sheetType,
+      sortOrder: Math.min(100000, Math.max(0, Math.round(Number(data.sortOrder) || 0))),
+      timeLabel: clampString(data.timeLabel, 30),
+      originalTimeLabel: clampString(data.originalTimeLabel, 30),
+      isBackdated: Boolean(data.isBackdated),
+      priority: clampString(data.priority, 30),
+      status: clampString(data.status, 40),
+      code: clampString(data.code, 60),
+      orgType: clampString(data.orgType, 40),
+      title: clampString(data.title, 200),
+      subtitle: clampString(data.subtitle, 240),
+      assignedTo: clampString(data.assignedTo, 160),
+      radioChannel: clampString(data.radioChannel, 60),
+      phone: clampString(data.phone, 60),
+      strengthSoll: Math.min(500, Math.max(0, Math.round(Number(data.strengthSoll) || 0))),
+      strengthIst: Math.min(500, Math.max(0, Math.round(Number(data.strengthIst) || 0))),
+      strengthPa: Math.min(200, Math.max(0, Math.round(Number(data.strengthPa) || 0))),
+      s3Time: clampString(data.s3Time, 20),
+      s4Time: clampString(data.s4Time, 20),
+      s1Time: clampString(data.s1Time, 20),
+      s2Time: clampString(data.s2Time, 20),
+      s6Time: clampString(data.s6Time, 20),
+      doneTime: clampString(data.doneTime, 20),
+      category: clampString(data.category, 40),
+      gender: clampString(data.gender, 16),
+      birthDate: clampString(data.birthDate, 30),
+      transportVehicle: clampString(data.transportVehicle, 120),
+      transportTarget: clampString(data.transportTarget, 160),
+      notes: clampString(data.notes, 1500),
+      createdBy: uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return ref.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateFmsEntry(
+  id: string,
+  updates: Partial<Omit<FmsEntry, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>>
+): Promise<void> {
+  const path = `fmsEntries/${id}`;
+  try {
+    const clean: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (updates.incidentId !== undefined) clean.incidentId = clampString(updates.incidentId, 128);
+    if (updates.sortOrder !== undefined)
+      clean.sortOrder = Math.min(100000, Math.max(0, Math.round(Number(updates.sortOrder) || 0)));
+    if (updates.timeLabel !== undefined) clean.timeLabel = clampString(updates.timeLabel, 30);
+    if (updates.originalTimeLabel !== undefined)
+      clean.originalTimeLabel = clampString(updates.originalTimeLabel, 30);
+    if (updates.isBackdated !== undefined) clean.isBackdated = Boolean(updates.isBackdated);
+    if (updates.priority !== undefined) clean.priority = clampString(updates.priority, 30);
+    if (updates.status !== undefined) clean.status = clampString(updates.status, 40);
+    if (updates.code !== undefined) clean.code = clampString(updates.code, 60);
+    if (updates.orgType !== undefined) clean.orgType = clampString(updates.orgType, 40);
+    if (updates.title !== undefined) clean.title = clampString(updates.title, 200);
+    if (updates.subtitle !== undefined) clean.subtitle = clampString(updates.subtitle, 240);
+    if (updates.assignedTo !== undefined) clean.assignedTo = clampString(updates.assignedTo, 160);
+    if (updates.radioChannel !== undefined) clean.radioChannel = clampString(updates.radioChannel, 60);
+    if (updates.phone !== undefined) clean.phone = clampString(updates.phone, 60);
+    if (updates.strengthSoll !== undefined)
+      clean.strengthSoll = Math.min(500, Math.max(0, Math.round(Number(updates.strengthSoll) || 0)));
+    if (updates.strengthIst !== undefined)
+      clean.strengthIst = Math.min(500, Math.max(0, Math.round(Number(updates.strengthIst) || 0)));
+    if (updates.strengthPa !== undefined)
+      clean.strengthPa = Math.min(200, Math.max(0, Math.round(Number(updates.strengthPa) || 0)));
+    if (updates.s3Time !== undefined) clean.s3Time = clampString(updates.s3Time, 20);
+    if (updates.s4Time !== undefined) clean.s4Time = clampString(updates.s4Time, 20);
+    if (updates.s1Time !== undefined) clean.s1Time = clampString(updates.s1Time, 20);
+    if (updates.s2Time !== undefined) clean.s2Time = clampString(updates.s2Time, 20);
+    if (updates.s6Time !== undefined) clean.s6Time = clampString(updates.s6Time, 20);
+    if (updates.doneTime !== undefined) clean.doneTime = clampString(updates.doneTime, 20);
+    if (updates.category !== undefined) clean.category = clampString(updates.category, 40);
+    if (updates.gender !== undefined) clean.gender = clampString(updates.gender, 16);
+    if (updates.birthDate !== undefined) clean.birthDate = clampString(updates.birthDate, 30);
+    if (updates.transportVehicle !== undefined)
+      clean.transportVehicle = clampString(updates.transportVehicle, 120);
+    if (updates.transportTarget !== undefined)
+      clean.transportTarget = clampString(updates.transportTarget, 160);
+    if (updates.notes !== undefined) clean.notes = clampString(updates.notes, 1500);
+    if (updates.scope !== undefined) clean.scope = updates.scope;
+    await updateDoc(doc(db, 'fmsEntries', id), clean);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteFmsEntry(id: string): Promise<void> {
+  const path = `fmsEntries/${id}`;
+  try {
+    await deleteDoc(doc(db, 'fmsEntries', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
 }
 
 

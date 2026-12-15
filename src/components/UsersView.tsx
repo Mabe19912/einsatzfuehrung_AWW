@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { KeyRound, Save, Search, Shield, UserCheck, UserX } from 'lucide-react';
+import { KeyRound, Save, Search, Shield, UserCheck, UserPlus, UserX, X } from 'lucide-react';
 import { DEFAULT_TENANT_ID } from '../data/tenants';
 import {
   BRIGADES,
@@ -7,9 +7,9 @@ import {
   ROLE_LABELS,
   getBrigadeById,
   isBrigadeLeaderRole,
-  isDesignatedMartinBehrens,
 } from '../data/warnowWest';
 import {
+  adminCreateUserAccount,
   getPrivateContact,
   mapAuthErrorToGerman,
   requestPasswordReset,
@@ -81,6 +81,17 @@ export const UsersView: React.FC<UsersViewProps> = ({
   const [myRank, setMyRank] = useState(currentUser.rank);
   const [myPhone, setMyPhone] = useState('');
   const [savingSelf, setSavingSelf] = useState(false);
+
+  // Admin: Create new user directly
+  const [showCreateUser, setShowCreateUser] = useState(false);
+  const [creatingUser, setCreatingUser] = useState(false);
+  const [newUsername, setNewUsername] = useState('');
+  const [newDisplayName, setNewDisplayName] = useState('');
+  const [newRank, setNewRank] = useState('Oberbrandmeister');
+  const [newBrigadeId, setNewBrigadeId] = useState<BrigadeId>('ziesendorf');
+  const [newRole, setNewRole] = useState<UserRole>('einsatzkraft');
+  const [newEmail, setNewEmail] = useState('');
+  const [newPassword, setNewPassword] = useState('');
 
   useEffect(() => {
     setMyName(currentUser.displayName);
@@ -174,6 +185,42 @@ export const UsersView: React.FC<UsersViewProps> = ({
       });
     } finally {
       setSavingUid(null);
+    }
+  };
+
+  const handleAdminCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAdmin) return;
+    setCreatingUser(true);
+    setFeedback(null);
+    try {
+      const created = await adminCreateUserAccount({
+        username: newUsername,
+        displayName: newDisplayName || newUsername,
+        rank: newRank,
+        brigadeId: isWarnowWest ? newBrigadeId : 'amt',
+        tenantId: activeTenant.id,
+        role: newRole,
+        email: newEmail || undefined,
+        password: newPassword,
+      });
+      await onRefresh();
+      setFeedback({
+        type: 'info',
+        text: `Benutzer „${created.displayName}“ (@${created.username}) wurde als ${ROLE_LABELS[created.role]} angelegt.`,
+      });
+      setNewUsername('');
+      setNewDisplayName('');
+      setNewEmail('');
+      setNewPassword('');
+      setShowCreateUser(false);
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : mapAuthErrorToGerman(err),
+      });
+    } finally {
+      setCreatingUser(false);
     }
   };
 
@@ -439,6 +486,157 @@ export const UsersView: React.FC<UsersViewProps> = ({
           </div>
         </form>
       </section>
+
+      {/* Admin: Direkt neuen Benutzer anlegen */}
+      {isAdmin && (
+        <section className="bg-[#0b1224] border border-slate-800/90 rounded-xl p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold text-white">Benutzerkonto direkt anlegen</h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Legen Sie neue Einsatzkräfte, Wehrführer oder weitere Administratoren für {activeTenant.name} direkt an.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowCreateUser((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                showCreateUser
+                  ? 'bg-[#080e1d] border border-slate-700 text-slate-200 hover:bg-[#121d38]'
+                  : 'bg-blue-600 hover:bg-blue-500 text-white'
+              }`}
+            >
+              {showCreateUser ? <X className="w-3.5 h-3.5" /> : <UserPlus className="w-3.5 h-3.5" />}
+              {showCreateUser ? 'Formular schließen' : 'Neuen Benutzer anlegen'}
+            </button>
+          </div>
+
+          {showCreateUser && (
+            <form
+              onSubmit={handleAdminCreateUser}
+              className="mt-4 pt-4 border-t border-slate-800 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5 items-end"
+            >
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  Benutzername *
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={3}
+                  maxLength={40}
+                  value={newUsername}
+                  onChange={(e) => setNewUsername(e.target.value)}
+                  placeholder="z.B. Basti_Kohse"
+                  className={fieldClass}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  Anzeigename *
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={100}
+                  value={newDisplayName}
+                  onChange={(e) => setNewDisplayName(e.target.value)}
+                  placeholder="z.B. Basti Kohse"
+                  className={fieldClass}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  Passwort *
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Mind. 6 Zeichen"
+                  className={fieldClass}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  Rolle / Berechtigung *
+                </label>
+                <select
+                  value={newRole}
+                  onChange={(e) => setNewRole(e.target.value as UserRole)}
+                  className={fieldClass}
+                >
+                  <option value="amtswehrfuehrer">Administrator (Alle Funktionen)</option>
+                  <option value="gemeindewehrfuehrer">Gemeindewehrführer</option>
+                  <option value="stv_gemeindewehrfuehrer">Stv. Gemeindewehrführer</option>
+                  <option value="ortswehrfuehrer">Ortswehrführer</option>
+                  <option value="stv_ortswehrfuehrer">Stv. Ortswehrführer</option>
+                  <option value="wehrfuehrer">Wehrführung (Allgemein)</option>
+                  <option value="einsatzkraft">Einsatzkraft</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  Dienstgrad
+                </label>
+                <select
+                  value={newRank}
+                  onChange={(e) => setNewRank(e.target.value)}
+                  className={fieldClass}
+                >
+                  {FIRE_RANKS.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {isWarnowWest && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Ortsfeuerwehr
+                  </label>
+                  <select
+                    value={newBrigadeId}
+                    onChange={(e) => setNewBrigadeId(e.target.value as BrigadeId)}
+                    className={fieldClass}
+                  >
+                    {BRIGADES.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  E-Mail (optional für Passwort-Reset)
+                </label>
+                <input
+                  type="email"
+                  value={newEmail}
+                  onChange={(e) => setNewEmail(e.target.value)}
+                  placeholder="Optional (wird sonst intern vergeben)"
+                  className={fieldClass}
+                />
+              </div>
+              <div>
+                <button
+                  type="submit"
+                  disabled={creatingUser}
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  {creatingUser ? 'Wird angelegt...' : 'Konto anlegen'}
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
+      )}
 
       {/* Member Directory, Presence & RBAC Table */}
       <section className="bg-[#0b1224] border border-slate-800/90 rounded-xl overflow-hidden">

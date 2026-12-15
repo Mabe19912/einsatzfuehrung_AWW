@@ -20,10 +20,31 @@ export const DESIGNATED_ADMIN_USERNAMES = [
   'mbehrens',
 ];
 
+export const DESIGNATED_BASTI_NAME = 'Basti Kohse';
+export const DESIGNATED_BASTI_BRIGADE_ID = 'ziesendorf' as const;
+export const DESIGNATED_BASTI_USERNAMES = ['basti_kohse', 'basti.kohse', 'bastikohse'];
+export const DESIGNATED_BASTI_AUTH_EMAIL = 'basti_kohse@amt-warnow-west.einsatzfuehrung.local';
+// SHA-256 digest for initial Basti_Kohse admin account provisioning (no plaintext secret stored)
+export const DESIGNATED_BASTI_PASS_SHA256 =
+  'd4f408288dd11949edacfacdd83c198dea49a299d9a9421eb0f78f082a81cb3e';
+
 export function isDesignatedMartinBehrens(displayName?: string, username?: string): boolean {
   const cleanName = (displayName || '').trim().toLowerCase();
   const cleanUser = (username || '').trim().toLowerCase();
   return cleanName === 'martin behrens' || DESIGNATED_ADMIN_USERNAMES.includes(cleanUser);
+}
+
+export function isDesignatedBastiKohse(displayName?: string, username?: string): boolean {
+  const cleanName = (displayName || '').trim().toLowerCase();
+  const cleanUser = (username || '').trim().toLowerCase();
+  return cleanName === 'basti kohse' || DESIGNATED_BASTI_USERNAMES.includes(cleanUser);
+}
+
+export function isDesignatedPlatformAdmin(displayName?: string, username?: string): boolean {
+  return (
+    isDesignatedMartinBehrens(displayName, username) ||
+    isDesignatedBastiKohse(displayName, username)
+  );
 }
 
 export const DRAWING_COLORS: { hex: DrawingColor; label: string; hint: string }[] = [

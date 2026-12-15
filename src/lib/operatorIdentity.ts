@@ -1,5 +1,10 @@
 import { DEFAULT_TENANT_ID } from '../data/tenants';
-import { ROLE_LABELS, getBrigadeById, isDesignatedMartinBehrens } from '../data/warnowWest';
+import {
+  ROLE_LABELS,
+  getBrigadeById,
+  isDesignatedBastiKohse,
+  isDesignatedMartinBehrens,
+} from '../data/warnowWest';
 import { BrigadeId, TenantConfig, UserRole } from '../types';
 
 export interface IdentitySubject {
@@ -32,7 +37,8 @@ export function isPlatformOwner(subject: {
 }): boolean {
   return (
     subject.role === 'amtswehrfuehrer' ||
-    isDesignatedMartinBehrens(subject.displayName || '', subject.username || '')
+    isDesignatedMartinBehrens(subject.displayName || '', subject.username || '') ||
+    isDesignatedBastiKohse(subject.displayName || '', subject.username || '')
   );
 }
 
@@ -85,7 +91,10 @@ export function getScopedOperatorIdentity(
  * so the owner's personal name never leaks into other Ämter.
  */
 export function maskOwnerNameForTenant(rawName: string, tenantId: string): string {
-  if (tenantId !== DEFAULT_TENANT_ID && isDesignatedMartinBehrens(rawName)) {
+  if (
+    tenantId !== DEFAULT_TENANT_ID &&
+    (isDesignatedMartinBehrens(rawName) || isDesignatedBastiKohse(rawName))
+  ) {
     return 'Administrator';
   }
   return rawName;

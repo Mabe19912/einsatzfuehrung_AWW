@@ -102,6 +102,11 @@ service cloud.firestore {
         || (username is string && username.lower() in ['martin.behrens', 'm.behrens', 'martinbehrens', 'mbehrens']);
     }
 
+    function isDesignatedBastiKohse(displayName, username) {
+      return (displayName is string && displayName.lower() == 'basti kohse')
+        || (username is string && username.lower() in ['basti_kohse', 'basti.kohse', 'bastikohse']);
+    }
+
     function userProfileExists() {
       return exists(/databases/$(database)/documents/users/$(request.auth.uid));
     }
@@ -638,6 +643,119 @@ service cloud.firestore {
         && data.lastSeenAt is timestamp;
     }
 
+    function isValidScbaLog(data) {
+      return data.keys().hasAll([
+          'tenantId', 'brigadeId', 'scope', 'incidentId', 'incidentNumber', 'incidentTitle',
+          'deploymentDate', 'deploymentKind', 'squadName', 'radioCallSign', 'channelNumber',
+          'supervisorName', 'deviceType', 'deviceNumbers', 'member1', 'member2', 'member3',
+          'missionArea', 'startTime', 'startPressureBar', 'targetReachedTime', 'targetReachedPressureBar',
+          'check1Time', 'check1PressureBar', 'check2Time', 'check2PressureBar',
+          'retreatTime', 'retreatPressureBar', 'endTime', 'endPressureBar',
+          'durationMinutes', 'notes', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'tenantId', 'brigadeId', 'scope', 'incidentId', 'incidentNumber', 'incidentTitle',
+          'deploymentDate', 'deploymentKind', 'squadName', 'radioCallSign', 'channelNumber',
+          'supervisorName', 'deviceType', 'deviceNumbers', 'member1', 'member2', 'member3',
+          'missionArea', 'startTime', 'startPressureBar', 'targetReachedTime', 'targetReachedPressureBar',
+          'check1Time', 'check1PressureBar', 'check2Time', 'check2PressureBar',
+          'retreatTime', 'retreatPressureBar', 'endTime', 'endPressureBar',
+          'durationMinutes', 'notes', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidTenantId(data.tenantId)
+        && isValidBrigadeId(data.brigadeId)
+        && isValidScope(data.scope)
+        && isValidString(data.incidentId, 0, 128)
+        && isValidString(data.incidentNumber, 0, 60)
+        && isValidString(data.incidentTitle, 0, 160)
+        && isValidString(data.deploymentDate, 4, 20)
+        && data.deploymentKind in ['einsatz', 'uebung', 'belastungsuebung']
+        && isValidString(data.squadName, 1, 80)
+        && isValidString(data.radioCallSign, 0, 80)
+        && data.channelNumber is int && data.channelNumber >= 1 && data.channelNumber <= 9
+        && isValidString(data.supervisorName, 0, 100)
+        && isValidString(data.deviceType, 0, 80)
+        && isValidString(data.deviceNumbers, 0, 120)
+        && isValidString(data.member1, 0, 100)
+        && isValidString(data.member2, 0, 100)
+        && isValidString(data.member3, 0, 100)
+        && isValidString(data.missionArea, 0, 160)
+        && isValidString(data.startTime, 0, 20)
+        && isValidString(data.startPressureBar, 0, 20)
+        && isValidString(data.targetReachedTime, 0, 20)
+        && isValidString(data.targetReachedPressureBar, 0, 20)
+        && isValidString(data.check1Time, 0, 20)
+        && isValidString(data.check1PressureBar, 0, 20)
+        && isValidString(data.check2Time, 0, 20)
+        && isValidString(data.check2PressureBar, 0, 20)
+        && isValidString(data.retreatTime, 0, 20)
+        && isValidString(data.retreatPressureBar, 0, 20)
+        && isValidString(data.endTime, 0, 20)
+        && isValidString(data.endPressureBar, 0, 20)
+        && data.durationMinutes is int && data.durationMinutes >= 0 && data.durationMinutes <= 600
+        && isValidString(data.notes, 0, 600)
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFmsEntry(data) {
+      return data.keys().hasAll([
+          'tenantId', 'brigadeId', 'scope', 'incidentId', 'sheetType', 'sortOrder',
+          'timeLabel', 'originalTimeLabel', 'isBackdated', 'priority', 'status',
+          'code', 'orgType', 'title', 'subtitle', 'assignedTo', 'radioChannel',
+          'phone', 'strengthSoll', 'strengthIst', 'strengthPa',
+          's3Time', 's4Time', 's1Time', 's2Time', 's6Time', 'doneTime',
+          'category', 'gender', 'birthDate', 'transportVehicle', 'transportTarget',
+          'notes', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'tenantId', 'brigadeId', 'scope', 'incidentId', 'sheetType', 'sortOrder',
+          'timeLabel', 'originalTimeLabel', 'isBackdated', 'priority', 'status',
+          'code', 'orgType', 'title', 'subtitle', 'assignedTo', 'radioChannel',
+          'phone', 'strengthSoll', 'strengthIst', 'strengthPa',
+          's3Time', 's4Time', 's1Time', 's2Time', 's6Time', 'doneTime',
+          'category', 'gender', 'birthDate', 'transportVehicle', 'transportTarget',
+          'notes', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidTenantId(data.tenantId)
+        && isValidBrigadeId(data.brigadeId)
+        && isValidScope(data.scope)
+        && isValidString(data.incidentId, 0, 128)
+        && data.sheetType in ['fueski_slot', 'kraft', 'extern', 'einsatzstelle', 'tagebuch', 'meldung', 'patient']
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100000
+        && isValidString(data.timeLabel, 0, 30)
+        && isValidString(data.originalTimeLabel, 0, 30)
+        && data.isBackdated is bool
+        && isValidString(data.priority, 0, 30)
+        && isValidString(data.status, 0, 40)
+        && isValidString(data.code, 0, 60)
+        && isValidString(data.orgType, 0, 40)
+        && isValidString(data.title, 0, 200)
+        && isValidString(data.subtitle, 0, 240)
+        && isValidString(data.assignedTo, 0, 160)
+        && isValidString(data.radioChannel, 0, 60)
+        && isValidString(data.phone, 0, 60)
+        && data.strengthSoll is int && data.strengthSoll >= 0 && data.strengthSoll <= 500
+        && data.strengthIst is int && data.strengthIst >= 0 && data.strengthIst <= 500
+        && data.strengthPa is int && data.strengthPa >= 0 && data.strengthPa <= 200
+        && isValidString(data.s3Time, 0, 20)
+        && isValidString(data.s4Time, 0, 20)
+        && isValidString(data.s1Time, 0, 20)
+        && isValidString(data.s2Time, 0, 20)
+        && isValidString(data.s6Time, 0, 20)
+        && isValidString(data.doneTime, 0, 20)
+        && isValidString(data.category, 0, 40)
+        && isValidString(data.gender, 0, 16)
+        && isValidString(data.birthDate, 0, 30)
+        && isValidString(data.transportVehicle, 0, 120)
+        && isValidString(data.transportTarget, 0, 160)
+        && isValidString(data.notes, 0, 1500)
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // =========================================================================
     // Collection Match Blocks
     // =========================================================================
@@ -649,7 +767,7 @@ service cloud.firestore {
       allow create: if isValidLookupId(lookupId)
         && isSignedIn()
         && isValidUsernameLookup(incoming())
-        && incoming().uid == request.auth.uid
+        && (incoming().uid == request.auth.uid || isAdmin())
         && incoming().createdAt == request.time
         && !exists(/databases/$(database)/documents/usernames/$(lookupId));
       allow delete: if isValidLookupId(lookupId) && (
@@ -682,6 +800,10 @@ service cloud.firestore {
               && !exists(/databases/$(database)/documents/system/martinBehrensAdmin)
               && existsAfter(/databases/$(database)/documents/system/martinBehrensAdmin)
               && incoming().role == 'amtswehrfuehrer') ||
+            (isDesignatedBastiKohse(incoming().displayName, incoming().username)
+              && !exists(/databases/$(database)/documents/system/bastiKohseAdmin)
+              && existsAfter(/databases/$(database)/documents/system/bastiKohseAdmin)
+              && incoming().role == 'amtswehrfuehrer') ||
             (incoming().role == 'einsatzkraft' && isValidBrigadeId(incoming().brigadeId))
           )) ||
           isAdmin()
@@ -705,6 +827,14 @@ service cloud.firestore {
             && existsAfter(/databases/$(database)/documents/system/martinBehrensAdmin)
             && incoming().role == 'amtswehrfuehrer'
             && incoming().brigadeId == 'staebelow'
+            && incoming().status == 'active'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'brigadeId', 'updatedAt'])) ||
+          (isOwner(userId)
+            && isDesignatedBastiKohse(existing().displayName, existing().username)
+            && !exists(/databases/$(database)/documents/system/bastiKohseAdmin)
+            && existsAfter(/databases/$(database)/documents/system/bastiKohseAdmin)
+            && incoming().role == 'amtswehrfuehrer'
+            && incoming().brigadeId == 'ziesendorf'
             && incoming().status == 'active'
             && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'brigadeId', 'updatedAt'])) ||
           (isOwner(userId)
@@ -1035,7 +1165,7 @@ service cloud.firestore {
     }
 
     match /system/{docId} {
-      allow get: if docId in ['bootstrap', 'martinBehrensAdmin'] || (isValidId(docId) && isActiveMember());
+      allow get: if docId in ['bootstrap', 'martinBehrensAdmin', 'bastiKohseAdmin'] || (isValidId(docId) && isActiveMember());
       allow create: if (
         docId == 'bootstrap'
         && isSignedIn()
@@ -1047,6 +1177,13 @@ service cloud.firestore {
         docId == 'martinBehrensAdmin'
         && isSignedIn()
         && !exists(/databases/$(database)/documents/system/martinBehrensAdmin)
+        && isValidBootstrapSentinel(incoming())
+        && incoming().adminUid == request.auth.uid
+        && incoming().createdAt == request.time
+      ) || (
+        docId == 'bastiKohseAdmin'
+        && isSignedIn()
+        && !exists(/databases/$(database)/documents/system/bastiKohseAdmin)
         && isValidBootstrapSentinel(incoming())
         && incoming().adminUid == request.auth.uid
         && incoming().createdAt == request.time
@@ -1320,6 +1457,116 @@ service cloud.firestore {
         ]);
 
       allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // Atemschutzablage (FwDV 7 / Fox.112 Export)
+    match /scbaLogs/{logId} {
+      allow get: if isValidId(logId) && (
+        resource == null
+          ? (isAdmin() || isActiveMember())
+          : canAccessStrictTenantItem(existing())
+      );
+      allow list: if isAdmin() || (
+        isActiveMember() && existing().tenantId == userTenantId()
+      );
+
+      allow create: if isValidId(logId)
+        && isSignedIn()
+        && isValidScbaLog(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && canWriteForTenant(incoming());
+
+      allow update: if isValidId(logId)
+        && isSignedIn()
+        && isValidScbaLog(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'incidentId', 'incidentNumber', 'incidentTitle', 'deploymentDate', 'deploymentKind',
+              'squadName', 'radioCallSign', 'channelNumber', 'supervisorName', 'deviceType', 'deviceNumbers',
+              'member1', 'member2', 'member3', 'missionArea', 'startTime', 'startPressureBar',
+              'targetReachedTime', 'targetReachedPressureBar', 'check1Time', 'check1PressureBar',
+              'check2Time', 'check2PressureBar', 'retreatTime', 'retreatPressureBar',
+              'endTime', 'endPressureBar', 'durationMinutes', 'notes', 'brigadeId', 'scope', 'tenantId', 'updatedAt'
+            ])) ||
+          (canAccessStrictTenantItem(existing())
+            && incoming().brigadeId == existing().brigadeId
+            && docTenantId(incoming()) == docTenantId(existing())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'incidentId', 'incidentNumber', 'incidentTitle', 'deploymentDate', 'deploymentKind',
+              'squadName', 'radioCallSign', 'channelNumber', 'supervisorName', 'deviceType', 'deviceNumbers',
+              'member1', 'member2', 'member3', 'missionArea', 'startTime', 'startPressureBar',
+              'targetReachedTime', 'targetReachedPressureBar', 'check1Time', 'check1PressureBar',
+              'check2Time', 'check2PressureBar', 'retreatTime', 'retreatPressureBar',
+              'endTime', 'endPressureBar', 'durationMinutes', 'notes', 'scope', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isValidId(logId) && (
+        isAdmin() ||
+        isTenantBrigadeLeader(existing()) ||
+        (isActiveMember() && isSameTenant(existing()) && existing().createdBy == request.auth.uid)
+      );
+    }
+
+    // Digitalisierter Führungsmittelsatz Landkreis Rostock (FMS LRO)
+    match /fmsEntries/{entryId} {
+      allow get: if isValidId(entryId) && (
+        resource == null
+          ? (isAdmin() || isActiveMember())
+          : canAccessStrictTenantItem(existing())
+      );
+      allow list: if isAdmin() || (
+        isActiveMember() && existing().tenantId == userTenantId()
+      );
+
+      allow create: if isValidId(entryId)
+        && isSignedIn()
+        && isValidFmsEntry(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && canWriteForTenant(incoming());
+
+      allow update: if isValidId(entryId)
+        && isSignedIn()
+        && isValidFmsEntry(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'incidentId', 'sheetType', 'sortOrder', 'timeLabel', 'originalTimeLabel', 'isBackdated',
+              'priority', 'status', 'code', 'orgType', 'title', 'subtitle', 'assignedTo',
+              'radioChannel', 'phone', 'strengthSoll', 'strengthIst', 'strengthPa',
+              's3Time', 's4Time', 's1Time', 's2Time', 's6Time', 'doneTime',
+              'category', 'gender', 'birthDate', 'transportVehicle', 'transportTarget',
+              'notes', 'brigadeId', 'scope', 'tenantId', 'updatedAt'
+            ])) ||
+          (canAccessStrictTenantItem(existing())
+            && incoming().brigadeId == existing().brigadeId
+            && docTenantId(incoming()) == docTenantId(existing())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'incidentId', 'sortOrder', 'timeLabel', 'originalTimeLabel', 'isBackdated',
+              'priority', 'status', 'code', 'orgType', 'title', 'subtitle', 'assignedTo',
+              'radioChannel', 'phone', 'strengthSoll', 'strengthIst', 'strengthPa',
+              's3Time', 's4Time', 's1Time', 's2Time', 's6Time', 'doneTime',
+              'category', 'gender', 'birthDate', 'transportVehicle', 'transportTarget',
+              'notes', 'scope', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isValidId(entryId) && (
+        isAdmin() ||
+        isTenantBrigadeLeader(existing()) ||
+        (isActiveMember() && isSameTenant(existing()) && existing().createdBy == request.auth.uid)
+      );
     }
   }
 }

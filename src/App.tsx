@@ -14,9 +14,12 @@ import {
   FileText,
   Flame,
   FlaskConical,
+  FolderArchive,
+  FolderKanban,
   Gauge,
   GitBranch,
   HeartPulse,
+  History,
   Home,
   LogOut,
   Map as MapIcon,
@@ -26,14 +29,20 @@ import {
   PictureInPicture2,
   RefreshCw,
   RotateCcw,
+  Ruler,
   Shield,
   Truck,
   Unlock,
   Users,
+  Wrench,
   X,
 } from 'lucide-react';
 import { auth } from './lib/firebase';
 import {
+  createFmsEntry,
+  createScbaLog,
+  deleteFmsEntry,
+  deleteScbaLog,
   ensureLegacyTenantMetadata,
   ensureMartinBehrensAdmin,
   getUserProfile,
@@ -44,9 +53,11 @@ import {
   listCommandPlans,
   listCommandStructures,
   listContacts,
+  listFmsEntries,
   listIncidents,
   listMapDrawings,
   listPublicActiveTenants,
+  listScbaLogs,
   listTacticalMarkers,
   listUsers,
   listVehicles,
@@ -54,7 +65,11 @@ import {
   saveTenantConfig,
   seedAmtWarnowWestBaseline,
   subscribeChatMessages,
+  subscribeIncidents,
+  subscribeMapDrawings,
+  subscribeTacticalMarkers,
   subscribeUserPresence,
+  updateFmsEntry,
   upsertUserPresence,
 } from './lib/firestoreService';
 import { mergePresenceWithUsers } from './lib/presenceUtils';
@@ -79,9 +94,11 @@ import {
   CommandOrder,
   CommandPlan,
   CommandStructureItem,
+  FmsEntry,
   IncidentReport,
   MapDrawing,
   MunicipalContact,
+  ScbaDeploymentRecord,
   TacticalMarker,
   TenantConfig,
   UserPresence,
@@ -106,9 +123,12 @@ import { ChatPracticeHandlers, LiveChatPanel } from './components/LiveChatPanel'
 import { PresenceDrawer } from './components/PresenceDrawer';
 import { AnalogPrintSheet } from './components/AnalogPrintSheet';
 import { Regis300BoardView } from './components/Regis300BoardView';
+import { ScbaArchiveView } from './components/ScbaArchiveView';
+import { FmsLroWorkspaceView } from './components/FmsLroWorkspaceView';
 import { HandoverBriefingModal, HandoverPrintSheet } from './components/HandoverBriefingModal';
 import { ElwMonitorView } from './components/ElwMonitorView';
 import { FloatingMapWindow } from './components/FloatingMapWindow';
+import { WaterCalculatorView } from './components/WaterCalculatorView';
 import {
   PracticeSandboxData,
   createPracticeScenario,
@@ -125,17 +145,16 @@ interface NavItemConfig {
   adminOnly?: boolean;
 }
 
-const NAV_GROUPS: { title: string; items: NavItemConfig[] }[] = [
+const LEFT_NAV_GROUPS: { title: string; items: NavItemConfig[] }[] = [
   {
     title: 'Überblick',
     items: [{ id: 'dashboard', label: 'Startseite', icon: Home }],
   },
   {
-    title: 'Einsatz & Lage',
+    title: 'Lage & Führung',
     items: [
       { id: 'map', label: 'Lagekarte', icon: MapIcon },
       { id: 'manvMap', label: 'MANV-Lagekarte', icon: HeartPulse },
-      { id: 'asue', label: 'Atemschutztafel (FwDV 7)', icon: Gauge },
       { id: 'incidents', label: 'Einsatznotizen', icon: FileText },
       { id: 'fwdv100', label: 'Führung (FwDV 100)', icon: GitBranch },
       { id: 'chat', label: 'Einsatz-Chat', icon: MessageSquare },
@@ -150,14 +169,12 @@ const NAV_GROUPS: { title: string; items: NavItemConfig[] }[] = [
       { id: 'rescueSheets', label: 'Rettungskarten', icon: Car },
     ],
   },
-  {
-    title: 'Organisation',
-    items: [
-      { id: 'contacts', label: 'Ansprechpartner', icon: BookUser },
-      { id: 'users', label: 'Benutzer & Rollen', icon: Users },
-      { id: 'tenants', label: 'Ämter & Freigaben', icon: Building2, adminOnly: true },
-    ],
-  },
+];
+
+const RIGHT_ORG_ITEMS: NavItemConfig[] = [
+  { id: 'contacts', label: 'Ansprechpartner', icon: BookUser },
+  { id: 'users', label: 'Benutzer & Rollen', icon: Users },
+  { id: 'tenants', label: 'Ämter & Freigaben', icon: Building2, adminOnly: true },
 ];
 
 const SECTION_BREADCRUMBS: Record<AppSection, string> = {
@@ -165,7 +182,10 @@ const SECTION_BREADCRUMBS: Record<AppSection, string> = {
   fwdv100: 'Führung (FwDV 100)',
   map: 'Lagekarte',
   manvMap: 'MANV- & Rettungsdienst-Lagekarte',
+  waterCalc: 'Wasser- & Förderrechner',
   asue: 'Atemschutzüberwachung (FwDV 7)',
+  asueArchive: 'Atemschutzablage (Fox.112)',
+  fmsLro: 'Führungsmittel (FMS LRO)',
   chat: 'Einsatz-Chat',
   incidents: 'Einsatznotizen',
   vehicles: 'Fahrzeuge',
@@ -192,6 +212,11 @@ function AppContent() {
   const [selectedBrigadeId, setSelectedBrigadeId] = useState<BrigadeId>('staebelow');
   const [activeSection, setActiveSection] = useState<AppSection>('dashboard');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [mobileRightNavOpen, setMobileRightNavOpen] = useState(false);
+  const [mapAutoOpenTool, setMapAutoOpenTool] = useState<{
+    tool: 'measure' | 'replay';
+    nonce: number;
+  } | null>(null);
 
   // Admin-Only Multi-Amt Management & Private Preview State
   const [allTenants, setAllTenants] = useState<TenantConfig[]>(PREPARED_TENANTS);
@@ -210,6 +235,10 @@ function AppContent() {
   const [commandPlans, setCommandPlans] = useState<CommandPlan[]>([]);
   const [commandOrders, setCommandOrders] = useState<CommandOrder[]>([]);
   const [commandStructures, setCommandStructures] = useState<CommandStructureItem[]>([]);
+  const [scbaLogs, setScbaLogs] = useState<ScbaDeploymentRecord[]>([]);
+  const [fmsEntries, setFmsEntries] = useState<FmsEntry[]>([]);
+  const [practiceScbaLogs, setPracticeScbaLogs] = useState<ScbaDeploymentRecord[]>([]);
+  const [practiceFmsEntries, setPracticeFmsEntries] = useState<FmsEntry[]>([]);
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
   const [baselineSeeded, setBaselineSeeded] = useState(true);
   const [seeding, setSeeding] = useState(false);
@@ -364,6 +393,8 @@ function AppContent() {
         plansList,
         ordersList,
         structuresList,
+        scbaList,
+        fmsList,
         seeded,
       ] = await Promise.all([
         listVehicles(profile, workMode, effectiveBrigadeId),
@@ -376,6 +407,8 @@ function AppContent() {
         listCommandPlans(profile, workMode, effectiveBrigadeId, effectiveTenantId),
         listCommandOrders(profile, workMode, effectiveBrigadeId, effectiveTenantId),
         listCommandStructures(profile, workMode, effectiveBrigadeId, effectiveTenantId),
+        listScbaLogs(effectiveTenantId, profile.role === 'amtswehrfuehrer'),
+        listFmsEntries(effectiveTenantId, profile.role === 'amtswehrfuehrer'),
         isBaselineSeeded(),
       ]);
       setVehicles(vList);
@@ -388,6 +421,8 @@ function AppContent() {
       setCommandPlans(plansList);
       setCommandOrders(ordersList);
       setCommandStructures(structuresList);
+      setScbaLogs(scbaList);
+      setFmsEntries(fmsList);
       setBaselineSeeded(seeded);
       await refreshAdminTenants();
     } finally {
@@ -400,6 +435,41 @@ function AppContent() {
       void refreshOperationalData();
     }
   }, [authReady, profile, workMode, effectiveBrigadeId, effectiveTenantId, refreshOperationalData]);
+
+  // Real-time sync for Lagekarte (ELW-Ansicht <-> alle Lagekartenführer live via onSnapshot)
+  useEffect(() => {
+    if (!authReady || !profile || profile.status !== 'active' || practiceMode) return;
+    const isAdminFlag = profile.role === 'amtswehrfuehrer';
+    const filterScope = <T extends { scope: WorkScope; brigadeId: BrigadeId }>(items: T[]): T[] => {
+      if (workMode === 'amt') return items;
+      return items.filter((item) => item.brigadeId === effectiveBrigadeId);
+    };
+
+    const unsubMarkers = subscribeTacticalMarkers(
+      effectiveTenantId,
+      isAdminFlag,
+      (list) => setMarkers(filterScope(list)),
+      () => undefined
+    );
+    const unsubDrawings = subscribeMapDrawings(
+      effectiveTenantId,
+      isAdminFlag,
+      (list) => setDrawings(filterScope(list)),
+      () => undefined
+    );
+    const unsubIncidents = subscribeIncidents(
+      effectiveTenantId,
+      isAdminFlag,
+      (list) => setIncidents(filterScope(list)),
+      () => undefined
+    );
+
+    return () => {
+      unsubMarkers();
+      unsubDrawings();
+      unsubIncidents();
+    };
+  }, [authReady, profile, effectiveTenantId, workMode, effectiveBrigadeId, practiceMode]);
 
   // Real-time subscription for just-in-time written team communication (scoped per Amt + Amtshilfe)
   useEffect(() => {
@@ -524,6 +594,15 @@ function AppContent() {
   useEffect(() => {
     if (!practiceMode || !profile) return;
     setPracticeSandbox(loadPracticeSandbox(activeTenantForPractice, profile));
+    try {
+      const scbaRaw = window.localStorage.getItem(`practice_scba_${activeTenantForPractice.id}`);
+      setPracticeScbaLogs(scbaRaw ? (JSON.parse(scbaRaw) as ScbaDeploymentRecord[]) : []);
+      const fmsRaw = window.localStorage.getItem(`practice_fms_${activeTenantForPractice.id}`);
+      setPracticeFmsEntries(fmsRaw ? (JSON.parse(fmsRaw) as FmsEntry[]) : []);
+    } catch {
+      setPracticeScbaLogs([]);
+      setPracticeFmsEntries([]);
+    }
     return subscribePracticeSandbox(activeTenantForPractice.id, (incoming) => {
       setPracticeSandbox(incoming);
     });
@@ -549,6 +628,14 @@ function AppContent() {
     const fresh = createPracticeScenario(activeTenantForPractice, profile);
     savePracticeSandbox(activeTenantForPractice.id, fresh);
     setPracticeSandbox(fresh);
+    setPracticeScbaLogs([]);
+    setPracticeFmsEntries([]);
+    try {
+      window.localStorage.removeItem(`practice_scba_${activeTenantForPractice.id}`);
+      window.localStorage.removeItem(`practice_fms_${activeTenantForPractice.id}`);
+    } catch {
+      // ignore storage errors
+    }
     saveRegisBoard(
       activeTenantForPractice.id,
       true,
@@ -822,6 +909,141 @@ function AppContent() {
     [mutatePracticeSandbox]
   );
 
+  const handleCreateScbaLog = useCallback(
+    async (payload: Omit<ScbaDeploymentRecord, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>) => {
+      if (!profile) return;
+      if (practiceMode) {
+        const nextRec: ScbaDeploymentRecord = {
+          id: `practice_scba_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          ...payload,
+          createdBy: profile.uid,
+        };
+        setPracticeScbaLogs((prev) => {
+          const updated = [nextRec, ...prev];
+          try {
+            window.localStorage.setItem(
+              `practice_scba_${activeTenantForPractice.id}`,
+              JSON.stringify(updated)
+            );
+          } catch {
+            // ignore storage errors
+          }
+          return updated;
+        });
+        return;
+      }
+      await createScbaLog(profile.uid, payload);
+      const fresh = await listScbaLogs(effectiveTenantId, profile.role === 'amtswehrfuehrer');
+      setScbaLogs(fresh);
+    },
+    [profile, practiceMode, activeTenantForPractice.id, effectiveTenantId]
+  );
+
+  const handleDeleteScbaLog = useCallback(
+    async (id: string) => {
+      if (!profile) return;
+      if (practiceMode) {
+        setPracticeScbaLogs((prev) => {
+          const updated = prev.filter((r) => r.id !== id);
+          try {
+            window.localStorage.setItem(
+              `practice_scba_${activeTenantForPractice.id}`,
+              JSON.stringify(updated)
+            );
+          } catch {
+            // ignore
+          }
+          return updated;
+        });
+        return;
+      }
+      await deleteScbaLog(id);
+      setScbaLogs((prev) => prev.filter((r) => r.id !== id));
+    },
+    [profile, practiceMode, activeTenantForPractice.id]
+  );
+
+  const handleCreateFmsEntry = useCallback(
+    async (payload: Omit<FmsEntry, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>) => {
+      if (!profile) return;
+      if (practiceMode) {
+        const nextItem: FmsEntry = {
+          id: `practice_fms_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          ...payload,
+          createdBy: profile.uid,
+        };
+        setPracticeFmsEntries((prev) => {
+          const updated = [...prev, nextItem];
+          try {
+            window.localStorage.setItem(
+              `practice_fms_${activeTenantForPractice.id}`,
+              JSON.stringify(updated)
+            );
+          } catch {
+            // ignore
+          }
+          return updated;
+        });
+        return;
+      }
+      await createFmsEntry(profile.uid, payload);
+      const fresh = await listFmsEntries(effectiveTenantId, profile.role === 'amtswehrfuehrer');
+      setFmsEntries(fresh);
+    },
+    [profile, practiceMode, activeTenantForPractice.id, effectiveTenantId]
+  );
+
+  const handleUpdateFmsEntry = useCallback(
+    async (
+      id: string,
+      patch: Partial<Omit<FmsEntry, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>>
+    ) => {
+      if (!profile) return;
+      if (practiceMode) {
+        setPracticeFmsEntries((prev) => {
+          const updated = prev.map((e) => (e.id === id ? { ...e, ...patch } : e));
+          try {
+            window.localStorage.setItem(
+              `practice_fms_${activeTenantForPractice.id}`,
+              JSON.stringify(updated)
+            );
+          } catch {
+            // ignore
+          }
+          return updated;
+        });
+        return;
+      }
+      await updateFmsEntry(id, patch);
+      setFmsEntries((prev) => prev.map((e) => (e.id === id ? { ...e, ...patch } : e)));
+    },
+    [profile, practiceMode, activeTenantForPractice.id]
+  );
+
+  const handleDeleteFmsEntry = useCallback(
+    async (id: string) => {
+      if (!profile) return;
+      if (practiceMode) {
+        setPracticeFmsEntries((prev) => {
+          const updated = prev.filter((e) => e.id !== id);
+          try {
+            window.localStorage.setItem(
+              `practice_fms_${activeTenantForPractice.id}`,
+              JSON.stringify(updated)
+            );
+          } catch {
+            // ignore
+          }
+          return updated;
+        });
+        return;
+      }
+      await deleteFmsEntry(id);
+      setFmsEntries((prev) => prev.filter((e) => e.id !== id));
+    },
+    [profile, practiceMode, activeTenantForPractice.id]
+  );
+
   const handleRegisteredProfile = (created: UserProfile) => {
     setProfile(created);
     setSelectedBrigadeId(created.brigadeId === 'amt' ? 'staebelow' : created.brigadeId);
@@ -1029,10 +1251,11 @@ function AppContent() {
     PREPARED_TENANTS.find((t) => t.id === effectiveTenantId) ||
     getDefaultTenant();
   const scopedProfileIdentity = getScopedOperatorIdentity(profile, activeTenant);
-  const visibleNavGroups = NAV_GROUPS.map((group) => ({
+  const visibleLeftNavGroups = LEFT_NAV_GROUPS.map((group) => ({
     ...group,
     items: group.items.filter((item) => !item.adminOnly || isAdmin),
   })).filter((group) => group.items.length > 0);
+  const visibleRightOrgItems = RIGHT_ORG_ITEMS.filter((item) => !item.adminOnly || isAdmin);
   const isPrivateAdminPreview = isAdmin && activeTenant.status !== 'active';
   const effectiveIncidents = practiceMode && practiceSandbox ? practiceSandbox.incidents : incidents;
   const effectiveMarkers = practiceMode && practiceSandbox ? practiceSandbox.markers : markers;
@@ -1043,20 +1266,27 @@ function AppContent() {
     practiceMode && practiceSandbox ? practiceSandbox.commandStructures : commandStructures;
   const effectiveChatMessages =
     practiceMode && practiceSandbox ? practiceSandbox.chatMessages : chatMessages;
+  const effectiveScbaLogs = practiceMode ? practiceScbaLogs : scbaLogs;
+  const effectiveFmsEntries = practiceMode ? practiceFmsEntries : fmsEntries;
   const unreadChatCount = Math.max(0, effectiveChatMessages.length - lastReadChatCount);
 
   // Dedicated 2nd-Monitor Pop-Out Mode (?popout=map | manvMap | monitor)
   if (initialPopout.mode === 'monitor') {
     return (
       <ElwMonitorView
+        currentUser={profile}
         activeTenant={activeTenant}
+        workMode={workMode}
+        activeBrigadeId={effectiveBrigadeId}
         incidents={effectiveIncidents}
         markers={effectiveMarkers}
         drawings={effectiveDrawings}
         vehicles={mergedVehicles}
         commandStructures={effectiveStructures}
         chatMessages={effectiveChatMessages}
+        onRefresh={refreshOperationalData}
         practiceMode={practiceMode}
+        practiceHandlers={practiceMapHandlers}
         standalone={true}
       />
     );
@@ -1225,9 +1455,9 @@ function AppContent() {
         </div>
       )}
 
-      {/* Grouped Primary Navigation */}
-      <nav aria-label="Hauptnavigation" className="flex-1 px-3 py-4 space-y-5 overflow-y-auto">
-        {visibleNavGroups.map((group) => (
+      {/* Grouped Left Primary Navigation (Einsatz & Karten) */}
+      <nav aria-label="Hauptnavigation links" className="flex-1 px-3 py-4 space-y-5 overflow-y-auto">
+        {visibleLeftNavGroups.map((group) => (
           <div key={group.title} className="space-y-1">
             <div className="px-3 pb-1 text-[11px] font-semibold text-slate-500">
               {group.title}
@@ -1265,97 +1495,6 @@ function AppContent() {
         ))}
       </nav>
 
-      {/* Sidebar Quick Triggers: Übungsmodus + ELW-Monitor + Kameraden */}
-      <div className="px-3 py-2.5 border-t border-slate-800/90 bg-[#081024] space-y-2">
-        <button
-          type="button"
-          onClick={() => {
-            setPracticeMode((p) => !p);
-            setMobileNavOpen(false);
-          }}
-          className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg border transition-colors text-left ${
-            practiceMode
-              ? 'bg-amber-500/20 border-amber-400/80 text-amber-200'
-              : 'bg-[#0b1224] border-slate-800 hover:border-slate-700 hover:bg-[#111b33] text-slate-200'
-          }`}
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <FlaskConical
-              className={`w-4 h-4 shrink-0 ${practiceMode ? 'text-amber-300' : 'text-slate-400'}`}
-            />
-            <div className="min-w-0">
-              <div className="text-xs font-semibold truncate">
-                {practiceMode ? 'Übungsmodus aktiv' : 'Übungsmodus'}
-              </div>
-              <div className="text-[11px] text-slate-400 truncate">
-                {practiceMode ? 'Isoliert · Kein Echtbetrieb' : 'Dienstabend sicher testen'}
-              </div>
-            </div>
-          </div>
-          <span
-            className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
-              practiceMode ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-400'
-            }`}
-          >
-            {practiceMode ? 'AN' : 'AUS'}
-          </span>
-        </button>
-
-        <div className="grid grid-cols-2 gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              setMobileNavOpen(false);
-              setHandoverIncidentId(undefined);
-              setHandoverOpen(true);
-            }}
-            className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium text-slate-200 bg-[#0b1224] border border-slate-800 hover:border-slate-700 hover:bg-[#111b33] rounded-lg transition-colors whitespace-nowrap"
-          >
-            <ClipboardList className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            Übergabe
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMobileNavOpen(false);
-              setElwMonitorOpen(true);
-            }}
-            className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium text-slate-200 bg-[#0b1224] border border-slate-800 hover:border-slate-700 hover:bg-[#111b33] rounded-lg transition-colors whitespace-nowrap"
-          >
-            <Monitor className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            ELW-Monitor
-          </button>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            setMobileNavOpen(false);
-            setChatDrawerOpen(false);
-            setPresenceDrawerOpen(true);
-          }}
-          className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg border transition-colors text-left ${
-            presenceDrawerOpen
-              ? 'bg-blue-600/20 border-blue-500/60 text-white'
-              : 'bg-[#0b1224] border-slate-800 hover:border-slate-700 hover:bg-[#111b33] text-slate-200'
-          }`}
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span
-              className="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0"
-              aria-hidden="true"
-            />
-            <div className="min-w-0">
-              <div className="text-xs font-semibold text-white truncate">Kameraden</div>
-              <div className="text-[11px] text-slate-400 font-mono-tabular truncate">
-                {onlineMembersCount} online · {Math.max(0, mergedPresence.length - onlineMembersCount)} offline
-              </div>
-            </div>
-          </div>
-          <Users className="w-4 h-4 text-sky-400 shrink-0" />
-        </button>
-      </div>
-
       {/* Account Footer */}
       <div className="p-4 border-t border-slate-800/90 space-y-3 bg-[#060b18]">
         <div className="min-w-0">
@@ -1385,6 +1524,337 @@ function AppContent() {
           Abmelden
         </button>
       </div>
+    </div>
+  );
+
+  const handleOpenMapWithTool = (tool: 'measure' | 'replay') => {
+    setFloatingMapVariant(null);
+    setActiveSection('map');
+    setMapAutoOpenTool({ tool, nonce: Date.now() });
+    setMobileRightNavOpen(false);
+    setMobileNavOpen(false);
+  };
+
+  const rightSidebarContent = (
+    <div className="flex flex-col h-full bg-[#070d1d] text-slate-100 border-l border-slate-800/90">
+      {/* Right Taskbar Header */}
+      <div className="px-4 py-4 border-b border-slate-800/90 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-lg bg-[#0d1730] border border-slate-700 text-sky-400 flex items-center justify-center shrink-0">
+            <Wrench className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-bold tracking-tight text-white truncate">
+              Werkzeuge &amp; Taktik
+            </div>
+            <div className="text-[11px] text-slate-400 truncate">Direktzugriff im Einsatz</div>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setMobileRightNavOpen(false)}
+          className="lg:hidden p-1.5 text-slate-400 hover:text-white"
+          aria-label="Werkzeugleiste schließen"
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </div>
+
+      {/* Grouped Right Navigation: Wasser & Atemschutz, Führung & Anzeige, Dienstabend & Organisation */}
+      <nav
+        aria-label="Werkzeug- und Organisationsleiste rechts"
+        className="flex-1 px-3 py-4 space-y-5 overflow-y-auto"
+      >
+        {/* Group 1: Wasser & Atemschutz */}
+        <div className="space-y-1">
+          <div className="px-3 pb-1 text-[11px] font-semibold text-slate-500">
+            Wasser &amp; Atemschutz
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveSection('waterCalc');
+              setMobileRightNavOpen(false);
+            }}
+            className={`w-full flex items-center gap-2.5 px-3 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+              activeSection === 'waterCalc'
+                ? 'bg-blue-600 text-white font-semibold'
+                : 'text-slate-200 hover:bg-[#111b33] hover:text-white'
+            }`}
+          >
+            <Ruler
+              className={`w-4 h-4 shrink-0 ${
+                activeSection === 'waterCalc' ? 'text-white' : 'text-sky-400'
+              }`}
+            />
+            <span className="truncate">Wasser- &amp; Förderrechner</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleOpenMapWithTool('measure')}
+            className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-sky-200 bg-[#0b1224] border border-sky-500/30 hover:bg-[#111c36] rounded-lg transition-colors whitespace-nowrap"
+          >
+            <Droplets className="w-4 h-4 text-sky-400 shrink-0" />
+            <span className="truncate">Strecke auf Karte messen</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveSection('asue');
+              setMobileRightNavOpen(false);
+            }}
+            className={`w-full flex items-center gap-2.5 px-3 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+              activeSection === 'asue'
+                ? 'bg-yellow-400 text-slate-950 font-bold'
+                : 'text-yellow-200 bg-yellow-400/10 border border-yellow-400/30 hover:bg-yellow-400/20'
+            }`}
+          >
+            <Gauge
+              className={`w-4 h-4 shrink-0 ${
+                activeSection === 'asue' ? 'text-slate-950' : 'text-yellow-400'
+              }`}
+            />
+            <span className="truncate">Atemschutztafel (FwDV 7)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveSection('asueArchive');
+              setMobileRightNavOpen(false);
+            }}
+            className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+              activeSection === 'asueArchive'
+                ? 'bg-blue-600 text-white font-semibold'
+                : 'text-slate-200 hover:bg-[#111b33] hover:text-white'
+            }`}
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <FolderArchive
+                className={`w-4 h-4 shrink-0 ${
+                  activeSection === 'asueArchive' ? 'text-white' : 'text-amber-400'
+                }`}
+              />
+              <span className="truncate">Atemschutzablage (Fox.112)</span>
+            </span>
+            {effectiveScbaLogs.length > 0 && (
+              <span
+                className={`font-mono-tabular text-[11px] font-semibold shrink-0 ${
+                  activeSection === 'asueArchive' ? 'text-white' : 'text-amber-300'
+                }`}
+              >
+                {effectiveScbaLogs.length}
+              </span>
+            )}
+          </button>
+        </div>
+
+        {/* Group 2: Führung & Anzeige */}
+        <div className="space-y-1">
+          <div className="px-3 pb-1 text-[11px] font-semibold text-slate-500">
+            Führung &amp; Anzeige
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveSection('fmsLro');
+              setMobileRightNavOpen(false);
+            }}
+            className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+              activeSection === 'fmsLro'
+                ? 'bg-blue-600 text-white font-semibold'
+                : 'text-slate-200 hover:bg-[#111b33] hover:text-white'
+            }`}
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <FolderKanban
+                className={`w-4 h-4 shrink-0 ${
+                  activeSection === 'fmsLro' ? 'text-white' : 'text-sky-400'
+                }`}
+              />
+              <span className="truncate">Führungsmittel (FMS LRO)</span>
+            </span>
+            {effectiveFmsEntries.length > 0 && (
+              <span
+                className={`font-mono-tabular text-[11px] font-semibold shrink-0 ${
+                  activeSection === 'fmsLro' ? 'text-white' : 'text-sky-300'
+                }`}
+              >
+                {effectiveFmsEntries.length}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMobileRightNavOpen(false);
+              setHandoverIncidentId(undefined);
+              setHandoverOpen(true);
+            }}
+            className="w-full flex items-center gap-2.5 px-3 py-2 text-sm font-medium text-slate-200 hover:bg-[#111b33] hover:text-white rounded-lg transition-colors whitespace-nowrap"
+          >
+            <ClipboardList className="w-4 h-4 text-amber-400 shrink-0" />
+            <span className="truncate">Übergabe-Briefing (60s)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleOpenMapWithTool('replay')}
+            className="w-full flex items-center gap-2.5 px-3 py-2 text-sm font-medium text-slate-200 hover:bg-[#111b33] hover:text-white rounded-lg transition-colors whitespace-nowrap"
+          >
+            <History className="w-4 h-4 text-sky-400 shrink-0" />
+            <span className="truncate">Lage-Zeitleiste (Replay)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMobileRightNavOpen(false);
+              setElwMonitorOpen(true);
+            }}
+            className="w-full flex items-center gap-2.5 px-3 py-2 text-sm font-medium text-slate-200 hover:bg-[#111b33] hover:text-white rounded-lg transition-colors whitespace-nowrap"
+          >
+            <Monitor className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span className="truncate">ELW- / Gerätehaus-Monitor</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMobileRightNavOpen(false);
+              setFloatingMapVariant((prev) => (prev ? null : 'standard'));
+            }}
+            className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+              floatingMapVariant
+                ? 'bg-blue-600/20 border border-blue-500/50 text-sky-200'
+                : 'text-slate-200 hover:bg-[#111b33] hover:text-white'
+            }`}
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <PictureInPicture2 className="w-4 h-4 text-sky-400 shrink-0" />
+              <span className="truncate">Lagekarte Extra-Fenster</span>
+            </span>
+            {floatingMapVariant && (
+              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-600 text-white shrink-0">
+                AN
+              </span>
+            )}
+          </button>
+        </div>
+
+        {/* Group 3: Dienstabend (Übungsmodus) */}
+        <div className="space-y-1.5">
+          <div className="px-3 pb-0.5 text-[11px] font-semibold text-slate-500">
+            Dienstabend &amp; Übung
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setPracticeMode((p) => !p);
+              setMobileRightNavOpen(false);
+            }}
+            className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg border transition-colors text-left ${
+              practiceMode
+                ? 'bg-amber-500/20 border-amber-400/80 text-amber-200'
+                : 'bg-[#0b1224] border-slate-800 hover:border-slate-700 hover:bg-[#111b33] text-slate-200'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <FlaskConical
+                className={`w-4 h-4 shrink-0 ${practiceMode ? 'text-amber-300' : 'text-slate-400'}`}
+              />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold truncate">
+                  {practiceMode ? 'Übungsmodus aktiv' : 'Übungsmodus'}
+                </div>
+                <div className="text-[11px] text-slate-400 truncate">
+                  {practiceMode ? 'Isoliert · Kein Echtbetrieb' : 'Dienstabend sicher testen'}
+                </div>
+              </div>
+            </div>
+            <span
+              className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                practiceMode ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-400'
+              }`}
+            >
+              {practiceMode ? 'AN' : 'AUS'}
+            </span>
+          </button>
+
+          {practiceMode && (
+            <button
+              type="button"
+              onClick={() => {
+                handleResetPracticeScenario();
+                setMobileRightNavOpen(false);
+              }}
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-200 bg-[#0b1224] border border-amber-500/40 hover:bg-amber-500/15 rounded-lg transition-colors whitespace-nowrap"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Übung zurücksetzen
+            </button>
+          )}
+        </div>
+
+        {/* Group 4: Organisation & Team */}
+        <div className="space-y-1">
+          <div className="px-3 pb-1 text-[11px] font-semibold text-slate-500">
+            Organisation &amp; Team
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMobileRightNavOpen(false);
+              setChatDrawerOpen(false);
+              setPresenceDrawerOpen(true);
+            }}
+            className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+              presenceDrawerOpen
+                ? 'bg-blue-600/20 text-white'
+                : 'text-slate-300 hover:bg-[#111b33] hover:text-white'
+            }`}
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <span
+                className="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0 ml-0.5"
+                aria-hidden="true"
+              />
+              <span className="truncate">Kameraden</span>
+            </span>
+            <span className="font-mono-tabular text-[11px] font-semibold text-emerald-400 shrink-0">
+              {onlineMembersCount}/{mergedPresence.length}
+            </span>
+          </button>
+
+          {visibleRightOrgItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeSection === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setActiveSection(item.id);
+                  setMobileRightNavOpen(false);
+                }}
+                className={`w-full flex items-center gap-2.5 px-3 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+                  active
+                    ? 'bg-blue-600 text-white font-semibold'
+                    : 'text-slate-300 hover:bg-[#111b33] hover:text-white'
+                }`}
+              >
+                <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-slate-400'}`} />
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 
@@ -1448,20 +1918,32 @@ function AppContent() {
         {quotaBanner}
 
         <div className="flex-1 flex min-h-0">
-        {/* Desktop Sidebar (260px) */}
-        <aside className="hidden lg:block w-[264px] shrink-0 sticky top-0 h-screen">
+        {/* Desktop Left Taskbar (Einsatz & Karten) */}
+        <aside className="hidden lg:block w-[224px] xl:w-[240px] shrink-0 sticky top-0 h-screen">
           {sidebarContent}
         </aside>
 
-        {/* Mobile Drawer */}
+        {/* Mobile Left Drawer */}
         {mobileNavOpen && (
           <div className="fixed inset-0 z-50 lg:hidden flex">
-            <div className="w-[270px] max-w-[85vw] h-full">{sidebarContent}</div>
+            <div className="w-[265px] max-w-[85vw] h-full">{sidebarContent}</div>
             <div
               className="flex-1 bg-black/70"
               onClick={() => setMobileNavOpen(false)}
               aria-hidden="true"
             />
+          </div>
+        )}
+
+        {/* Mobile Right Tools Drawer */}
+        {mobileRightNavOpen && (
+          <div className="fixed inset-0 z-50 lg:hidden flex justify-end">
+            <div
+              className="flex-1 bg-black/70"
+              onClick={() => setMobileRightNavOpen(false)}
+              aria-hidden="true"
+            />
+            <div className="w-[265px] max-w-[85vw] h-full">{rightSidebarContent}</div>
           </div>
         )}
 
@@ -1571,6 +2053,15 @@ function AppContent() {
                   className={`w-3.5 h-3.5 text-sky-400 ${loadingData ? 'animate-spin' : ''}`}
                 />
                 <span className="hidden sm:inline">Aktualisieren</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileRightNavOpen(true)}
+                title="Rechte Werkzeugleiste öffnen"
+                className="lg:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-sky-200 bg-[#0b1224] border border-sky-500/40 hover:bg-[#121d38] rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <Wrench className="w-3.5 h-3.5 text-sky-400" />
+                <span>Werkzeuge</span>
               </button>
             </div>
           </header>
@@ -1696,15 +2187,66 @@ function AppContent() {
               />
             )}
 
+            {activeSection === 'waterCalc' && (
+              <WaterCalculatorView
+                currentUser={profile}
+                activeTenant={activeTenant}
+                incidents={effectiveIncidents}
+                vehicles={mergedVehicles}
+                markers={effectiveMarkers}
+                practiceMode={practiceMode}
+                onPracticeLogIncident={handlePracticeLogRegis}
+                onRefresh={refreshOperationalData}
+                onOpenMapMeasure={() => handleOpenMapWithTool('measure')}
+                onOpenHydrants={() => setActiveSection('hydrants')}
+                onOpenAsue={() => setActiveSection('asue')}
+              />
+            )}
+
             {activeSection === 'asue' && (
               <Regis300BoardView
                 currentUser={profile}
                 activeTenant={activeTenant}
+                activeBrigadeId={effectiveBrigadeId}
+                workMode={workMode}
                 incidents={effectiveIncidents}
                 practiceMode={practiceMode}
                 onPracticeLogIncident={handlePracticeLogRegis}
+                onArchiveTrupp={handleCreateScbaLog}
+                onOpenArchive={() => setActiveSection('asueArchive')}
                 onRefresh={refreshOperationalData}
                 onOpenIncidentNote={handleOpenIncidentNote}
+              />
+            )}
+
+            {activeSection === 'asueArchive' && (
+              <ScbaArchiveView
+                currentUser={profile}
+                activeTenant={activeTenant}
+                activeBrigadeId={effectiveBrigadeId}
+                workMode={workMode}
+                records={effectiveScbaLogs}
+                incidents={effectiveIncidents}
+                practiceMode={practiceMode}
+                onCreateRecord={handleCreateScbaLog}
+                onDeleteRecord={handleDeleteScbaLog}
+                onOpenBoard={() => setActiveSection('asue')}
+              />
+            )}
+
+            {activeSection === 'fmsLro' && (
+              <FmsLroWorkspaceView
+                currentUser={profile}
+                activeTenant={activeTenant}
+                activeBrigadeId={effectiveBrigadeId}
+                workMode={workMode}
+                entries={effectiveFmsEntries}
+                incidents={effectiveIncidents}
+                vehicles={mergedVehicles}
+                practiceMode={practiceMode}
+                onCreateEntry={handleCreateFmsEntry}
+                onUpdateEntry={handleUpdateFmsEntry}
+                onDeleteEntry={handleDeleteFmsEntry}
               />
             )}
 
@@ -1761,6 +2303,8 @@ function AppContent() {
                     setHandoverOpen(true);
                   }}
                   onOpenRegis300={() => setActiveSection('asue')}
+                  autoOpenTool={mapAutoOpenTool}
+                  onConsumeAutoOpenTool={() => setMapAutoOpenTool(null)}
                 />
               ))}
 
@@ -1919,6 +2463,11 @@ function AppContent() {
             )}
           </main>
         </div>
+
+        {/* Desktop Right Taskbar (Werkzeuge, Taktik & Organisation) */}
+        <aside className="hidden lg:block w-[224px] xl:w-[240px] shrink-0 sticky top-0 h-screen">
+          {rightSidebarContent}
+        </aside>
       </div>
 
       {/* Global Slide-Over Real-Time Chat Drawer */}
@@ -2031,17 +2580,31 @@ function AppContent() {
         onPrintBriefing={handlePrintHandover}
       />
 
-      {/* Full-Screen ELW- / Gerätehaus-Monitor Overlay */}
+      {/* Full-Screen ELW- / Gerätehaus-Monitor Overlay (interaktive Lagekartenführung + Live-Sync) */}
       {elwMonitorOpen && (
         <ElwMonitorView
+          currentUser={profile}
           activeTenant={activeTenant}
+          workMode={workMode}
+          activeBrigadeId={effectiveBrigadeId}
           incidents={effectiveIncidents}
           markers={effectiveMarkers}
           drawings={effectiveDrawings}
           vehicles={mergedVehicles}
           commandStructures={effectiveStructures}
           chatMessages={effectiveChatMessages}
+          onRefresh={refreshOperationalData}
           practiceMode={practiceMode}
+          practiceHandlers={practiceMapHandlers}
+          onOpenHandoverBriefing={(incId) => {
+            setElwMonitorOpen(false);
+            setHandoverIncidentId(incId);
+            setHandoverOpen(true);
+          }}
+          onOpenRegis300={() => {
+            setElwMonitorOpen(false);
+            setActiveSection('asue');
+          }}
           onClose={() => setElwMonitorOpen(false)}
         />
       )}

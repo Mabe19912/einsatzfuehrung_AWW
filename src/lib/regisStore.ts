@@ -42,6 +42,10 @@ export interface RegisChannelState {
   retreatPressureBar: string;
   endTimeLabel: string;
   endPressureBar: string;
+  /** Gerätenummern (z.B. PA-01 / PA-02) für Fox.112-Dokumentation */
+  deviceNumbers: string;
+  /** Kurze Notiz / Vorkommnisse auf der Folie */
+  notes: string;
 }
 
 export interface RegisBoardState {
@@ -145,6 +149,8 @@ export function createDefaultChannel(channelIndex: 0 | 1 | 2): RegisChannelState
     retreatPressureBar: '',
     endTimeLabel: '',
     endPressureBar: '',
+    deviceNumbers: '',
+    notes: '',
   };
 }
 

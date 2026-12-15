@@ -424,6 +424,102 @@
         "lastSeenAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "displayName", "rank", "brigadeId", "role", "tenantId", "isOnline", "activeSection", "lastSeenAt"]
+    },
+    "ScbaDeploymentRecord": {
+      "title": "ScbaDeploymentRecord",
+      "description": "Archived FwDV 7 Atemschutz squad deployment record for Fox.112 export.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-z0-9\\-]+$" },
+        "brigadeId": {
+          "type": "string",
+          "enum": ["amt", "kritzmow", "elmenhorst", "lambrechtshagen", "papendorf", "poelchow", "staebelow", "ziesendorf"]
+        },
+        "scope": { "type": "string", "enum": ["amt", "brigade"] },
+        "incidentId": { "type": "string", "maxLength": 128 },
+        "incidentNumber": { "type": "string", "maxLength": 40 },
+        "incidentTitle": { "type": "string", "maxLength": 160 },
+        "deploymentDate": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "deploymentKind": { "type": "string", "enum": ["einsatz", "uebung", "belastungsuebung"] },
+        "squadName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "radioCallSign": { "type": "string", "maxLength": 40 },
+        "channelNumber": { "type": "number" },
+        "supervisorName": { "type": "string", "maxLength": 100 },
+        "deviceType": { "type": "string", "maxLength": 80 },
+        "deviceNumbers": { "type": "string", "maxLength": 80 },
+        "member1": { "type": "string", "maxLength": 80 },
+        "member2": { "type": "string", "maxLength": 80 },
+        "member3": { "type": "string", "maxLength": 80 },
+        "missionArea": { "type": "string", "maxLength": 160 },
+        "startTime": { "type": "string", "maxLength": 16 },
+        "startPressureBar": { "type": "string", "maxLength": 16 },
+        "targetReachedTime": { "type": "string", "maxLength": 16 },
+        "targetReachedPressureBar": { "type": "string", "maxLength": 16 },
+        "check1Time": { "type": "string", "maxLength": 16 },
+        "check1PressureBar": { "type": "string", "maxLength": 16 },
+        "check2Time": { "type": "string", "maxLength": 16 },
+        "check2PressureBar": { "type": "string", "maxLength": 16 },
+        "retreatTime": { "type": "string", "maxLength": 16 },
+        "retreatPressureBar": { "type": "string", "maxLength": 16 },
+        "endTime": { "type": "string", "maxLength": 16 },
+        "endPressureBar": { "type": "string", "maxLength": 16 },
+        "durationMinutes": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 600 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tenantId", "brigadeId", "scope", "incidentId", "incidentNumber", "incidentTitle", "deploymentDate", "deploymentKind", "squadName", "radioCallSign", "channelNumber", "supervisorName", "deviceType", "deviceNumbers", "member1", "member2", "member3", "missionArea", "startTime", "startPressureBar", "targetReachedTime", "targetReachedPressureBar", "check1Time", "check1PressureBar", "check2Time", "check2PressureBar", "retreatTime", "retreatPressureBar", "endTime", "endPressureBar", "durationMinutes", "notes", "createdBy", "createdAt", "updatedAt"]
+    },
+    "FmsEntry": {
+      "title": "FmsEntry",
+      "description": "Digitalized FMS LRO entry (Führungsskizze, Einsatz-/Kräftenachweis, Externe Kräfte, Einsatzstellen, Einsatztagebuch, Meldevordruck, Patientenregistrierung).",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-z0-9\\-]+$" },
+        "brigadeId": {
+          "type": "string",
+          "enum": ["amt", "kritzmow", "elmenhorst", "lambrechtshagen", "papendorf", "poelchow", "staebelow", "ziesendorf"]
+        },
+        "scope": { "type": "string", "enum": ["amt", "brigade"] },
+        "incidentId": { "type": "string", "maxLength": 128 },
+        "sheetType": {
+          "type": "string",
+          "enum": ["fueski_slot", "kraft", "extern", "einsatzstelle", "tagebuch", "meldung", "patient"]
+        },
+        "sortOrder": { "type": "number" },
+        "timeLabel": { "type": "string", "maxLength": 24 },
+        "originalTimeLabel": { "type": "string", "maxLength": 24 },
+        "isBackdated": { "type": "boolean" },
+        "priority": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "maxLength": 32 },
+        "code": { "type": "string", "maxLength": 48 },
+        "orgType": { "type": "string", "maxLength": 32 },
+        "title": { "type": "string", "maxLength": 180 },
+        "subtitle": { "type": "string", "maxLength": 240 },
+        "assignedTo": { "type": "string", "maxLength": 160 },
+        "radioChannel": { "type": "string", "maxLength": 60 },
+        "phone": { "type": "string", "maxLength": 60 },
+        "strengthSoll": { "type": "number" },
+        "strengthIst": { "type": "number" },
+        "strengthPa": { "type": "number" },
+        "s3Time": { "type": "string", "maxLength": 16 },
+        "s4Time": { "type": "string", "maxLength": 16 },
+        "s1Time": { "type": "string", "maxLength": 16 },
+        "s2Time": { "type": "string", "maxLength": 16 },
+        "s6Time": { "type": "string", "maxLength": 16 },
+        "doneTime": { "type": "string", "maxLength": 24 },
+        "category": { "type": "string", "maxLength": 32 },
+        "gender": { "type": "string", "maxLength": 16 },
+        "birthDate": { "type": "string", "maxLength": 24 },
+        "transportVehicle": { "type": "string", "maxLength": 80 },
+        "transportTarget": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 1200 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tenantId", "brigadeId", "scope", "incidentId", "sheetType", "sortOrder", "timeLabel", "originalTimeLabel", "isBackdated", "priority", "status", "code", "orgType", "title", "subtitle", "assignedTo", "radioChannel", "phone", "strengthSoll", "strengthIst", "strengthPa", "s3Time", "s4Time", "s1Time", "s2Time", "s6Time", "doneTime", "category", "gender", "birthDate", "transportVehicle", "transportTarget", "notes", "createdBy", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -487,9 +583,17 @@
       "schema": { "$ref": "#/entities/UserPresence" },
       "description": "Non-PII real-time online/offline member presence across brigades and Amt."
     },
+    "/scbaLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ScbaDeploymentRecord" },
+      "description": "Archived FwDV 7 Atemschutz squad logs for Fox.112 export."
+    },
+    "/fmsEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/FmsEntry" },
+      "description": "Digitalized FMS LRO command sheets (FüSki, Kräfte, Externe, Einsatzstellen, Tagebuch, Meldung, Patienten)."
+    },
     "/system/{docId}": {
       "schema": { "$ref": "#/entities/SystemSentinel" },
-      "description": "Administrative bootstrap, Martin Behrens admin claim, and one-time seed sentinel documents."
+      "description": "Administrative bootstrap, designated admin claims, and one-time seed sentinel documents."
     }
   }
 }

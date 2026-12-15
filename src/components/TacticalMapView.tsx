@@ -163,6 +163,8 @@ interface TacticalMapViewProps {
   onOpenElwMonitor?: () => void;
   onOpenHandoverBriefing?: (incidentId?: string) => void;
   onOpenRegis300?: () => void;
+  autoOpenTool?: { tool: 'measure' | 'replay'; nonce: number } | null;
+  onConsumeAutoOpenTool?: () => void;
 }
 
 const RAW_GOOGLE_MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '').trim();
@@ -466,6 +468,8 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
   onOpenElwMonitor,
   onOpenHandoverBriefing,
   onOpenRegis300,
+  autoOpenTool,
+  onConsumeAutoOpenTool,
 }) => {
   const isManv = mapVariant === 'manv';
   const isAdmin = currentUser.role === 'amtswehrfuehrer';
@@ -656,6 +660,24 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
       }
     }
   }, [focusTarget]);
+
+  useEffect(() => {
+    if (!autoOpenTool) return;
+    if (autoOpenTool.tool === 'measure') {
+      setPenMode(false);
+      setPlacingPayload(null);
+      setMeasureMode(true);
+      flashNotice(
+        'Förderstrecken-Messung aktiviert: Klicken Sie auf der Karte Start- und Zielpunkt an (z. B. Hydrant → Brandstelle).'
+      );
+    } else if (autoOpenTool.tool === 'replay') {
+      setReplayOpen(true);
+      flashNotice(
+        'Lage-Zeitleiste (Replay) geöffnet: Ziehen Sie den Regler oder klicken Sie auf Play.'
+      );
+    }
+    onConsumeAutoOpenTool?.();
+  }, [autoOpenTool, flashNotice, onConsumeAutoOpenTool]);
 
   const selectedMarker = markers.find((m) => m.id === selectedMarkerId) || null;
   const selectedDrawing = drawings.find((d) => d.id === selectedDrawingId) || null;

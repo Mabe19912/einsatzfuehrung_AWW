@@ -888,6 +888,46 @@ const RAW_ROSTOCK_VEHICLES: RawVehicleRow[] = [
   ['stadt-teterow', 'Stadt Teterow', 'Teterow', 'FF Teterow', 'Schlauchboot', '', '', 0, 0],
   ['stadt-teterow', 'Stadt Teterow', 'Teterow', 'FF Teterow', 'Schlauchboot', '', '', 0, 0, '2. Schlauchboot'],
   ['stadt-teterow', 'Stadt Teterow', 'Teterow', 'FF Teterow', 'TMB F32 TLK', '2018', 'Flo. 106/01/36/01', 0, 2],
+
+  // =========================================================================
+  // NICHT-FEUERWEHR BOS & KATASTROPHENSCHUTZ LANDKREIS ROSTOCK (FMS LRO)
+  // Rettungsdienst / SEG / MTF / DLRG / THW / Polizei
+  // =========================================================================
+  // DLRG & Wasserrettung Landkreis Rostock
+  ['bos-dlrg-lro', 'DLRG / Wasserrettung LRO', 'Bad Doberan', 'DLRG Bad Doberan', 'ELW RD', '2021', '001-1-11-1 (Pelikan LRO)', 0, 0, 'FMS LRO · Einsatzleitwagen Wasserrettung/RD'],
+  ['bos-dlrg-lro', 'DLRG / Wasserrettung LRO', 'Bad Doberan', 'DLRG Bad Doberan', 'GW-W', '2020', '001-1-58-1 (Pelikan LRO)', 0, 0, 'FMS LRO · Gerätewagen Wasserrettung + Einsatztaucher'],
+  ['bos-dlrg-lro', 'DLRG / Wasserrettung LRO', 'Bad Doberan', 'DLRG Bad Doberan', 'MZB / Rettungsboot', '2019', '001-1-78-1 (Pelikan LRO)', 0, 0, 'FMS LRO · Mehrzweckboot Ostsee/Warnow'],
+  ['bos-dlrg-lro', 'DLRG / Wasserrettung LRO', 'Kühlungsborn', 'DLRG Kühlungsborn', 'GW-W', '2018', '001-2-58-1 (Pelikan LRO)', 0, 0, 'Küsten- & Wasserrettungsgruppe West'],
+  ['bos-dlrg-lro', 'DLRG / Wasserrettung LRO', 'Güstrow', 'DRK Wasserwacht Güstrow', 'GW-W + Boot', '2020', '002-1-58-1 (Rotkreuz LRO)', 0, 0, 'Binnengewässer- & Eisrettung LRO'],
+
+  // Rettungsdienst, LNA, OrgL & SEG / MTF Landkreis Rostock
+  ['bos-rd-lro', 'Rettungsdienst & SEG LRO', 'Altkalen', 'RW Altkalen', 'NEF', '2022', '004-1-82-1 (Rettung LRO)', 0, 0, 'FMS LRO · Notarzteinsatzfahrzeug'],
+  ['bos-rd-lro', 'Rettungsdienst & SEG LRO', 'Bad Doberan', 'RD Landkreis Rostock', 'LNA-PKW', '2021', '006-1-08-1 (Rettung LRO)', 0, 0, 'FMS LRO · Leitender Notarzt (LNA)'],
+  ['bos-rd-lro', 'Rettungsdienst & SEG LRO', 'Bad Doberan', 'RD Landkreis Rostock', 'ORGL-PKW', '2021', '006-1-09-1 (Rettung LRO)', 0, 0, 'FMS LRO · Organisatorischer Leiter RD (OrgL)'],
+  ['bos-rd-lro', 'Rettungsdienst & SEG LRO', 'Bad Doberan', 'SEG Rettung ASB Bad Doberan', 'MTW-SEG', '2020', '006-1-11-1 (Sama LRO)', 0, 0, 'FMS LRO · Führung/MTW SEG Rettung ASB'],
+  ['bos-rd-lro', 'Rettungsdienst & SEG LRO', 'Bad Doberan', 'SEG Rettung ASB Bad Doberan', 'GW-San', '2021', '006-1-59-1 (Sama LRO)', 0, 0, 'Gerätewagen Sanität (BHP / MANV-Ausstattung)'],
+  ['bos-rd-lro', 'Rettungsdienst & SEG LRO', 'Bad Doberan', 'SEG Rettung ASB Bad Doberan', 'KTW-B (4-Tragen)', '2020', '006-1-85-1 (Sama LRO)', 0, 0, 'KatS-Krankentransportwagen Bund (MANV)'],
+  ['bos-rd-lro', 'Rettungsdienst & SEG LRO', 'Bad Doberan', 'RW Bad Doberan', 'RTW', '2023', '006-1-83-1 (Rettung LRO)', 0, 0, 'Regelrettungsdienst Bad Doberan / Warnow-West'],
+  ['bos-rd-lro', 'Rettungsdienst & SEG LRO', 'Bad Doberan', 'RW Bad Doberan', 'NEF', '2023', '006-1-82-1 (Rettung LRO)', 0, 0, 'Notarztstandort Bad Doberan'],
+  ['bos-rd-lro', 'Rettungsdienst & SEG LRO', 'Kritzmow / Sievershagen', 'RW Kritzmow', 'RTW', '2023', '008-1-83-1 (Rettung LRO)', 0, 0, 'Rettungswache Amt Warnow-West / B103 / A20'],
+  ['bos-rd-lro', 'Rettungsdienst & SEG LRO', 'Güstrow', 'DRK SEG Sanität Güstrow', 'GW-San', '2021', '012-1-59-1 (Rotkreuz LRO)', 0, 0, 'SEG Sanität & Behandlungsplatz 25'],
+  ['bos-rd-lro', 'Rettungsdienst & SEG LRO', 'Güstrow', 'DRK SEG Betreuung Güstrow', 'GW-Bt / Feldkochherd', '2019', '012-1-68-1 (Rotkreuz LRO)', 0, 0, 'Betreuungszug / Verpflegung Einsatzkräfte & Betroffene'],
+  ['bos-rd-lro', 'Rettungsdienst & SEG LRO', 'Rostock / LRO', 'MTF 11 (Medical Task Force)', 'FüKW MTF', '2022', 'MTF-11 / 11-01', 0, 0, 'Medical Task Force Führungskraftwagen (Bund)'],
+  ['bos-rd-lro', 'Rettungsdienst & SEG LRO', 'Rostock / LRO', 'MTF 11 (Medical Task Force)', 'GW-Dekon-V (MTF)', '2022', 'MTF-11 / 93-01', 0, 0, 'Dekontamination Verletzter (MTF Bund)'],
+  ['bos-rd-lro', 'Rettungsdienst & SEG LRO', 'Güstrow', 'DRF Luftrettung', 'RTH Christoph 34', '2022', 'Christoph 34', 0, 0, 'Rettungshubschrauber Güstrow (Primär- & Intensivtransport)'],
+
+  // THW Ortsverbände Landkreis Rostock & Region
+  ['bos-thw-lro', 'THW Landkreis Rostock', 'Kägsdorf / Bad Doberan', 'THW OV Kägsdorf', 'ELW 1 (MTW TZ)', '2021', '006-1-2110 (Heros Bad Doberan)', 0, 0, 'FMS LRO · Zugtrupp Technischer Zug'],
+  ['bos-thw-lro', 'THW Landkreis Rostock', 'Kägsdorf / Bad Doberan', 'THW OV Kägsdorf', 'GKW 1', '2020', '006-1-2251 (Heros Bad Doberan)', 0, 0, 'FMS LRO · Gerätekraftwagen Bergungsgruppe'],
+  ['bos-thw-lro', 'THW Landkreis Rostock', 'Kägsdorf / Bad Doberan', 'THW OV Kägsdorf', 'GKW 2 (MzGW)', '2019', '006-1-2453 (Heros Bad Doberan)', 0, 0, 'FMS LRO · Mehrzweckgerätewagen Fachgruppe N'],
+  ['bos-thw-lro', 'THW Landkreis Rostock', 'Güstrow', 'THW OV Güstrow', 'GKW 1', '2021', '012-1-2251 (Heros Güstrow)', 0, 0, 'Bergungsgruppe / Abstützsystem Holz'],
+  ['bos-thw-lro', 'THW Landkreis Rostock', 'Güstrow', 'THW OV Güstrow', 'Radlader / FGr Räumen', '2018', '012-1-4361 (Heros Güstrow)', 0, 0, 'Fachgruppe Räumen (Großbrände / Trümmer)'],
+  ['bos-thw-lro', 'THW Landkreis Rostock', 'Rostock / LRO', 'THW Fachberater LRO', 'KdoW / Fachberater', '2022', 'Heros LRO 10/10', 0, 0, 'THW-Fachberater für ELW 1/2 & Führungsstab'],
+
+  // Polizei & Autobahnpolizei Landkreis Rostock
+  ['bos-pol-lro', 'Polizei Landkreis Rostock', 'Bad Doberan', 'Polizeirevier Bad Doberan', 'FuStW', '2023', 'Küstenvogel DBR 10/1', 0, 0, 'Funkstreifenwagen Zuständigkeitsbereich Warnow-West'],
+  ['bos-pol-lro', 'Polizei Landkreis Rostock', 'Dummerstorf', 'Autobahnpolizei Dummerstorf', 'FuStW BAB A20/A19', '2023', 'Küstenvogel BAB 20/1', 0, 0, 'Vollsperrung & Unfallaufnahme BAB A20 / B103'],
+  ['bos-pol-lro', 'Polizei Landkreis Rostock', 'Warnemünde / Rostock', 'Wasserschutzpolizei', 'WSP-Boot', '2021', 'WSP Warnow 1', 0, 0, 'Unterstützung Warnow- & Küstenlagen'],
 ];
 
 function inferBrigadeId(tenantId: string, fireDepartment: string): BrigadeId {
@@ -910,9 +950,13 @@ function inferCrewSize(vehicleType: string): string {
   }
   if (t.includes('BOOT') || t.includes('MZB') || t.includes('RTB')) return 'Boot';
   if (t.includes('QUAD') || t.includes('KRAD')) return '1/0';
-  if (t.includes('KDOW') || t.includes('FIRST RESPONDER')) return '1/1';
+  if (t.includes('RTH') || t.includes('HUBSCHRAUBER')) return '1/2';
+  if (t.includes('RTW') || t.includes('NEF') || t.includes('KTW')) return '1/1';
+  if (t.includes('LNA') || t.includes('ORGL') || t.includes('FUSTW') || t.includes('KDOW') || t.includes('FIRST RESPONDER')) return '1/1';
+  if (t.includes('GKW') || t.includes('MZGW')) return '1/8';
+  if (t.includes('GW-SAN') || t.includes('GW-BT')) return '1/5';
   if (t.includes('DLK') || t.includes('TMB') || t.includes('RW') || t.includes('GTLF')) return '1/2';
-  if (t.includes('ELW')) return '1/3';
+  if (t.includes('ELW') || t.includes('FÜKW')) return '1/3';
   if (t.includes('TLF 4000') || t.includes('TLF 3000') || t.includes('TLF-W')) return '1/2';
   if (t.includes('TLF')) return '1/5';
   if (t.includes('TSF') || t.includes('MLF') || t.includes('KLF')) return '1/5';

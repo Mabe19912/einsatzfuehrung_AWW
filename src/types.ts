@@ -57,7 +57,10 @@ export type AppSection =
   | 'fwdv100'
   | 'map'
   | 'manvMap'
+  | 'waterCalc'
   | 'asue'
+  | 'asueArchive'
+  | 'fmsLro'
   | 'chat'
   | 'incidents'
   | 'vehicles'
@@ -588,5 +591,98 @@ export interface UserPresence {
   isOnline: boolean;
   activeSection: string;
   lastSeenAt?: unknown;
+}
+
+// =============================================================================
+// Atemschutzablage (FwDV 7 / Fox.112 Export) & Führungsmittelsatz (FMS LRO)
+// =============================================================================
+export type ScbaDeploymentKind = 'einsatz' | 'uebung' | 'belastungsuebung';
+
+export interface ScbaDeploymentRecord {
+  id: string;
+  tenantId: string;
+  brigadeId: BrigadeId;
+  scope: WorkScope;
+  incidentId: string;
+  incidentNumber: string;
+  incidentTitle: string;
+  deploymentDate: string; // YYYY-MM-DD
+  deploymentKind: ScbaDeploymentKind;
+  squadName: string;
+  radioCallSign: string;
+  channelNumber: number;
+  supervisorName: string;
+  deviceType: string;
+  deviceNumbers: string;
+  member1: string;
+  member2: string;
+  member3: string;
+  missionArea: string;
+  startTime: string;
+  startPressureBar: string;
+  targetReachedTime: string;
+  targetReachedPressureBar: string;
+  check1Time: string;
+  check1PressureBar: string;
+  check2Time: string;
+  check2PressureBar: string;
+  retreatTime: string;
+  retreatPressureBar: string;
+  endTime: string;
+  endPressureBar: string;
+  durationMinutes: number;
+  notes: string;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type FmsSheetType =
+  | 'fueski_slot'
+  | 'kraft'
+  | 'extern'
+  | 'einsatzstelle'
+  | 'tagebuch'
+  | 'meldung'
+  | 'patient';
+
+export interface FmsEntry {
+  id: string;
+  tenantId: string;
+  brigadeId: BrigadeId;
+  scope: WorkScope;
+  incidentId: string;
+  sheetType: FmsSheetType;
+  sortOrder: number;
+  timeLabel: string;
+  originalTimeLabel: string;
+  isBackdated: boolean;
+  priority: string;
+  status: string;
+  code: string;
+  orgType: string;
+  title: string;
+  subtitle: string;
+  assignedTo: string;
+  radioChannel: string;
+  phone: string;
+  strengthSoll: number;
+  strengthIst: number;
+  strengthPa: number;
+  s3Time: string;
+  s4Time: string;
+  s1Time: string;
+  s2Time: string;
+  s6Time: string;
+  doneTime: string;
+  category: string;
+  gender: string;
+  birthDate: string;
+  transportVehicle: string;
+  transportTarget: string;
+  notes: string;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
 }
 
