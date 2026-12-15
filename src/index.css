@@ -115,5 +115,121 @@
   }
 }
 
+/* Emergency vehicle signaling animations (Login Banner) */
+@keyframes led-double-flash {
+  0%, 100% {
+    opacity: 0.08;
+    transform: translate(-50%, -50%) scale(0.65);
+  }
+  4%, 9% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.18);
+  }
+  13% {
+    opacity: 0.1;
+    transform: translate(-50%, -50%) scale(0.7);
+  }
+  17%, 22% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.15);
+  }
+  28% {
+    opacity: 0.08;
+    transform: translate(-50%, -50%) scale(0.65);
+  }
+}
 
+@keyframes drehspiegel-sweep {
+  0%, 100% {
+    opacity: 0.18;
+    transform: translate(-50%, -50%) scale(0.72);
+  }
+  34% {
+    opacity: 0.42;
+    transform: translate(-50%, -50%) scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.24);
+  }
+  66% {
+    opacity: 0.42;
+    transform: translate(-50%, -50%) scale(0.92);
+  }
+}
 
+@keyframes drehspiegel-beam {
+  0%, 100% {
+    opacity: 0.05;
+    transform: translate(-50%, -50%) scaleX(0.35);
+  }
+  50% {
+    opacity: 0.85;
+    transform: translate(-50%, -50%) scaleX(1.35);
+  }
+}
+
+@keyframes slow-front-flash {
+  0%, 100% {
+    opacity: 0.04;
+    transform: translate(-50%, -50%) scale(0.6);
+  }
+  4%, 10% {
+    opacity: 0.98;
+    transform: translate(-50%, -50%) scale(1.15);
+  }
+  18% {
+    opacity: 0.04;
+    transform: translate(-50%, -50%) scale(0.6);
+  }
+}
+
+.beacon-led {
+  animation: led-double-flash 0.96s linear infinite;
+}
+
+.beacon-led-rear {
+  animation: led-double-flash 0.96s linear infinite;
+  animation-delay: -0.26s;
+}
+
+.beacon-led-frontblitzer {
+  animation: led-double-flash 0.96s linear infinite;
+  animation-delay: -0.52s;
+}
+
+.beacon-drehspiegel-front {
+  animation: drehspiegel-sweep 0.78s ease-in-out infinite;
+}
+
+.beacon-drehspiegel-rear {
+  animation: drehspiegel-sweep 0.86s ease-in-out infinite;
+  animation-delay: -0.37s;
+}
+
+.beacon-drehspiegel-beam-front {
+  animation: drehspiegel-beam 0.78s ease-in-out infinite;
+}
+
+.beacon-drehspiegel-beam-rear {
+  animation: drehspiegel-beam 0.86s ease-in-out infinite;
+  animation-delay: -0.37s;
+}
+
+.beacon-slow-frontblitzer {
+  animation: slow-front-flash 2.9s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .beacon-led,
+  .beacon-led-rear,
+  .beacon-led-frontblitzer,
+  .beacon-drehspiegel-front,
+  .beacon-drehspiegel-rear,
+  .beacon-drehspiegel-beam-front,
+  .beacon-drehspiegel-beam-rear,
+  .beacon-slow-frontblitzer {
+    animation: none;
+    opacity: 0.65;
+  }
+}

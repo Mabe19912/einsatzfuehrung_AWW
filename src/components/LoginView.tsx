@@ -292,8 +292,144 @@ export const LoginView: React.FC<LoginViewProps> = ({
       </aside>
 
       {/* Right Column: Focused, Clean Authentication Panel */}
-      <main className="lg:col-span-6 flex items-center justify-center px-5 sm:px-10 py-10 lg:py-14">
-        <div className="w-full max-w-[440px] space-y-6">
+      <main className="lg:col-span-6 flex items-center justify-center px-5 sm:px-10 py-8 lg:py-12">
+        <div className="w-full max-w-[520px] flex flex-col items-center space-y-5">
+          {/* Facing Vehicles Banner with Authentic Blaulicht, Drehspiegelleuchten & Frontblitzer */}
+          <div className="w-full px-1 pt-1">
+            <div className="flex items-end justify-between gap-2 sm:gap-3">
+              {/* Left: Löschfahrzeug (facing right) — Front & Rear Drehspiegelleuchten + sehr langsame Frontblitzer */}
+              <div className="relative w-[138px] sm:w-[168px] aspect-[16/9] shrink-0 select-none -scale-x-100">
+                <img
+                  src="/assets/aistudio/image_ef00eabf-Photoroom_ce26bd76.png"
+                  alt="Löschfahrzeug"
+                  className="w-full h-full object-contain drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)]"
+                  draggable={false}
+                />
+
+                {/* Rear Drehspiegelleuchte (cap + rotating halogen sweep) */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-[4.2%] h-[5.2%] rounded-t-[3px] bg-blue-500/90 border border-sky-300/60 shadow-[0_0_6px_rgba(37,99,235,0.85)]"
+                  style={{ left: '91.6%', top: '20.5%', transform: 'translate(-50%, -50%)' }}
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-11 h-11 rounded-full mix-blend-screen beacon-drehspiegel-rear"
+                  style={{
+                    left: '91.6%',
+                    top: '20.2%',
+                    background:
+                      'radial-gradient(circle, rgba(224,242,254,0.95) 0%, rgba(56,189,248,0.85) 22%, rgba(37,99,235,0.45) 52%, rgba(37,99,235,0) 76%)',
+                  }}
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-14 h-3 rounded-full mix-blend-screen beacon-drehspiegel-beam-rear"
+                  style={{
+                    left: '91.6%',
+                    top: '20.2%',
+                    background:
+                      'radial-gradient(ellipse at center, rgba(186,230,253,0.9) 0%, rgba(37,99,235,0.35) 55%, rgba(37,99,235,0) 80%)',
+                  }}
+                />
+
+                {/* Front Drehspiegelleuchte (cab roof blue dome) */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-12 h-12 rounded-full mix-blend-screen beacon-drehspiegel-front"
+                  style={{
+                    left: '14.8%',
+                    top: '25.5%',
+                    background:
+                      'radial-gradient(circle, rgba(224,242,254,0.98) 0%, rgba(56,189,248,0.88) 22%, rgba(37,99,235,0.5) 52%, rgba(37,99,235,0) 76%)',
+                  }}
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-16 h-3.5 rounded-full mix-blend-screen beacon-drehspiegel-beam-front"
+                  style={{
+                    left: '14.8%',
+                    top: '25.5%',
+                    background:
+                      'radial-gradient(ellipse at center, rgba(186,230,253,0.95) 0%, rgba(37,99,235,0.38) 55%, rgba(37,99,235,0) 80%)',
+                  }}
+                />
+
+                {/* Sehr langsame Frontblitzer (front grille/bumper) */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-7 h-7 rounded-full mix-blend-screen beacon-slow-frontblitzer"
+                  style={{
+                    left: '6.6%',
+                    top: '60.5%',
+                    background:
+                      'radial-gradient(circle, rgba(240,249,255,1) 0%, rgba(56,189,248,0.92) 24%, rgba(37,99,235,0.45) 55%, rgba(37,99,235,0) 78%)',
+                  }}
+                />
+              </div>
+
+              {/* Center Motto — proportionate & understated */}
+              <div className="flex-1 min-w-0 pb-3 sm:pb-4 text-center">
+                <p className="text-[11px] sm:text-[13px] font-semibold tracking-tight text-slate-100 leading-snug">
+                  Gemeinsam
+                  <span className="block text-sky-300 font-medium">
+                    wenn es darauf ankommt!
+                  </span>
+                </p>
+              </div>
+
+              {/* Right: MTW / ELW Sprinter (facing left) — Modern LED Blaulicht + LED Frontblitzer */}
+              <div className="relative w-[134px] sm:w-[164px] aspect-[16/9] shrink-0 select-none">
+                <img
+                  src="/assets/aistudio/image_76f91186-Photoroom_9109c674.png"
+                  alt="Einsatzleit- / Mannschaftstransportfahrzeug"
+                  className="w-full h-full object-contain drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)]"
+                  draggable={false}
+                />
+
+                {/* Front Roof LED Blaulicht */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-12 h-12 rounded-full mix-blend-screen beacon-led"
+                  style={{
+                    left: '43.9%',
+                    top: '20.3%',
+                    background:
+                      'radial-gradient(circle, rgba(240,249,255,1) 0%, rgba(56,189,248,0.95) 20%, rgba(37,99,235,0.55) 48%, rgba(37,99,235,0) 74%)',
+                  }}
+                />
+
+                {/* Rear Roof LED Blaulicht */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-11 h-11 rounded-full mix-blend-screen beacon-led-rear"
+                  style={{
+                    left: '88.3%',
+                    top: '20.6%',
+                    background:
+                      'radial-gradient(circle, rgba(240,249,255,1) 0%, rgba(56,189,248,0.92) 20%, rgba(37,99,235,0.52) 48%, rgba(37,99,235,0) 74%)',
+                  }}
+                />
+
+                {/* Front Grille LED Frontblitzer */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute w-8 h-8 rounded-full mix-blend-screen beacon-led-frontblitzer"
+                  style={{
+                    left: '5.8%',
+                    top: '64.2%',
+                    background:
+                      'radial-gradient(circle, rgba(240,249,255,1) 0%, rgba(56,189,248,0.95) 22%, rgba(37,99,235,0.5) 52%, rgba(37,99,235,0) 76%)',
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* Subtle grounded horizon line underneath the wheels */}
+            <div className="-mt-1.5 h-px w-full bg-gradient-to-r from-transparent via-blue-500/35 to-transparent" />
+          </div>
+
+          <div className="w-full max-w-[440px] space-y-5">
           <div className="bg-[#0b1224] border border-slate-800/90 rounded-xl p-6 sm:p-8 space-y-6">
             <div className="space-y-1">
               <h2 className="text-xl font-bold tracking-tight text-white">{modeTitle}</h2>
@@ -667,6 +803,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
           <p className="text-center text-xs text-slate-500">
             Zugang ausschließlich für autorisierte Kräfte freigegebener Ämter und Kommunen.
           </p>
+          </div>
         </div>
       </main>
     </div>
