@@ -194,17 +194,19 @@ export const InlineRegisAsueBar: React.FC<InlineRegisAsueBarProps> = ({
 
   return (
     <section
-      aria-label="Atemschutzüberwachung direkt an der Lagekarte (Dräger REGIS 300)"
-      className="bg-[#0e1525] border border-[#0060a9]/70 rounded-xl overflow-hidden shadow-lg"
+      aria-label="Atemschutzüberwachung direkt an der Lagekarte (FwDV 7)"
+      className="bg-[#eab308] border-2 border-[#fef08a]/80 rounded-xl overflow-hidden shadow-lg"
     >
-      {/* Signature Dräger Blue Top Strip */}
-      <div className="px-4 py-2 bg-[#0060a9] text-white flex flex-wrap items-center justify-between gap-2">
+      {/* Signal-Yellow Top Strip */}
+      <div className="px-4 py-2 bg-gradient-to-r from-[#eab308] via-[#facc15] to-[#eab308] border-b border-[#854d0e] text-slate-950 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
-          <span className="font-extrabold tracking-tight text-sm">Dräger</span>
-          <span className="text-xs font-bold tracking-wider uppercase text-sky-100">
-            REGIS 300 · ASÜ direkt an der Lagekarte
+          <span className="px-2 py-0.5 rounded bg-slate-950 text-[#facc15] font-extrabold tracking-wider text-xs">
+            ASÜ
           </span>
-          <span className="hidden sm:inline text-[11px] text-sky-100/80">
+          <span className="text-xs font-extrabold tracking-wide uppercase text-slate-950">
+            Atemschutzüberwachung · FwDV 7
+          </span>
+          <span className="hidden sm:inline text-[11px] font-medium text-slate-900/80">
             Live gekoppelt mit Volltafel &amp; ELW-Monitor
           </span>
         </div>
@@ -214,7 +216,7 @@ export const InlineRegisAsueBar: React.FC<InlineRegisAsueBarProps> = ({
             type="button"
             onClick={() => persist((prev) => ({ ...prev, muted: !prev.muted }))}
             title={board.muted ? 'Piezo-Warnton einschalten' : 'Piezo-Warnton stumm schalten'}
-            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-black/25 hover:bg-black/40 rounded text-white"
+            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-slate-950/15 hover:bg-slate-950/25 rounded text-slate-950"
           >
             {board.muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
             {board.muted ? 'Stumm' : 'Ton an'}
@@ -224,7 +226,7 @@ export const InlineRegisAsueBar: React.FC<InlineRegisAsueBarProps> = ({
             type="button"
             disabled={logging}
             onClick={() => void handleLog()}
-            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold bg-white text-[#004a82] hover:bg-sky-50 rounded whitespace-nowrap disabled:opacity-60"
+            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold bg-slate-950 text-[#fde047] hover:bg-slate-800 rounded whitespace-nowrap disabled:opacity-60"
           >
             {loggedFeedback ? <Check className="w-3.5 h-3.5" /> : <FileText className="w-3.5 h-3.5" />}
             {loggedFeedback ? 'In Notiz protokolliert' : 'In Einsatznotiz eintragen'}
@@ -234,7 +236,7 @@ export const InlineRegisAsueBar: React.FC<InlineRegisAsueBarProps> = ({
             <button
               type="button"
               onClick={onOpenFullRegis}
-              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-black/25 hover:bg-black/40 rounded text-white whitespace-nowrap"
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-slate-950/15 hover:bg-slate-950/25 rounded text-slate-950 whitespace-nowrap"
             >
               <ExternalLink className="w-3 h-3" />
               Volltafel
@@ -245,15 +247,15 @@ export const InlineRegisAsueBar: React.FC<InlineRegisAsueBarProps> = ({
             type="button"
             onClick={onClose}
             aria-label="ASÜ-Schnellleiste schließen"
-            className="p-1 hover:bg-black/30 rounded text-white"
+            className="p-1 hover:bg-slate-950/20 rounded text-slate-950"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      {/* 3 Compact REGIS 300 Squad Channels */}
-      <div className="p-3 grid grid-cols-1 md:grid-cols-3 gap-3 bg-[#151b26]">
+      {/* 3 Compact ASÜ Squad Channels on Signal-Yellow Housing */}
+      <div className="p-3 grid grid-cols-1 md:grid-cols-3 gap-3 bg-[#eab308]">
         {board.channels.map((ch) => {
           const remSec = getChannelRemainingSec(ch, nowMs);
           const isAlarm = ch.activeAlarm !== 'none';

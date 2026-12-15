@@ -1,4 +1,4 @@
-// Persistent local state + live cross-window BroadcastChannel sync for Dräger REGIS 300
+// Persistent local state + live cross-window BroadcastChannel sync for ASÜ-Tafel (FwDV 7)
 // Never writes timer ticks to Firestore (zero quota burn, instant 1s precision).
 
 export type RegisTagColor = 'standard' | 'red' | 'yellow' | 'blue';
@@ -7,7 +7,7 @@ export type RegisAlarmState = 'none' | 'check_1_3' | 'check_2_3' | 'zero';
 
 export interface RegisChannelState {
   channelIndex: 0 | 1 | 2;
-  /** Target total deployment duration in minutes (default 30, coding plugs: 25/30/45/60/120) */
+  /** Target total deployment duration in minutes (default 30, presets: 25/30/45/60/120) */
   targetMinutes: number;
   /** Running / paused / idle / finished */
   status: 'idle' | 'running' | 'paused' | 'finished';
@@ -21,7 +21,7 @@ export interface RegisChannelState {
   triggeredOneThird: boolean;
   triggeredTwoThird: boolean;
   triggeredZero: boolean;
-  /** Bottom carabiner tag color (authentic Dräger REGIS 300 coding) */
+  /** Bottom carabiner tag color (PA equipment coding) */
   tagColor: RegisTagColor;
   /** Writable FwDV 7 protocol foil fields */
   squadName: string;
@@ -150,7 +150,7 @@ export function createDefaultChannel(channelIndex: 0 | 1 | 2): RegisChannelState
 
 export function createDefaultRegisBoard(supervisorName = ''): RegisBoardState {
   return {
-    boardName: 'ASÜ-Tafel 1 (REGIS 300)',
+    boardName: 'ASÜ-Tafel 1 (FwDV 7)',
     supervisorName,
     incidentId: '',
     backlightOn: true,
@@ -283,7 +283,7 @@ export function subscribeRegisBoardSync(
  */
 export function buildRegisProtocolSummary(board: RegisBoardState, nowMs: number): string {
   const lines: string[] = [
-    `[ASÜ · Dräger REGIS 300] Überwacher: ${board.supervisorName || 'nicht eingetragen'} (${formatClockHm()} Uhr)`,
+    `[ASÜ-Tafel · FwDV 7] Überwacher: ${board.supervisorName || 'nicht eingetragen'} (${formatClockHm()} Uhr)`,
   ];
 
   board.channels.forEach((ch, idx) => {

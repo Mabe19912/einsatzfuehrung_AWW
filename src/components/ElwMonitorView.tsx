@@ -239,12 +239,12 @@ export const ElwMonitorView: React.FC<ElwMonitorViewProps> = ({
           </div>
         </div>
 
-        {/* Right Side: Live REGIS 300 + Forces + Abschnitte + Urgent Messages */}
+        {/* Right Side: Live ASÜ-Tafel + Forces + Abschnitte + Urgent Messages */}
         <aside className="lg:col-span-4 bg-[#070d1d] flex flex-col divide-y divide-slate-800 overflow-y-auto">
-          {/* 1. Live Dräger REGIS 300 Strip */}
+          {/* 1. Live ASÜ-Tafel Strip */}
           <div className="p-4 space-y-2.5">
             <div className="flex items-center justify-between">
-              <h2 className="text-xs font-bold text-sky-400">Atemschutz · Dräger REGIS 300</h2>
+              <h2 className="text-xs font-bold text-yellow-400">Atemschutz · ASÜ-Tafel (FwDV 7)</h2>
               <span className="text-[11px] font-mono-tabular text-slate-400">
                 {regisBoard.channels.filter((c) => c.status === 'running').length}/3 aktiv
               </span>

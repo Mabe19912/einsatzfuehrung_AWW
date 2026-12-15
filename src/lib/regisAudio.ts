@@ -1,4 +1,4 @@
-// Authentic Dräger REGIS 300 Piezo Alarm Audio Synthesizer (Web Audio API)
+// Piezo Alarm Audio Synthesizer for ASÜ-Tafel (FwDV 7) via Web Audio API
 // Zero external assets required; gracefully handles autoplay restrictions.
 
 let sharedAudioCtx: AudioContext | null = null;
@@ -42,7 +42,7 @@ export function playRegisKeyClick(muted: boolean): void {
 }
 
 /**
- * Plays authentic high-pitched Dräger REGIS 300 piezo warning tones:
+ * Plays high-pitched piezo warning tones for ASÜ-Tafel (FwDV 7):
  * - 'check_1_3': Double piezo beep (1/3 Druckkontrolle)
  * - 'check_2_3': Triple urgent piezo beep (2/3 Rückzugs- / Druckkontrolle)
  * - 'zero': High-urgency alternating continuous alarm burst (0-Minuten-Alarm)

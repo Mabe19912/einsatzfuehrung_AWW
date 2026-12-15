@@ -135,7 +135,7 @@ const NAV_GROUPS: { title: string; items: NavItemConfig[] }[] = [
     items: [
       { id: 'map', label: 'Lagekarte', icon: MapIcon },
       { id: 'manvMap', label: 'MANV-Lagekarte', icon: HeartPulse },
-      { id: 'asue', label: 'Atemschutz (REGIS 300)', icon: Gauge },
+      { id: 'asue', label: 'Atemschutztafel (FwDV 7)', icon: Gauge },
       { id: 'incidents', label: 'Einsatznotizen', icon: FileText },
       { id: 'fwdv100', label: 'Führung (FwDV 100)', icon: GitBranch },
       { id: 'chat', label: 'Einsatz-Chat', icon: MessageSquare },
@@ -165,7 +165,7 @@ const SECTION_BREADCRUMBS: Record<AppSection, string> = {
   fwdv100: 'Führung (FwDV 100)',
   map: 'Lagekarte',
   manvMap: 'MANV- & Rettungsdienst-Lagekarte',
-  asue: 'Atemschutzüberwachung (Dräger REGIS 300)',
+  asue: 'Atemschutzüberwachung (FwDV 7)',
   chat: 'Einsatz-Chat',
   incidents: 'Einsatznotizen',
   vehicles: 'Fahrzeuge',
@@ -1717,7 +1717,7 @@ function AppContent() {
                   </h2>
                   <p className="text-xs text-slate-400 max-w-md mx-auto">
                     Sie können das verschiebbare Lagekarten-Fenster frei positionieren und parallel
-                    in der Atemschutztafel (REGIS 300), FwDV 100 oder den Einsatznotizen arbeiten.
+                    in der Atemschutztafel (FwDV 7), FwDV 100 oder den Einsatznotizen arbeiten.
                   </p>
                   <button
                     type="button"

@@ -206,7 +206,7 @@ export const HandoverBriefingModal: React.FC<HandoverBriefingModalProps> = ({
     }
     if (activeRegisSquads.length > 0) {
       lines.push(
-        `6. ATEMSCHUTZ (REGIS 300): ${activeRegisSquads
+        `6. ATEMSCHUTZ (ASÜ-TAFEL): ${activeRegisSquads
           .map((t) => `${t.squadName} (Rest ${t.remMin} Min.${t.missionArea ? ` · ${t.missionArea}` : ''})`)
           .join(' | ')}`
       );
@@ -416,7 +416,7 @@ export const HandoverBriefingModal: React.FC<HandoverBriefingModalProps> = ({
             </div>
           </div>
 
-          {/* 2. Gefahrenmatrix (4A-1C-4E) + Aktive REGIS 300 Trupps */}
+          {/* 2. Gefahrenmatrix (4A-1C-4E) + Aktive ASÜ-Trupps */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className="bg-[#080e1d] border border-slate-800 rounded-xl p-4 space-y-2.5">
               <div className="text-xs font-semibold text-red-400 flex items-center gap-1.5">
@@ -441,13 +441,13 @@ export const HandoverBriefingModal: React.FC<HandoverBriefingModalProps> = ({
             </div>
 
             <div className="bg-[#080e1d] border border-slate-800 rounded-xl p-4 space-y-2.5">
-              <div className="text-xs font-semibold text-emerald-400 flex items-center gap-1.5">
+              <div className="text-xs font-semibold text-yellow-400 flex items-center gap-1.5">
                 <Clock className="w-3.5 h-3.5" />
-                04. Atemschutzüberwachung (Dräger REGIS 300)
+                04. Atemschutzüberwachung (ASÜ-Tafel · FwDV 7)
               </div>
               {activeRegisSquads.length === 0 ? (
                 <div className="text-xs text-slate-500">
-                  Derzeit keine laufenden Trupps auf der REGIS 300 Tafel.
+                  Derzeit keine laufenden Trupps auf der ASÜ-Tafel.
                 </div>
               ) : (
                 <div className="divide-y divide-slate-800/80 text-xs">
@@ -691,10 +691,10 @@ export const HandoverPrintSheet: React.FC<HandoverPrintSheetProps> = ({
           )}
         </div>
 
-        {/* Atemschutz REGIS 300 */}
+        {/* Atemschutz ASÜ-Tafel */}
         <div className="border border-slate-300 rounded p-3 space-y-2">
           <h2 className="font-bold text-slate-900 uppercase text-[11px] border-b border-slate-200 pb-1">
-            2. Atemschutzüberwachung (Dräger REGIS 300)
+            2. Atemschutzüberwachung (ASÜ-Tafel · FwDV 7)
           </h2>
           {activeSquads.length === 0 ? (
             <div className="text-slate-500">Keine laufenden PA-Trupps auf der Tafel.</div>

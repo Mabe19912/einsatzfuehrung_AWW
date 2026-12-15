@@ -479,7 +479,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
   const [measurePoints, setMeasurePoints] = useState<DrawingPoint[]>([]);
   const [elevationDiffMeters, setElevationDiffMeters] = useState<number>(0);
 
-  // Inline Dräger REGIS 300 ASÜ bar directly at the map
+  // Inline ASÜ-Tafel (FwDV 7) bar directly at the map
   const [asueInlineOpen, setAsueInlineOpen] = useState(false);
   const [regisSummaryBadge, setRegisSummaryBadge] = useState<{ running: number; hasAlarm: boolean }>(
     () => {
@@ -1844,12 +1844,12 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
       (await ensureLinkedIncident(
         activeTenant.centerLat,
         activeTenant.centerLng,
-        'Atemschutzüberwachung (REGIS 300)',
+        'Atemschutzüberwachung (FwDV 7)',
         'ASUE'
       ));
     await logDetailIntoIncident(targetInc, protocolText);
     if (!practiceMode) await onRefresh();
-    flashNotice(`ASÜ-Stand (Dräger REGIS 300) in Einsatznotiz ${targetInc.incidentNumber} eingetragen.`);
+    flashNotice(`ASÜ-Stand (FwDV 7) in Einsatznotiz ${targetInc.incidentNumber} eingetragen.`);
   };
 
   return (
@@ -1898,7 +1898,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                   },
                   {
                     title: 'Extra-Fenster & 2. Monitor',
-                    detail: 'Verschieben Sie die Lagekarte als freies Fenster neben REGIS 300 / FwDV 100 oder öffnen Sie sie direkt auf einem 2. Bildschirm.',
+                    detail: 'Verschieben Sie die Lagekarte als freies Fenster neben ASÜ-Tafel / FwDV 100 oder öffnen Sie sie direkt auf einem 2. Bildschirm.',
                   },
                 ]
           }
@@ -1975,8 +1975,8 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
                   onClick={onOpenRegis300}
                   className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg bg-[#0b1224] text-slate-100 border border-slate-800 hover:border-slate-700 hover:bg-[#121d38] transition-colors whitespace-nowrap"
                 >
-                  <Shield className="w-3.5 h-3.5 text-sky-400" />
-                  REGIS 300
+                  <Shield className="w-3.5 h-3.5 text-yellow-400" />
+                  ASÜ-Tafel
                 </button>
               )}
 
@@ -2100,13 +2100,13 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
           <button
             type="button"
             onClick={() => setAsueInlineOpen((o) => !o)}
-            title="Kompakte Dräger REGIS 300 Atemschutzüberwachung direkt an der Lagekarte einblenden"
+            title="Kompakte Atemschutzüberwachungstafel (FwDV 7) direkt an der Lagekarte einblenden"
             className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
               regisSummaryBadge.hasAlarm
                 ? 'bg-red-600 text-white border-red-400 animate-pulse'
                 : asueInlineOpen
-                  ? 'bg-[#0060a9] text-white border-sky-400'
-                  : 'bg-[#060b16] text-slate-300 border-slate-800 hover:border-slate-700'
+                  ? 'bg-[#eab308] text-slate-950 font-bold border-[#fef08a]'
+                  : 'bg-[#060b16] text-yellow-200 border-yellow-500/40 hover:border-yellow-400'
             }`}
           >
             <Shield className="w-3.5 h-3.5" />
@@ -2269,7 +2269,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         </div>
       )}
 
-      {/* Inline Dräger REGIS 300 ASÜ-Tafel directly at the Tactical Map */}
+      {/* Inline ASÜ-Tafel (FwDV 7) directly at the Tactical Map */}
       {asueInlineOpen && (
         <InlineRegisAsueBar
           tenantId={activeTenant.id}

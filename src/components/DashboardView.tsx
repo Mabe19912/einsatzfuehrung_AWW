@@ -452,7 +452,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 onClick={() => onNavigate('asue')}
                 className="text-slate-400 hover:text-white whitespace-nowrap"
               >
-                REGIS 300
+                ASÜ-Tafel
               </button>
             </div>
           </div>

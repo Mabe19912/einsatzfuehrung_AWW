@@ -423,9 +423,9 @@ export const Regis300BoardView: React.FC<Regis300BoardViewProps> = ({
     <div className="space-y-5">
       <PageHeader
         kicker={`Atemschutzüberwachung (FwDV 7) · ${activeTenant.name}`}
-        title="Atemschutzüberwachung · Dräger REGIS 300"
-        subtitle="Originalgetreue 3-Trupp-Überwachungstafel nach FwDV 7 mit 1/3- & 2/3-Alarm, LCD-Beleuchtung, Beschriftungsfolie und Protokoll-Übernahme."
-        guideTitle="Bedienung REGIS 300"
+        title="Atemschutzüberwachungstafel (FwDV 7)"
+        subtitle="Digitale 3-Trupp-Überwachungstafel nach FwDV 7 mit 1/3- & 2/3-Alarm, LCD-Beleuchtung, Beschriftungsfolie und Protokoll-Übernahme."
+        guideTitle="Bedienung ASÜ-Tafel"
         guideSteps={[
           {
             title: 'Trupp & Anfangsdruck eintragen',
@@ -611,56 +611,55 @@ export const Regis300BoardView: React.FC<Regis300BoardViewProps> = ({
       )}
 
       {/* =====================================================================
-          AUTHENTIC PHYSICAL DRÄGER REGIS 300 HARDWARE BOARD
+          SIGNAL-YELLOW ATEMSCHUTZÜBERWACHUNGSTAFEL (FwDV 7)
          ===================================================================== */}
       <section
-        aria-label="Dräger REGIS 300 Atemschutzüberwachungstafel"
-        className="mx-auto max-w-[1160px] rounded-2xl bg-gradient-to-b from-[#2a313b] via-[#1f242c] to-[#171b22] border-2 border-[#3c4654] shadow-2xl overflow-hidden"
+        aria-label="Atemschutzüberwachungstafel nach FwDV 7"
+        className="mx-auto max-w-[1160px] rounded-2xl bg-gradient-to-b from-[#facc15] via-[#eab308] to-[#ca8a04] border-2 border-[#fef08a]/80 shadow-2xl overflow-hidden"
       >
-        {/* 1. TOP DRÄGER HEADER STRIP & STAINLESS CLIP RAIL (KLEMMLEISTE) */}
-        <div className="relative bg-gradient-to-r from-[#005999] via-[#0067b1] to-[#005999] px-5 sm:px-7 py-3 border-b-2 border-[#0e1520] flex flex-wrap items-center justify-between gap-3">
+        {/* 1. TOP SIGNAL-YELLOW HEADER STRIP & STAINLESS CLIP RAIL (KLEMMLEISTE) */}
+        <div className="relative bg-gradient-to-r from-[#eab308] via-[#facc15] to-[#eab308] px-5 sm:px-7 py-3.5 border-b-2 border-[#854d0e] flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3.5">
-            {/* Authentic Dräger wordmark styling */}
-            <div className="px-3 py-1 rounded bg-white text-[#005999] font-extrabold text-base sm:text-lg tracking-tight leading-none shadow-sm select-none">
-              Dräger
+            <div className="px-3 py-1.5 rounded bg-slate-950 text-[#facc15] font-extrabold text-sm sm:text-base tracking-wider leading-none shadow-sm select-none">
+              ASÜ
             </div>
-            <div className="h-5 w-px bg-white/30 hidden sm:block" aria-hidden="true" />
-            <div className="text-white">
-              <div className="text-sm sm:text-base font-bold tracking-wide leading-tight">
-                REGIS 300
+            <div className="h-6 w-px bg-slate-950/25 hidden sm:block" aria-hidden="true" />
+            <div className="text-slate-950">
+              <div className="text-sm sm:text-base font-extrabold tracking-wide leading-tight uppercase">
+                Atemschutzüberwachung
               </div>
-              <div className="text-[11px] text-sky-100/90 leading-tight">
-                Atemschutzüberwachungstafel · FwDV 7
+              <div className="text-[11px] font-semibold text-slate-900/80 leading-tight">
+                3-Trupp-Überwachungstafel · FwDV 7
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-4 text-xs text-sky-100">
-            <span className="font-mono-tabular font-semibold bg-[#004578] border border-white/20 px-2.5 py-1 rounded">
+          <div className="flex items-center gap-4 text-xs text-slate-950">
+            <span className="font-mono-tabular font-bold bg-slate-950 text-[#fde047] border border-slate-800 px-2.5 py-1 rounded shadow-xs">
               Uhrzeit {currentClock}
             </span>
-            <span className="hidden md:inline text-[11px] text-sky-100/80">
+            <span className="hidden md:inline text-[11px] font-semibold text-slate-900/85">
               1/3- · 2/3- · 0-Min-Überwachung
             </span>
           </div>
         </div>
 
         {/* Metallic Spring-Clip Bar (Edelstahl-Klemmleiste) */}
-        <div className="h-2.5 bg-gradient-to-b from-[#94a3b8] via-[#cbd5e1] to-[#64748b] border-b border-[#0f172a] flex items-center justify-around px-12">
+        <div className="h-2.5 bg-gradient-to-b from-[#cbd5e1] via-[#e2e8f0] to-[#64748b] border-b border-[#713f12] flex items-center justify-around px-12">
           <span className="w-16 h-1 rounded-full bg-slate-600/60" />
           <span className="w-24 h-1 rounded-full bg-slate-600/60" />
           <span className="w-16 h-1 rounded-full bg-slate-600/60" />
         </div>
 
-        {/* 2. UPPER ELECTRONIC TIMER HOUSING (KEYPAD + 3 INDEPENDENT LCD CHANNELS) */}
-        <div className="p-4 sm:p-6 bg-[#1b2028] border-b-2 border-[#0e1218]">
+        {/* 2. UPPER ELECTRONIC TIMER HOUSING (YELLOW CHASSIS + RECESSED DARK MODULES) */}
+        <div className="p-4 sm:p-6 bg-[#eab308] border-b-2 border-[#a16207]">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-            {/* LEFT: Authentic REGIS 300 Membrane Control Keypad */}
-            <div className="lg:col-span-3 rounded-xl bg-[#232933] border border-[#3a4352] p-3.5 flex flex-col justify-between gap-3">
+            {/* LEFT: Membrane Control Keypad */}
+            <div className="lg:col-span-3 rounded-xl bg-[#1f242c] border-2 border-[#713f12] p-3.5 flex flex-col justify-between gap-3 shadow-md">
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between text-[11px] font-semibold text-slate-300 border-b border-[#333c4a] pb-2">
                   <span>Steuerfeld</span>
-                  <span className="font-mono-tabular text-sky-300">
+                  <span className="font-mono-tabular text-[#fde047]">
                     Kanal {board.selectedChannel + 1}
                   </span>
                 </div>
@@ -696,7 +695,7 @@ export const Regis300BoardView: React.FC<Regis300BoardViewProps> = ({
                     }}
                     className={`flex flex-col items-center justify-center gap-1 py-2.5 px-2 rounded-lg border-2 text-[11px] font-semibold transition-all active:scale-95 ${
                       board.clockModeOnChannel3
-                        ? 'bg-[#005999] border-sky-300 text-white shadow-inner'
+                        ? 'bg-[#eab308] border-[#fef08a] text-slate-950 shadow-inner'
                         : 'bg-[#191e26] border-[#454f5e] text-slate-300 hover:border-slate-400'
                     }`}
                   >
@@ -709,7 +708,7 @@ export const Regis300BoardView: React.FC<Regis300BoardViewProps> = ({
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-[11px] text-slate-400">
                     <span>Zeit Kanal {board.selectedChannel + 1}</span>
-                    <span className="font-mono-tabular font-bold text-slate-200">
+                    <span className="font-mono-tabular font-bold text-[#fde047]">
                       {board.channels[board.selectedChannel].targetMinutes} Min.
                     </span>
                   </div>
@@ -718,7 +717,7 @@ export const Regis300BoardView: React.FC<Regis300BoardViewProps> = ({
                       type="button"
                       onClick={() => handleAdjustSelectedTime(-5)}
                       aria-label="Einsatzzeit um 5 Minuten verringern"
-                      className="inline-flex items-center justify-center gap-1 py-2 rounded-lg bg-[#191e26] border-2 border-[#454f5e] hover:border-sky-400 text-white font-bold text-sm active:scale-95 transition-all"
+                      className="inline-flex items-center justify-center gap-1 py-2 rounded-lg bg-[#191e26] border-2 border-[#454f5e] hover:border-[#facc15] text-white font-bold text-sm active:scale-95 transition-all"
                     >
                       <Minus className="w-4 h-4" />
                       <span className="font-mono-tabular text-xs">5&apos;</span>
@@ -727,7 +726,7 @@ export const Regis300BoardView: React.FC<Regis300BoardViewProps> = ({
                       type="button"
                       onClick={() => handleAdjustSelectedTime(5)}
                       aria-label="Einsatzzeit um 5 Minuten erhöhen"
-                      className="inline-flex items-center justify-center gap-1 py-2 rounded-lg bg-[#191e26] border-2 border-[#454f5e] hover:border-sky-400 text-white font-bold text-sm active:scale-95 transition-all"
+                      className="inline-flex items-center justify-center gap-1 py-2 rounded-lg bg-[#191e26] border-2 border-[#454f5e] hover:border-[#facc15] text-white font-bold text-sm active:scale-95 transition-all"
                     >
                       <Plus className="w-4 h-4" />
                       <span className="font-mono-tabular text-xs">5&apos;</span>
@@ -737,7 +736,7 @@ export const Regis300BoardView: React.FC<Regis300BoardViewProps> = ({
 
                 {/* Quick Coding-Plug Presets (Kodierstecker: 25 / 30 / 45 / 60 / 120 Min.) */}
                 <div className="space-y-1">
-                  <div className="text-[11px] text-slate-400">Kodierstecker (Min.)</div>
+                  <div className="text-[11px] text-slate-400">Zeit-Vorgabe (Min.)</div>
                   <div className="grid grid-cols-5 gap-1">
                     {REGIS_CODING_PLUG_MINUTES.map((mins) => {
                       const active =
@@ -749,7 +748,7 @@ export const Regis300BoardView: React.FC<Regis300BoardViewProps> = ({
                           onClick={() => handleSetCodingPlug(board.selectedChannel, mins)}
                           className={`py-1 rounded text-[11px] font-mono-tabular font-bold border transition-colors ${
                             active
-                              ? 'bg-[#0067b1] border-sky-300 text-white'
+                              ? 'bg-[#facc15] border-[#fef08a] text-slate-950'
                               : 'bg-[#171c23] border-[#3a4352] text-slate-300 hover:text-white'
                           }`}
                         >
@@ -816,12 +815,12 @@ export const Regis300BoardView: React.FC<Regis300BoardViewProps> = ({
                         prev.selectedChannel === idx ? prev : { ...prev, selectedChannel: idx }
                       )
                     }
-                    className={`rounded-xl bg-[#232933] border-2 p-3.5 flex flex-col justify-between gap-3 transition-colors cursor-pointer ${
+                    className={`rounded-xl bg-[#1f242c] border-2 p-3.5 flex flex-col justify-between gap-3 transition-colors cursor-pointer shadow-md ${
                       isAlarm
-                        ? 'border-red-500 shadow-[0_0_24px_rgba(239,68,68,0.28)]'
+                        ? 'border-red-500 shadow-[0_0_24px_rgba(239,68,68,0.4)]'
                         : isSelectedChannel
-                          ? 'border-[#0077cc]'
-                          : 'border-[#3a4352] hover:border-[#4f5b6e]'
+                          ? 'border-[#fef08a] ring-2 ring-slate-950/40'
+                          : 'border-[#713f12] hover:border-[#fef08a]/70'
                     }`}
                   >
                     {/* Channel Header: Red Alarm LED + Channel Number + Tag Preset */}
@@ -1037,14 +1036,14 @@ export const Regis300BoardView: React.FC<Regis300BoardViewProps> = ({
         </div>
 
         {/* 3. MIDDLE WRITABLE PROTOCOL FOIL (LAMINIERTE BESCHRIFTUNGSFOLIE NACH FwDV 7) */}
-        <div className="p-4 sm:p-6 bg-[#181d24]">
-          <div className="rounded-lg bg-[#f4f6f8] text-slate-900 border-2 border-[#475569] shadow-inner overflow-x-auto">
+        <div className="p-4 sm:p-6 bg-[#eab308]">
+          <div className="rounded-lg bg-[#f8fafc] text-slate-900 border-2 border-[#854d0e] shadow-md overflow-x-auto">
             {/* Foil Top Header */}
-            <div className="px-4 py-2 bg-[#e2e8f0] border-b border-slate-400 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-bold text-slate-900">
+            <div className="px-4 py-2 bg-[#fef08a] border-b border-[#ca8a04] flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-slate-950">
                 Beschriftungsfolie · Atemschutzüberwachung nach FwDV 7
               </span>
-              <span className="text-[11px] text-slate-600 font-mono-tabular">
+              <span className="text-[11px] text-slate-800 font-mono-tabular font-medium">
                 {activeTenant.name} · Überwacher: {board.supervisorName || '—'}
               </span>
             </div>
@@ -1462,16 +1461,16 @@ export const Regis300BoardView: React.FC<Regis300BoardViewProps> = ({
           </div>
         </div>
 
-        {/* 4. BOTTOM CARABINER NAMEPLATE RAIL (ORIGINAL DRÄGER NAMENSSCHILDER / TALLIES) */}
-        <div className="px-4 sm:px-6 pb-5 pt-2 bg-[#161a21] border-t border-[#2d3542]">
+        {/* 4. BOTTOM CARABINER NAMEPLATE RAIL (NAMENSSCHILDER / TALLIES) */}
+        <div className="px-4 sm:px-6 pb-5 pt-3 bg-[#ca8a04] border-t-2 border-[#854d0e]">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <span className="text-[11px] font-semibold text-slate-400">
+            <span className="text-[11px] font-bold text-slate-950">
               Karabiner-Namensschilder (Farbcodierung nach Gerätetyp)
             </span>
-            <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400">
+            <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-slate-950">
               {(Object.keys(REGIS_TAG_PRESETS) as RegisTagColor[]).map((color) => (
                 <span key={color} className="inline-flex items-center gap-1.5">
-                  <span className={`w-2.5 h-2.5 rounded-full ${REGIS_TAG_PRESETS[color].dotBg}`} />
+                  <span className={`w-2.5 h-2.5 rounded-full border border-slate-950/30 ${REGIS_TAG_PRESETS[color].dotBg}`} />
                   <span>{REGIS_TAG_PRESETS[color].shortLabel}</span>
                 </span>
               ))}
@@ -1488,7 +1487,7 @@ export const Regis300BoardView: React.FC<Regis300BoardViewProps> = ({
               return (
                 <div
                   key={idx}
-                  className="rounded-xl bg-[#202630] border border-[#343e4d] p-3 space-y-2.5"
+                  className="rounded-xl bg-[#1f242c] border-2 border-[#713f12] p-3 space-y-2.5 shadow-sm"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold text-slate-300">
