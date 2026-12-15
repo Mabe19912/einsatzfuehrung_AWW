@@ -27,6 +27,8 @@ import {
   Link2,
   Map as MapIcon,
   Monitor,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pause,
   PenTool,
   PictureInPicture2,
@@ -158,11 +160,14 @@ interface TacticalMapViewProps {
   practiceMode?: boolean;
   practiceHandlers?: TacticalMapPracticeHandlers;
   floatingMode?: boolean;
+  elwMode?: boolean;
   standaloneMode?: boolean;
   onDetachToWindow?: () => void;
   onOpenElwMonitor?: () => void;
   onOpenHandoverBriefing?: (incidentId?: string) => void;
   onOpenRegis300?: () => void;
+  onOptimisticMoveMarker?: (markerId: string, lat: number, lng: number) => void;
+  onBroadcastSync?: () => void;
   autoOpenTool?: { tool: 'measure' | 'replay'; nonce: number } | null;
   onConsumeAutoOpenTool?: () => void;
 }
@@ -463,14 +468,18 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
   practiceMode = false,
   practiceHandlers,
   floatingMode = false,
+  elwMode = false,
   standaloneMode = false,
   onDetachToWindow,
   onOpenElwMonitor,
   onOpenHandoverBriefing,
   onOpenRegis300,
+  onOptimisticMoveMarker,
+  onBroadcastSync,
   autoOpenTool,
   onConsumeAutoOpenTool,
 }) => {
+  const [paletteCollapsed, setPaletteCollapsed] = useState(false);
   const isManv = mapVariant === 'manv';
   const isAdmin = currentUser.role === 'amtswehrfuehrer';
   const isWarnowWest = activeTenant.id === DEFAULT_TENANT_ID;
@@ -993,7 +1002,10 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         await logDetailIntoIncident(linkedInc, detailText, vehicleToAdd);
 
         setPlacingPayload(null);
-        if (!practiceMode) await onRefresh();
+        if (!practiceMode) {
+          onBroadcastSync?.();
+          await onRefresh();
+        }
         setSelectedDrawingId(null);
         setSelectedMarkerId(newId);
         setEditLabel(label);
@@ -1023,6 +1035,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
       isAdmin,
       isWarnowWest,
       logDetailIntoIncident,
+      onBroadcastSync,
       onRefresh,
       placementScope,
       practiceHandlers,
@@ -1147,30 +1160,61 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         if (practiceMode && practiceHandlers) {
           practiceHandlers.updateMarker(marker.id, { lat: nextLat, lng: nextLng });
         } else {
+          onOptimisticMoveMarker?.(marker.id, nextLat, nextLng);
           await updateTacticalMarker(marker.id, { lat: nextLat, lng: nextLng });
+          onBroadcastSync?.();
         }
         if (marker.incidentId) {
           const linked =
             incidentsRef.current.find((i) => i.id === marker.incidentId) ||
             localIncidentShadowRef.current[marker.incidentId];
           if (linked) {
-            await logDetailIntoIncident(
-              linked,
-              `[Lagekarte · Verschoben] ${marker.label}${
-                marker.callSign ? ` (${marker.callSign})` : ''
-              } → neue Position ${nextLat.toFixed(5)}, ${nextLng.toFixed(5)}`
-            );
+            try {
+              await logDetailIntoIncident(
+                linked,
+                `[Lagekarte · Verschoben] ${marker.label}${
+                  marker.callSign ? ` (${marker.callSign})` : ''
+                } → neue Position ${nextLat.toFixed(5)}, ${nextLng.toFixed(5)}`
+              );
+              flashNotice(
+                `Neue Position von „${marker.label}“ gespeichert und an alle Lagekarten übermittelt (${linked.incidentNumber}).`
+              );
+            } catch {
+              flashNotice(
+                `Neue Position von „${marker.label}“ gespeichert und an alle Lagekarten übermittelt.`
+              );
+            }
+          } else {
             flashNotice(
-              `Neue Position von „${marker.label}“ in Einsatznotiz ${linked.incidentNumber} übernommen.`
+              `Neue Position von „${marker.label}“ gespeichert und an alle Lagekarten übermittelt.`
             );
           }
+        } else {
+          flashNotice(
+            `Neue Position von „${marker.label}“ gespeichert und an alle Lagekarten übermittelt.`
+          );
         }
+        if (!practiceMode) await onRefresh();
+      } catch (err) {
+        flashNotice(
+          `Position von „${marker.label}“ konnte nicht gespeichert werden: ${
+            err instanceof Error ? err.message : 'Bitte Berechtigung prüfen.'
+          }`
+        );
         if (!practiceMode) await onRefresh();
       } finally {
         setSavingMarker(false);
       }
     },
-    [flashNotice, logDetailIntoIncident, onRefresh, practiceHandlers, practiceMode]
+    [
+      flashNotice,
+      logDetailIntoIncident,
+      onBroadcastSync,
+      onOptimisticMoveMarker,
+      onRefresh,
+      practiceHandlers,
+      practiceMode,
+    ]
   );
 
   const handleMarkerDragEnd = async (
@@ -1278,7 +1322,10 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         linkedInc,
         `[Lagekarte · Skizze] ${label} eingezeichnet (${points.length} Punkte, Start ${points[0].lat.toFixed(5)}, ${points[0].lng.toFixed(5)})`
       );
-      if (!practiceMode) await onRefresh();
+      if (!practiceMode) {
+        onBroadcastSync?.();
+        await onRefresh();
+      }
       flashNotice(`Skizze gespeichert und in Einsatznotiz ${linkedInc.incidentNumber} dokumentiert.`);
     } finally {
       setSavingDrawing(false);
@@ -1325,7 +1372,10 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
           flashNotice(`Details in Einsatznotiz ${linked.incidentNumber} aktualisiert.`);
         }
       }
-      if (!practiceMode) await onRefresh();
+      if (!practiceMode) {
+        onBroadcastSync?.();
+        await onRefresh();
+      }
     } finally {
       setSavingMarker(false);
     }
@@ -1354,7 +1404,10 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         }
       }
       setSelectedMarkerId(null);
-      if (!practiceMode) await onRefresh();
+      if (!practiceMode) {
+        onBroadcastSync?.();
+        await onRefresh();
+      }
     } finally {
       setSavingMarker(false);
     }
@@ -1391,7 +1444,10 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         await deleteMapDrawing(id);
       }
       if (selectedDrawingId === id) setSelectedDrawingId(null);
-      if (!practiceMode) await onRefresh();
+      if (!practiceMode) {
+        onBroadcastSync?.();
+        await onRefresh();
+      }
     } finally {
       setSavingDrawing(false);
     }
@@ -1415,7 +1471,10 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         await Promise.all(deletable.map((d) => deleteMapDrawing(d.id)));
       }
       setSelectedDrawingId(null);
-      if (!practiceMode) await onRefresh();
+      if (!practiceMode) {
+        onBroadcastSync?.();
+        await onRefresh();
+      }
     } finally {
       setSavingDrawing(false);
     }
@@ -1586,7 +1645,10 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
           nonce: Date.now(),
         });
         setResetConfirmOpen(false);
-        if (!practiceMode) await onRefresh();
+        if (!practiceMode) {
+          onBroadcastSync?.();
+          await onRefresh();
+        }
         flashNotice(
           `Lagekarte zurückgesetzt (${markersToDelete.length} Zeichen und ${drawingsToDelete.length} Skizzen entfernt).`
         );
@@ -1875,7 +1937,7 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
   };
 
   return (
-    <div className="space-y-4">
+    <div className={elwMode ? 'h-full flex flex-col gap-2 min-h-0' : 'space-y-4'}>
       {!floatingMode && (
         <PageHeader
           kicker={
@@ -2041,7 +2103,11 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
       )}
 
       {/* Clean Map Scope & Overlay Bar */}
-      <div className="bg-[#0b1224] border border-slate-800/90 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div
+        className={`bg-[#0b1224] border border-slate-800/90 rounded-xl flex flex-wrap items-center justify-between gap-2 shrink-0 ${
+          elwMode ? 'px-3 py-2' : 'px-4 py-3 gap-3'
+        }`}
+      >
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-medium text-slate-400">Einsatzebene:</span>
           <select
@@ -2173,7 +2239,11 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
 
       {/* Live Bound Force & Tank Water Balance Strip */}
       {liveResourceBalance.vehicleCount > 0 && (
-        <div className="bg-[#0b1224] border border-slate-800/90 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div
+          className={`bg-[#0b1224] border border-slate-800/90 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs shrink-0 ${
+            elwMode ? 'px-3 py-1.5' : 'px-4 py-2.5 gap-3'
+          }`}
+        >
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <span className="font-semibold text-sky-400 inline-flex items-center gap-1.5">
               <Droplets className="w-3.5 h-3.5" />
@@ -2623,7 +2693,11 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
       )}
 
       {/* Quick-Jump Hotspots (All Ämter, amtsfreie Städte, Gemeinden & Zielkrankenhäuser) */}
-      <div className="bg-[#0b1224] border border-slate-800 rounded-xl px-4 py-2.5 flex items-center gap-2 overflow-x-auto">
+      <div
+        className={`bg-[#0b1224] border border-slate-800 rounded-xl flex items-center gap-2 overflow-x-auto shrink-0 ${
+          elwMode ? 'px-3 py-1.5' : 'px-4 py-2.5'
+        }`}
+      >
         <span className="text-xs font-semibold text-blue-400 whitespace-nowrap shrink-0 mr-1">
           Schnellzugriff:
         </span>
@@ -2718,20 +2792,44 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
         ) : null}
       </div>
 
-      {/* Main Tactical Workspace: Palette (Left) + Map Viewport (Center/Right) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
-        {/* Left: DV 102 Drag & Drop Tactical Symbols Palette + Full Vehicle/Partner Selector */}
-        <aside className="xl:col-span-3 bg-[#0b1224] border border-slate-800 rounded-xl flex flex-col overflow-hidden">
-          <div className="px-4 py-3.5 border-b border-slate-800 bg-[#080e1d]">
-            <h2 className="text-sm font-bold text-white">
-              {isManv ? 'MANV · KatS · MTF Zeichen' : 'Taktische Zeichen (DV 102)'}
-            </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              {isManv
-                ? 'RD, Katastrophenschutz, MTF-Teileinheiten & MANV-Räume per Drag & Drop setzen'
-                : 'Auf die Karte ziehen (Drag & Drop) – wird automatisch im Bericht erfasst'}
-            </p>
-          </div>
+      {/* Main Tactical Workspace: Collapsible Palette (Left) + Full-Size Map Viewport (Right) */}
+      <div
+        className={
+          elwMode
+            ? 'flex-1 min-h-0 flex flex-col xl:flex-row gap-3 items-stretch'
+            : 'grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch'
+        }
+      >
+        {/* Left: Collapsible DV 102 Drag & Drop Tactical Symbols Palette + Full Vehicle/Partner Selector */}
+        {!paletteCollapsed && (
+          <aside
+            className={
+              elwMode
+                ? 'w-full xl:w-[320px] 2xl:w-[345px] shrink-0 bg-[#0b1224] border border-slate-800 rounded-xl flex flex-col overflow-hidden min-h-0 max-h-[380px] xl:max-h-full'
+                : 'xl:col-span-3 bg-[#0b1224] border border-slate-800 rounded-xl flex flex-col overflow-hidden'
+            }
+          >
+            <div className="px-3.5 py-2.5 border-b border-slate-800 bg-[#080e1d] flex items-start justify-between gap-2 shrink-0">
+              <div className="min-w-0">
+                <h2 className="text-sm font-bold text-white truncate">
+                  {isManv ? 'MANV · KatS · MTF Zeichen' : 'Taktische Zeichen (DV 102)'}
+                </h2>
+                <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
+                  {isManv
+                    ? 'RD, KatS, MTF-Teileinheiten & MANV-Räume per Drag & Drop'
+                    : 'Auf die Karte ziehen – wird automatisch im Bericht erfasst'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPaletteCollapsed(true)}
+                title="Leiste mit taktischen Zeichen einklappen für maximale Kartengröße"
+                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-sky-300 bg-[#0f1930] border border-slate-700 hover:border-sky-400 hover:text-white rounded-md transition-colors whitespace-nowrap shrink-0"
+              >
+                <PanelLeftClose className="w-3.5 h-3.5" />
+                <span>Einklappen</span>
+              </button>
+            </div>
 
           {/* Direct Draggable Vehicle / Partner Catalog Dropdown (FW, RD, KatS, Bestatter etc.) */}
           <div className="p-3 border-b border-slate-800 bg-[#080e1d]/90 space-y-2">
@@ -3041,7 +3139,11 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
           )}
 
           {/* Draggable Symbol List */}
-          <div className="p-3 space-y-1.5 flex-1 overflow-y-auto max-h-[380px] xl:max-h-[430px]">
+          <div
+            className={`p-3 space-y-1.5 flex-1 min-h-0 overflow-y-auto ${
+              elwMode ? '' : 'max-h-[380px] xl:max-h-[430px]'
+            }`}
+          >
             {!trimmedSymbolSearch && paletteCategory === 'manv_flotte' ? (
               groupedManvPresets.length === 0 ? (
                 <div className="p-4 rounded-lg border border-dashed border-slate-700 bg-[#080e1d]/70 text-center space-y-1">
@@ -3328,15 +3430,53 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
               <option value="brigade">Autark (Nur eigene Wehr)</option>
             </select>
           </div>
-        </aside>
+          </aside>
+        )}
 
-        {/* Center/Right: Interactive Google Maps Viewport + Pen Drawing Toolbar */}
-        <div className="xl:col-span-9 flex flex-col gap-4">
-          <div className="bg-[#0b1224] border border-slate-800 rounded-xl overflow-hidden flex flex-col">
-            {/* Map Top Toolbar: Map Type + Multi-Color Pen Studio */}
-            <div className="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-[#080e1d]">
-              {/* Left: Surface Mode Switcher (Google Maps vs. Weißes Blatt) + Layer Options */}
+        {/* Center/Right: Interactive Map Viewport + Pen Drawing Toolbar */}
+        <div
+          className={
+            elwMode
+              ? 'flex-1 min-w-0 min-h-0 flex flex-col gap-2'
+              : `${paletteCollapsed ? 'xl:col-span-12' : 'xl:col-span-9'} flex flex-col gap-4`
+          }
+        >
+          <div
+            className={`bg-[#0b1224] border border-slate-800 rounded-xl overflow-hidden flex flex-col ${
+              elwMode ? 'flex-1 min-h-0' : ''
+            }`}
+          >
+            {/* Map Top Toolbar: Palette Toggle + Map Type + Multi-Color Pen Studio */}
+            <div className="px-3 py-2.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2.5 bg-[#080e1d] shrink-0">
+              {/* Left: Palette Collapse/Expand + Surface Mode Switcher + Layer Options */}
               <div className="flex flex-wrap items-center gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setPaletteCollapsed((c) => !c)}
+                  title={
+                    paletteCollapsed
+                      ? 'Leiste mit taktischen Zeichen einblenden'
+                      : 'Leiste mit taktischen Zeichen einklappen'
+                  }
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                    paletteCollapsed
+                      ? 'bg-sky-600 text-white border-sky-400 hover:bg-sky-500'
+                      : 'bg-[#0f1930] text-slate-200 border-slate-700 hover:border-sky-400 hover:text-white'
+                  }`}
+                >
+                  {paletteCollapsed ? (
+                    <>
+                      <PanelLeftOpen className="w-3.5 h-3.5" />
+                      <span>Taktische Zeichen</span>
+                    </>
+                  ) : (
+                    <>
+                      <PanelLeftClose className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">Zeichen ausblenden</span>
+                    </>
+                  )}
+                </button>
+
                 <div className="inline-flex items-center p-0.5 bg-[#0f1930] border border-blue-500/40 rounded-lg">
                   <button
                     type="button"
@@ -3586,13 +3726,19 @@ export const TacticalMapView: React.FC<TacticalMapViewProps> = ({
               </span>
             </div>
 
-            {/* Map Canvas with Drag & Drop Dropzone + Pen SVG Overlay (Explicit Height) */}
+            {/* Map Canvas with Drag & Drop Dropzone + Pen SVG Overlay */}
             <div
               ref={mapContainerRef}
               onDragOver={handleMapDragOver}
               onDragLeave={handleMapDragLeave}
               onDrop={(e) => void handleMapDrop(e)}
-              className={`relative w-full ${floatingMode ? 'h-[470px]' : 'h-[600px]'} transition-shadow ${
+              className={`relative w-full ${
+                elwMode
+                  ? 'flex-1 min-h-[460px]'
+                  : floatingMode
+                    ? 'h-[520px]'
+                    : 'h-[660px]'
+              } transition-shadow ${
                 isDragOverMap ? 'ring-2 ring-inset ring-blue-400' : ''
               }`}
             >

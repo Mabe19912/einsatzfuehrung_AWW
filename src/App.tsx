@@ -137,6 +137,7 @@ import {
   subscribePracticeSandbox,
 } from './lib/practiceSandbox';
 import { createDefaultRegisBoard, saveRegisBoard } from './lib/regisStore';
+import { broadcastTacticalSync, subscribeTacticalSync } from './lib/tacticalSyncBus';
 
 interface NavItemConfig {
   id: AppSection;
@@ -470,6 +471,52 @@ function AppContent() {
       unsubIncidents();
     };
   }, [authReady, profile, effectiveTenantId, workMode, effectiveBrigadeId, practiceMode]);
+
+  // Cross-tab / cross-window instant sync (2nd Monitor <-> ELW-Ansicht <-> Lagekarte / MANV-Lagekarte)
+  const handleOptimisticMoveMarker = useCallback(
+    (markerId: string, lat: number, lng: number) => {
+      setMarkers((prev) =>
+        prev.map((m) => (m.id === markerId ? { ...m, lat, lng } : m))
+      );
+      broadcastTacticalSync({
+        tenantId: effectiveTenantId,
+        kind: 'marker_move',
+        markerId,
+        lat,
+        lng,
+      });
+    },
+    [effectiveTenantId]
+  );
+
+  const handleBroadcastTacticalSync = useCallback(() => {
+    broadcastTacticalSync({
+      tenantId: effectiveTenantId,
+      kind: 'refresh',
+    });
+  }, [effectiveTenantId]);
+
+  useEffect(() => {
+    if (!authReady || !profile || profile.status !== 'active' || practiceMode) return;
+    return subscribeTacticalSync(effectiveTenantId, (ev) => {
+      if (
+        ev.kind === 'marker_move' &&
+        ev.markerId &&
+        typeof ev.lat === 'number' &&
+        typeof ev.lng === 'number'
+      ) {
+        const nextLat = ev.lat;
+        const nextLng = ev.lng;
+        setMarkers((prev) =>
+          prev.map((m) => (m.id === ev.markerId ? { ...m, lat: nextLat, lng: nextLng } : m))
+        );
+        return;
+      }
+      if (ev.kind === 'refresh') {
+        void refreshOperationalData();
+      }
+    });
+  }, [authReady, profile, effectiveTenantId, practiceMode, refreshOperationalData]);
 
   // Real-time subscription for just-in-time written team communication (scoped per Amt + Amtshilfe)
   useEffect(() => {
@@ -1287,6 +1334,8 @@ function AppContent() {
         onRefresh={refreshOperationalData}
         practiceMode={practiceMode}
         practiceHandlers={practiceMapHandlers}
+        onOptimisticMoveMarker={handleOptimisticMoveMarker}
+        onBroadcastSync={handleBroadcastTacticalSync}
         standalone={true}
       />
     );
@@ -1319,6 +1368,8 @@ function AppContent() {
             practiceMode={practiceMode}
             practiceHandlers={practiceMapHandlers}
             standaloneMode={true}
+            onOptimisticMoveMarker={handleOptimisticMoveMarker}
+            onBroadcastSync={handleBroadcastTacticalSync}
             onOpenHandoverBriefing={(incId) => {
               setHandoverIncidentId(incId);
               setHandoverOpen(true);
@@ -2303,6 +2354,8 @@ function AppContent() {
                     setHandoverOpen(true);
                   }}
                   onOpenRegis300={() => setActiveSection('asue')}
+                  onOptimisticMoveMarker={handleOptimisticMoveMarker}
+                  onBroadcastSync={handleBroadcastTacticalSync}
                   autoOpenTool={mapAutoOpenTool}
                   onConsumeAutoOpenTool={() => setMapAutoOpenTool(null)}
                 />
@@ -2361,6 +2414,8 @@ function AppContent() {
                     setHandoverOpen(true);
                   }}
                   onOpenRegis300={() => setActiveSection('asue')}
+                  onOptimisticMoveMarker={handleOptimisticMoveMarker}
+                  onBroadcastSync={handleBroadcastTacticalSync}
                 />
               ))}
 
@@ -2555,6 +2610,8 @@ function AppContent() {
             practiceMode={practiceMode}
             practiceHandlers={practiceMapHandlers}
             floatingMode={true}
+            onOptimisticMoveMarker={handleOptimisticMoveMarker}
+            onBroadcastSync={handleBroadcastTacticalSync}
             onOpenHandoverBriefing={(incId) => {
               setHandoverIncidentId(incId);
               setHandoverOpen(true);
@@ -2596,6 +2653,8 @@ function AppContent() {
           onRefresh={refreshOperationalData}
           practiceMode={practiceMode}
           practiceHandlers={practiceMapHandlers}
+          onOptimisticMoveMarker={handleOptimisticMoveMarker}
+          onBroadcastSync={handleBroadcastTacticalSync}
           onOpenHandoverBriefing={(incId) => {
             setElwMonitorOpen(false);
             setHandoverIncidentId(incId);

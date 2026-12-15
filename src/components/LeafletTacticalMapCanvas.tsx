@@ -288,7 +288,18 @@ export const LeafletTacticalMapCanvas: React.FC<LeafletTacticalMapCanvasProps> =
     };
     window.addEventListener('resize', onWindowResize);
 
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && containerRef.current) {
+      resizeObserver = new ResizeObserver(() => {
+        window.requestAnimationFrame(() => {
+          mapRef.current?.invalidateSize({ animate: false });
+        });
+      });
+      resizeObserver.observe(containerRef.current);
+    }
+
     return () => {
+      resizeObserver?.disconnect();
       window.removeEventListener('resize', onWindowResize);
       pixelToLatLngRef.current = null;
       map.remove();

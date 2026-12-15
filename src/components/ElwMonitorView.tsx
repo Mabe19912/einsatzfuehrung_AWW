@@ -38,6 +38,7 @@ import {
 } from '../lib/regisStore';
 import { LeafletTacticalMapCanvas, PixelToLatLngFn } from './LeafletTacticalMapCanvas';
 import { TacticalMapPracticeHandlers, TacticalMapView } from './TacticalMapView';
+import { updateIncident, updateTacticalMarker } from '../lib/firestoreService';
 
 interface ElwMonitorViewProps {
   currentUser: UserProfile;
@@ -55,6 +56,8 @@ interface ElwMonitorViewProps {
   practiceHandlers?: TacticalMapPracticeHandlers;
   onOpenHandoverBriefing?: (incidentId?: string) => void;
   onOpenRegis300?: () => void;
+  onOptimisticMoveMarker?: (markerId: string, lat: number, lng: number) => void;
+  onBroadcastSync?: () => void;
   standalone?: boolean;
   onClose?: () => void;
 }
@@ -75,6 +78,8 @@ export const ElwMonitorView: React.FC<ElwMonitorViewProps> = ({
   practiceHandlers,
   onOpenHandoverBriefing,
   onOpenRegis300,
+  onOptimisticMoveMarker,
+  onBroadcastSync,
   standalone = false,
   onClose,
 }) => {
@@ -84,10 +89,74 @@ export const ElwMonitorView: React.FC<ElwMonitorViewProps> = ({
   const [mapVariant, setMapVariant] = useState<'standard' | 'manv'>('standard');
   const [showSidebar, setShowSidebar] = useState<boolean>(true);
   const [isFullscreen, setIsFullscreen] = useState(() => Boolean(document.fullscreenElement));
+  const [monitorNotice, setMonitorNotice] = useState<{ text: string; isError?: boolean } | null>(
+    null
+  );
   const [regisBoard, setRegisBoard] = useState<RegisBoardState>(() =>
     loadRegisBoard(activeTenant.id, practiceMode)
   );
   const pixelToLatLngRef = useRef<PixelToLatLngFn | null>(null);
+
+  useEffect(() => {
+    if (!monitorNotice) return;
+    const t = window.setTimeout(() => setMonitorNotice(null), 4000);
+    return () => window.clearTimeout(t);
+  }, [monitorNotice]);
+
+  const handleMonitorMoveMarker = async (
+    marker: TacticalMarker,
+    nextLat: number,
+    nextLng: number
+  ) => {
+    try {
+      if (practiceMode && practiceHandlers) {
+        practiceHandlers.updateMarker(marker.id, { lat: nextLat, lng: nextLng });
+        setMonitorNotice({
+          text: `„${marker.label}“ verschoben & im Übungsmodus an alle Lagekarten übermittelt.`,
+        });
+        return;
+      }
+
+      onOptimisticMoveMarker?.(marker.id, nextLat, nextLng);
+      await updateTacticalMarker(marker.id, { lat: nextLat, lng: nextLng });
+      onBroadcastSync?.();
+
+      if (marker.incidentId) {
+        const linked = incidents.find((i) => i.id === marker.incidentId);
+        if (linked) {
+          try {
+            const d = new Date();
+            const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(
+              d.getMinutes()
+            ).padStart(2, '0')}`;
+            const line = `[${hhmm}] [ELW-Monitor · Verschoben] ${marker.label}${
+              marker.callSign ? ` (${marker.callSign})` : ''
+            } → neue Position ${nextLat.toFixed(5)}, ${nextLng.toFixed(5)}`;
+            const existingSummary = linked.summary || '';
+            const combined = existingSummary ? `${existingSummary}\n${line}` : line;
+            const bounded =
+              combined.length <= 2950 ? combined : `…\n${combined.slice(combined.length - 2940)}`;
+            await updateIncident(linked.id, { summary: bounded });
+          } catch {
+            // Non-blocking: marker position was already persisted
+          }
+        }
+      }
+
+      setMonitorNotice({
+        text: `„${marker.label}“ verschoben & live an alle Lagekarten übermittelt.`,
+      });
+      await onRefresh();
+    } catch (err) {
+      setMonitorNotice({
+        text: `Position von „${marker.label}“ konnte nicht gespeichert werden: ${
+          err instanceof Error ? err.message : 'Bitte Berechtigung prüfen.'
+        }`,
+        isError: true,
+      });
+      if (!practiceMode) await onRefresh();
+    }
+  };
 
   useEffect(() => {
     const t = window.setInterval(() => setNow(new Date()), 1000);
@@ -296,9 +365,9 @@ export const ElwMonitorView: React.FC<ElwMonitorViewProps> = ({
       {/* Main Split: Interactive / Monitor Tactical Map (Left) + Live ELW Status Column (Right) */}
       <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
         {/* Map Area */}
-        <div className="flex-1 relative min-h-[420px] lg:min-h-0 overflow-y-auto bg-[#050914] border-b lg:border-b-0 lg:border-r border-slate-800">
+        <div className="flex-1 relative min-h-[420px] lg:min-h-0 flex flex-col overflow-hidden bg-[#050914] border-b lg:border-b-0 lg:border-r border-slate-800">
           {interactiveMode ? (
-            <div className="p-2.5 h-full">
+            <div className="p-2 flex-1 min-h-0 flex flex-col overflow-y-auto xl:overflow-hidden">
               <TacticalMapView
                 mapVariant={mapVariant}
                 currentUser={currentUser}
@@ -315,12 +384,26 @@ export const ElwMonitorView: React.FC<ElwMonitorViewProps> = ({
                 practiceMode={practiceMode}
                 practiceHandlers={practiceHandlers}
                 floatingMode={true}
+                elwMode={true}
                 onOpenHandoverBriefing={onOpenHandoverBriefing}
                 onOpenRegis300={onOpenRegis300}
+                onOptimisticMoveMarker={onOptimisticMoveMarker}
+                onBroadcastSync={onBroadcastSync}
               />
             </div>
           ) : (
-            <div className="relative w-full h-full min-h-[420px]">
+            <div className="relative w-full h-full flex-1 min-h-[420px]">
+              {monitorNotice && (
+                <div
+                  className={`absolute top-3 left-1/2 -translate-x-1/2 z-[450] px-3.5 py-2 rounded-lg border text-xs font-semibold shadow-lg backdrop-blur-sm max-w-[90%] truncate ${
+                    monitorNotice.isError
+                      ? 'bg-red-950/90 border-red-500/70 text-red-200'
+                      : 'bg-emerald-950/90 border-emerald-500/60 text-emerald-200'
+                  }`}
+                >
+                  {monitorNotice.text}
+                </div>
+              )}
               <LeafletTacticalMapCanvas
                 surfaceMode="map"
                 mapTypeId={mapTypeId}
@@ -345,7 +428,7 @@ export const ElwMonitorView: React.FC<ElwMonitorViewProps> = ({
                 onMapClickCoords={() => {}}
                 onSelectDrawing={() => {}}
                 onSelectMarker={() => {}}
-                onMoveMarker={() => {}}
+                onMoveMarker={(m, lat, lng) => void handleMonitorMoveMarker(m, lat, lng)}
               />
               <div className="absolute bottom-3 left-3 z-[400] flex items-center gap-2">
                 <div className="bg-[#080e1d]/90 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-200 font-mono-tabular flex items-center gap-3 pointer-events-none">
